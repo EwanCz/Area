@@ -16,3 +16,12 @@ repos:
       - id: conventional-pre-commit
         stages: [commit-msg]
         args: []
+
+  # Reject AI attribution in commit messages (see .claude/rules/core/commit.md)
+  - repo: local
+    hooks:
+      - id: no-ai-attribution
+        name: no AI attribution in commit message
+        language: pygrep
+        entry: '(?i)(co-authored-by:.*(claude|anthropic|copilot|openai|chatgpt|cursor)|generated with \[?claude)'
+        stages: [commit-msg]
