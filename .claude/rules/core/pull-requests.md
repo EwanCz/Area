@@ -10,7 +10,8 @@ description: Pull requests — English, the repository's structure, opened as dr
 2. **Structure**: `.github/PULL_REQUEST_TEMPLATE.md` when it exists, otherwise the last merged PR, otherwise `## Summary` · `## Changes` · `## Type of Change` · `## Testing` · `## Checklist`. Boxes are ticked only for what is true and verified. `## Testing` gives the commands actually run and their result, never an intention. A PR stacked on another says so at the top.
 3. **Linear link**: the Summary holds `Closes ARE-<n>` (or `Fixes`, `Resolves`); a partial delivery uses `Part of ARE-<n>`. Never in a comment or a commit message. Right after opening, read the issue on Linear: the PR must be listed.
 4. **Opened as a draft**: `gh pr create --draft`, always. Only the user marks it ready; a PR opened ready by mistake gets `gh pr ready <n> --undo`.
-5. **A shared text** (PR description, issue, comment) is replaced only if it is unchanged since it was read, with the write inside the check: `if diff -q … ; then gh api -X PATCH … ; fi`. When it changed, rebuild from the current text.
+5. **Check a PR text before publishing it, in the call before**: a check whose output must be read (a search for forbidden words, a diff) runs alone; `gh pr create` or the edit goes in the next call, once the output was read.
+6. **A shared text** (PR description, issue, comment) is replaced only if it is unchanged since it was read, with the write inside the check: `if diff -q … ; then gh api -X PATCH … ; fi`. When it changed, rebuild from the current text.
 
 ## Following its CI
 

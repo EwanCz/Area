@@ -9,9 +9,9 @@ paths: ["back/**", "front/**", "services/**"]
 
 Before adding a call to an existing function — especially a private one, especially in a type that orchestrates asynchronous state (OAuth session, workflow run, job worker):
 
-1. **Read all current callers** (`grep -rn`) and note what each one checks **before** the call. A guard that all of them carry is a precondition of the helper, even if nothing writes it down.
+1. **Read all current callers** (`git grep -n`) and note what each one checks **before** the call. A guard that all of them carry is a precondition of the helper, even if nothing writes it down.
 2. **Keep it**, or write in the helper's doc comment why the new site is exempt.
-3. Ask **when** the new site runs compared to the others (before the handshake completes? during server shutdown? from another thread?).
+3. Ask **when** the new site runs compared to the others (before the user is authenticated? during server shutdown? from a worker goroutine?).
 4. If the precondition deserves to be guaranteed rather than repeated, move it **into** the helper — checking that no caller relied on its absence.
 
 ## Example

@@ -15,5 +15,5 @@ Why: a producer pushes to A then to B, and the consumer drains A then B: both pu
 
 ## Example
 
-- ❌ **Before (wrong)**: `ResultsArchive::workThrough` drains the results, saves them, then drains the requests: a result and the request after it, both pushed between the two drains, answer without that result.
-- ✅ **After (right)**: it drains the requests, then the results, saves the results, then answers the requests.
+- ❌ **Before (wrong)**: a worker reads the "cancel run" queue, then the "start run" queue; a user starts a run then cancels it, both messages arrive between the two reads, and the worker starts the run it should have cancelled.
+- ✅ **After (right)**: the worker reads the "start run" queue first, then the "cancel run" queue, applies the cancellations, then starts what is left.

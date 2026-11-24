@@ -1,6 +1,6 @@
 ---
 description: Each step of a sequence requests an absolute state and checks its result; it never assumes where the previous step left it
-paths: ["back/**", "services/**"]
+paths: ["back/**", "front/**", "services/**"]
 ---
 
 # RULE: A multi-step sequence ASSERTS its starting state — it never assumes where the previous step left it
@@ -21,6 +21,6 @@ paths: ["back/**", "services/**"]
 ## Example
 
 - ❌ **Before (wrong)**: `toggleEnabled()` on each tap on the switch → one retried request inverts the state between client and server.
-- ✅ **After (right)**: the client sends `setReady(true)` / `setReady(false)`, an absolute state, and the server sends back the applied state.
-- ❌ **Before (wrong)**: APPLY on an unchanged leaderboard filter asked the server again, and the list blinked while the same rows came back.
-- ✅ **After (right)**: `if (picked == choice_) { return; }` before `ask()`, and a test that applies the same filter and sees one request.
+- ✅ **After (right)**: the client sends `PATCH /workflows/{id}` with `{"enabled": true}` or `{"enabled": false}`, an absolute state, and the server answers with the state it applied.
+- ❌ **Before (wrong)**: "Apply" on an unchanged run history filter asked the server again, and the list blinked while the same rows came back.
+- ✅ **After (right)**: the filter is compared with the one in force and nothing is sent when they are equal; a test applies the same filter and sees no request.
