@@ -74,6 +74,7 @@ Before any Go coding, review, debugging, troubleshooting, or setup task, load th
 ## Skills
 
 - `golang-how-to` and the `golang-*` skills: Go work, see above.
+- `grill-me` (manual only, `/grill-me`): a question-by-question interview that stress-tests a plan or a design before it is written down; it uses `grilling`.
 - `linear-issues`: creating or breaking down Linear issues (parent with its template, sub-issues as concrete behaviour, dependencies).
 - `document-feature`: before committing a finished feature, puts it on the right docs pages (`docs/`, README, HOWTOCONTRIBUTE, `openapi.yaml`, an ADR), every claim with its demonstration.
 
