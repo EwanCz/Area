@@ -65,7 +65,33 @@ What the team must respect if this option is chosen:
 
 ### Option B – Microservices
 
-<To be written by its author: the services and what each owns, how they communicate, how the option meets ENG-ASYNC, SYS-K8S and ENG-EXT, pros, cons, and what the team must respect if it is chosen.>
+Multiple program serving api, auth, core, etc... plus microservices **Service** of the catalogue.
+
+How it meets the criteria:
+
+- ENG-ASYNC: the core is a separate process;
+- SYS-K8S: It keeps no state (only in db), so any replica can serve any request.
+- ENG-EXT: Each service must respect a configuration specific to what we made them execute
+
+Pros:
+
+- Easly Scalable thank's to k8s and huge separation
+- The workload can be easly split
+- Error can be traced to a specific part of the system easly
+- Help the charge system be specific to the part which need to
+- Not limited to a single langage
+
+Cons:
+
+- Slow down program and cost more
+- Long to deploy
+- Longer to develop
+
+What the team must respect if this option is chosen:
+
+- A k8s system to orchestrate all the env
+- A clear and strict documetation defining how each layer communication 
+- Every transfer logged in a database
 
 ## Decision
 
@@ -80,3 +106,4 @@ Still to decide whatever the architecture, in their own records: the queue (Redi
 ## Revisions
 
 - 2026-11-24 – First draft: context and option A, proposed to the team.
+- 2026-11-24 – Added option B (microservices).
