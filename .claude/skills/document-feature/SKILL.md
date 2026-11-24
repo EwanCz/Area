@@ -5,6 +5,8 @@ description: Writes or updates the AREA documentation for a finished feature (do
 
 # Documenting a feature
 
+This skill supersedes `golang-documentation` for project documentation (README, HOWTOCONTRIBUTE, `docs/`, `openapi.yaml`): the subject imposes `HOWTOCONTRIBUTE.md` and this layout, not a `CONTRIBUTING.md` or a `CHANGELOG`. `golang-documentation` still applies to godoc comments in Go code.
+
 The docs are read by the other members, who build against them, and by the Epitech evaluator, who checks the subject's criteria against them and may ask for any claim to be shown live. They stay worth reading only if every page states what the code really does and says how to observe it. This skill puts a finished feature on the right pages and checks that nothing it changed is left described the old way.
 
 The reader to write for: a member of another part of the team (web, mobile, back end) who will use the feature tomorrow without opening its code, and an evaluator who wants to check it in five minutes.

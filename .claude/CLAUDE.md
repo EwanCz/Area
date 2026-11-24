@@ -1,5 +1,5 @@
 # AREA — project context for Claude Code
- 
+
 ## Hard rules
 
 - Agents may commit, following `rules/core/commit.md`: [Conventional Commits](https://www.conventionalcommits.org/) (enforced by `.pre-commit-config.yaml` via `conventional-pre-commit`), one intent per commit, on a branch made from `origin/main`, never on `main`.
@@ -69,17 +69,17 @@ Stack: Go back end; web and mobile clients not decided yet (see `docs/technology
 
 ## Go development
 
-Before any Go coding, review, debugging, troubleshooting, or setup task, load the `golang-how-to` skill first — it picks the other `golang-*` skills the task needs (from `samber/cc-skills-golang`, versions pinned in `skills-lock.json`). Do not load them all by default.
+Before any Go coding, review, debugging, troubleshooting, or setup task, load the `golang-how-to` skill first — it picks the other `golang-*` skills the task needs (from `samber/cc-skills-golang`, versions pinned in `skills-lock.json`). Do not load them all by default. Only some of the skills it names are installed (`ls .claude/skills`): skip a missing one, and say so when it matters for the task.
 
 ## Skills
 
 - `golang-how-to` and the `golang-*` skills: Go work, see above.
 - `linear-issues`: creating or breaking down Linear issues (parent with its template, sub-issues as concrete behaviour, dependencies).
-- `document-feature`: before committing a finished feature, puts it on the right docs pages (`docs/`, README, HOWTOCONTRIBUTE, `openapi.yaml`, an ADR), every claim with its demonstration.
+- `document-feature`: before committing a finished feature, puts it on the right docs pages (`docs/`, README, HOWTOCONTRIBUTE, `openapi.yaml`, an ADR), every claim with its demonstration. It supersedes `golang-documentation` for project docs; `golang-documentation` still applies to godoc comments.
 
 ## Rules
 
-Every file in `.claude/rules/` is a rule; a violated rule is a defect. Rules without `paths` load every session; rules with `paths` (`back/**`, `front/**`, test files, scripts) load only when a matching file is read, so read them explicitly before writing in a part of the repo you have not opened yet. On a mistake in the code, `core/errors-learning.md` requires a new `fix-*` rule, added to this list. Paths below are relative to `.claude/rules/`.
+Every file in `.claude/rules/` is a rule; a violated rule is a defect. Rules without `paths` load every session; rules with `paths` (`back/**`, `front/**`, test files, scripts) load only when a matching file is read, so read them explicitly before writing in a part of the repo you have not opened yet. On a mistake in the code, `core/errors-learning.md` requires a new `fix-*` rule, added to the table below when it belongs to one of its situations. Paths below are relative to `.claude/rules/`.
 
 | Situation | Apply |
 |---|---|

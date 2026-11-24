@@ -20,4 +20,4 @@ Why: "minimal diff" is about functional scope, not quality. Every extension of a
 
 - ❌ **Before (wrong)**: the handler builds its SQL by string concatenation → I add my query the same way "to stay consistent with the file".
 - ✅ **After (right, contained impact)**: I move the existing queries to parameterized ones (dedicated `refactor` commit), then add mine the same way.
-- ✅ **After (right, high impact)**: "The packet format duplicates its sizes on the client and the server. Unifying them touches both binaries and the protocol. (a) I do it now in a dedicated commit, (b) I add my packet minimally and we unify right after. Which do you prefer?"
+- ✅ **After (right, high impact)**: "Two handlers return errors in different shapes. Unifying them touches the OpenAPI contract and both clients. (a) I do it now in a dedicated commit, (b) I add my endpoint with the documented shape and we unify right after. Which do you prefer?"

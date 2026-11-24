@@ -20,4 +20,4 @@ A plan applied step by step leaves traces of the path taken: a helper used once,
 ## Example
 
 - ❌ **Before (wrong)**: the last step of the plan is done, tests are green, "plan applied" is announced; a helper called from one place and a copied loop remain.
-- ✅ **After (right)**: last step done → `/simplify` → the copied loop is merged into the existing helper → tests, `format-check` and `tidy` run on the simplified code → the answer lists what `/simplify` changed.
+- ✅ **After (right)**: last step done → `/simplify` → the copied loop is merged into the existing helper → the build, the tests and the linters run on the simplified code → the answer lists what `/simplify` changed.
