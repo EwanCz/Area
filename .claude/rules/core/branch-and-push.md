@@ -1,6 +1,5 @@
 ---
 description: Branches and pushes — a branch per unit of work made from origin/main before the first commit, the branch reread before every git command that rewrites history, a push proven by SHAs, rules reread after HEAD moves
-trigger: always_on
 ---
 
 # RULE: Branches and pushes

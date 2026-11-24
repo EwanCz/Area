@@ -1,6 +1,5 @@
 ---
 description: Before exploring the code of a task, query the graphify graph when one exists, then read only the files it names
-trigger: always_on
 ---
 
 # RULE: Before exploring the code, query the graphify graph when one exists — then read only what it names

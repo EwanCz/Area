@@ -1,6 +1,5 @@
 ---
 description: Code written on the model of an existing function calls the shared steps, it never copies them
-trigger: always_on
 ---
 
 # RULE: Code written "on the model of" another function shares its steps, it never copies them

@@ -1,6 +1,5 @@
 ---
 description: Self-correction — create a corrective fix-* rule after a mistake in the code so it cannot happen again; a mistake outside the code produces no rule
-trigger: always_on
 ---
 
 # RULE: Self-correction through new rules — for mistakes in the code only
@@ -27,7 +26,6 @@ Test: **would the mistake show in the diff of the code, the build files or the C
      ---
      description: <one line>
      paths: ["back/**"]        # only if it concerns one part of the repo
-     trigger: always_on
      ---
 
      # RULE: <short title>

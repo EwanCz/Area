@@ -1,6 +1,5 @@
 ---
 description: Run /simplify once the last step of an approved plan is done, before the final gates
-trigger: always_on
 ---
 
 # RULE: Run `/simplify` at the end of every plan application

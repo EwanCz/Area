@@ -1,6 +1,5 @@
 ---
 description: A defect visible to the user is never ranked minor on my own authority; a trade-off that leaves one behind is presented, not settled
-trigger: always_on
 ---
 
 # RULE: A VISIBLE defect is never ranked "minor" on my own authority — a trade-off that leaves one behind gets ESCALATED

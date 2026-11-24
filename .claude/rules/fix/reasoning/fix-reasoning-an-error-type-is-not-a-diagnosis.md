@@ -1,7 +1,6 @@
 ---
 description: A branch that destroys state triggers on the precise error codes that prove the condition, never on an error type
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: An error type is not a diagnosis

@@ -1,6 +1,5 @@
 ---
 description: Every claim written in the docs (a catalog criterion, a security protection, a limit, a guarantee) comes with the command, test or steps that demonstrate it live
-trigger: always_on
 ---
 
 # RULE: A documented claim comes with its demonstration

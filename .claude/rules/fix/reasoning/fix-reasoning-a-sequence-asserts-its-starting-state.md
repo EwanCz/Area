@@ -1,7 +1,6 @@
 ---
 description: Each step of a sequence requests an absolute state and checks its result; it never assumes where the previous step left it
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: A multi-step sequence ASSERTS its starting state — it never assumes where the previous step left it

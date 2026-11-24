@@ -1,6 +1,5 @@
 ---
 description: A spotted inconsistency is reworked or reported, even if pre-existing — never silently extended
-trigger: always_on
 ---
 
 # RULE: A spotted inconsistency gets REWORKED, even if it is pre-existing — never silently extended

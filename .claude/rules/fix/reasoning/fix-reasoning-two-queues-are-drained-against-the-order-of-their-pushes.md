@@ -1,7 +1,6 @@
 ---
 description: A thread that drains two queues takes first the queue pushed to last, or a later push is served before the earlier one it depends on
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: Two queues are drained against the order of their pushes

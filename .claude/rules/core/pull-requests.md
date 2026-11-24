@@ -1,6 +1,5 @@
 ---
 description: Pull requests — English, the repository's structure, opened as drafts, Closes ARE-<n>, CI followed on the merge with the base, conflicts resolved or escalated, shared text edited only if unchanged
-trigger: always_on
 ---
 
 # RULE: Pull requests

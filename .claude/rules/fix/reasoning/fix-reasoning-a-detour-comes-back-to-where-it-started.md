@@ -1,7 +1,6 @@
 ---
 description: "A screen that sends the user through an existing flow gets them back: each entry of a shared flow is walked to its end, and takes its end from the entry"
 paths: ["front/**"]
-trigger: always_on
 ---
 
 # RULE: A detour comes back to where it started — each entry of a shared flow is walked to its end

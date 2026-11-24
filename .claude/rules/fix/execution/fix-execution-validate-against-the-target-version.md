@@ -1,7 +1,6 @@
 ---
 description: Validate code, config or artifacts against the version the target runs (CI images, Docker base images, pinned dependencies) — never against the local version lying around
 paths: ["back/**", "front/**", "services/**", "**/Dockerfile", "**/docker-compose*.yml", "**/compose*.yml", ".github/**"]
-trigger: always_on
 ---
 
 # RULE: Validate against the VERSION the target runs — never against the local version lying around

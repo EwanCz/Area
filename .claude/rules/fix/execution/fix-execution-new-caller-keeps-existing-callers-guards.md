@@ -1,7 +1,6 @@
 ---
 description: A new call to an existing helper keeps the guards that all its current callers carry
 paths: ["back/**", "front/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: A new call to an existing helper keeps the guards its callers already carry

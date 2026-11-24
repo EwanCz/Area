@@ -1,7 +1,6 @@
 ---
 description: A delay stated in retries, polling intervals, steps or messages is read on a written timeline, never estimated
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: A delay is counted on a written timeline

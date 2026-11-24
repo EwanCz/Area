@@ -1,7 +1,6 @@
 ---
 description: A screen the mockup does not draw is shown to the user as a picture, and chosen, before its code; each control takes its look and its input behavior from a precedent that behaves the same
 paths: ["front/**"]
-trigger: always_on
 ---
 
 # RULE: A screen the mockup does not draw is validated as a picture before it is coded

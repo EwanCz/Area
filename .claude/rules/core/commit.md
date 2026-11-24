@@ -1,6 +1,5 @@
 ---
 description: Commits — Conventional Commits in English, one intent, no AI attribution, the index checked before and the commit after, each commit of a split builds alone
-trigger: always_on
 ---
 
 # RULE: Commits

@@ -1,7 +1,6 @@
 ---
 description: A guard runs before the write it protects; a check placed after it is only an alarm
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: A guard runs BEFORE the write it protects — a check placed after it is only an alarm

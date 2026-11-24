@@ -1,7 +1,6 @@
 ---
 description: "Every HTTP route of the application server is RESTful: resources as plural nouns, the method as the action, the caller from its credential, and the route written in openapi.yaml first"
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: Every HTTP route of the application server is RESTful

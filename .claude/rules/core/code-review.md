@@ -1,6 +1,5 @@
 ---
 description: Code review — how to launch it, severities, AREA criteria (API, workflows, OAuth, clients), anti-false-positive rules, report format
-trigger: always_on
 ---
 
 # RULE: Code review — criteria, severities and launch procedure

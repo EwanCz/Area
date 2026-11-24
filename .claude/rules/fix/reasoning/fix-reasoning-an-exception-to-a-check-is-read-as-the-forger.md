@@ -1,7 +1,6 @@
 ---
 description: Every exception to an authentication or validation check is walked through as someone who forges the source address, repeats, and never reads the answers
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: An exception to a check is walked through as the forger before it is written

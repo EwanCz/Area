@@ -1,6 +1,5 @@
 ---
 description: Code whose result must stay within a range is checked on empty input, full input and both bounds — never only the nominal case
-trigger: always_on
 ---
 
 # RULE: A bounded contract is checked on the EMPTY state and at both bounds — never only the nominal case

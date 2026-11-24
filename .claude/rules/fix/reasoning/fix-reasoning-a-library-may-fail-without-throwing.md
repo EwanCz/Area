@@ -1,7 +1,6 @@
 ---
 description: A library may report a failure without returning an error; read every return path of a constructor or parser before trusting the error check around it
 paths: ["back/**", "services/**"]
-trigger: always_on
 ---
 
 # RULE: A library may fail without an error — read every return path before trusting the check around it

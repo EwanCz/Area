@@ -1,7 +1,6 @@
 ---
 description: A shell script the CI lints is run through shellcheck, with the CI's options, before it is pushed
 paths: ["**/*.sh", ".github/**", "Makefile"]
-trigger: always_on
 ---
 
 # RULE: A shell script the CI lints goes through shellcheck before the push

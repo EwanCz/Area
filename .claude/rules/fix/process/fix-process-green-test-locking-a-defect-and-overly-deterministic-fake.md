@@ -1,7 +1,6 @@
 ---
 description: An assertion describes the intended behavior, never the observed output; a test double keeps the risky properties of the real dependency; every test is proven able to fail
 paths: ["**/*_test.go", "**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/integration_test/**"]
-trigger: always_on
 ---
 
 # RULE: An assertion describes the INTENDED behavior, and a test is proven able to fail
