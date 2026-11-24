@@ -2,16 +2,19 @@
  
 ## Hard rules
 
-- **Never run `git commit`** (or any command that creates a commit) in this repository, even if asked indirectly or as part of a larger task. Always leave changes staged/unstaged and let the user commit themselves.
-- Commit messages in this repo must be [Conventional Commits](https://www.conventionalcommits.org/) (enforced by `.pre-commit-config.yaml` via `conventional-pre-commit`) — keep that in mind when drafting a message for the user to use, even though you won't run the commit.
+- Agents may commit, following `rules/core/commit.md`: [Conventional Commits](https://www.conventionalcommits.org/) (enforced by `.pre-commit-config.yaml` via `conventional-pre-commit`), one intent per commit, on a branch made from `origin/main`, never on `main`.
+- Pull requests are opened as drafts and link their Linear issue (`Closes ARE-<n>`).
+- No `Co-Authored-By` trailer and no AI mention in commits, PRs or PR comments (`rules/core/commit.md`); `.claude/settings.json` also turns off Claude Code's own attribution.
 
 ## What this project is
 
-AREA is an Epitech "umbrella" group project: clone the IFTTT/Zapier concept. Full spec lives in the three PDFs at the repo root — read them before planning non-trivial work:
+AREA is an Epitech "umbrella" group project: clone the IFTTT/Zapier concept. Full spec lives in three PDFs in `Subject/` (not tracked by git: `*.pdf` is ignored, get them from the Epitech intranet) — read them before planning non-trivial work. Read them with `pdftotext -layout`.
 
-- [area-project.pdf](../area-project.pdf) — subject: functional/technical requirements, milestones, grading.
-- [area-additional_features.pdf](../area-additional_features.pdf) — catalogue of optional features (AI-\*, ENG-\*, SEC-\*, SYS-\*) with detailed acceptance criteria.
-- [area-security_evidence.pdf](../area-security_evidence.pdf) — required evidence format for any selected SEC-\* feature (attack scenario → reproduction → observed evidence → protection → verification → limits).
+- `Subject/area-project.pdf` — subject: functional/technical requirements, milestones, grading.
+- `Subject/area-additional_features.pdf` — catalogue of optional features (AI-\*, ENG-\*, SEC-\*, SYS-\*) with detailed acceptance criteria.
+- `Subject/area-security_evidence.pdf` — required evidence format for any selected SEC-\* feature (attack scenario → reproduction → observed evidence → protection → verification → limits).
+
+Selected catalogue features (each a Linear parent issue): ENG-ADMIN, ENG-ASYNC, ENG-EXT, SYS-K8S, SYS-HEALTH, SEC-AUTH.
 
 ### Deliverable shape
 
@@ -58,30 +61,44 @@ front/web/     — web client (the workflow builder lives here)
 front/mobile/  — Android client
 services/      — presumably per-service integration code/config
 Makefile       — `server`, `web`, `mobile`, `tests`, `clean`, `fclean`, `re` targets (currently stubs)
+docs/          — architecture/, decisions/ (ADRs, copy 0000-template.md), technology/, catalog/ (one page per selected feature: criterion → how to observe it), security/, formats/, accessibility/
+back/openapi.yaml — the API contract, written before the handlers
 ```
+
+Stack: Go back end; web and mobile clients not decided yet (see `docs/technology/`).
 
 ## Go development
 
-Before any Go coding, review, debugging, troubleshooting, or setup task, load the `samber/cc-skills-golang@golang-how-to` skill first — it routes to whichever other Go skills the task needs.
+Before any Go coding, review, debugging, troubleshooting, or setup task, load the `golang-how-to` skill first — it picks the other `golang-*` skills the task needs (from `samber/cc-skills-golang`, versions pinned in `skills-lock.json`). Do not load them all by default.
 
-## Required Go skills
+## Skills
 
-The following Go skills from `samber/cc-skills-golang` MUST always be applied when working on this project. Load them at the start of every Go-related task, regardless of whether the user explicitly mentions them.
+- `golang-how-to` and the `golang-*` skills: Go work, see above.
+- `linear-issues`: creating or breaking down Linear issues (parent with its template, sub-issues as concrete behaviour, dependencies).
+- `document-feature`: before committing a finished feature, puts it on the right docs pages (`docs/`, README, HOWTOCONTRIBUTE, `openapi.yaml`, an ADR), every claim with its demonstration.
 
-- `samber/cc-skills-golang@golang-code-style`
-- `samber/cc-skills-golang@golang-data-structures`
-- `samber/cc-skills-golang@golang-design-patterns`
-- `samber/cc-skills-golang@golang-documentation`
-- `samber/cc-skills-golang@golang-error-handling`
-- `samber/cc-skills-golang@golang-modernize`
-- `samber/cc-skills-golang@golang-naming`
-- `samber/cc-skills-golang@golang-safety`
-- `samber/cc-skills-golang@golang-security`
-- `samber/cc-skills-golang@golang-testing`
-- `samber/cc-skills-golang@golang-troubleshooting`
+## Rules
+
+Every file in `.claude/rules/` is a rule; a violated rule is a defect. Rules without `paths` load every session; rules with `paths` (`back/**`, `front/**`, test files, scripts) load only when a matching file is read, so read them explicitly before writing in a part of the repo you have not opened yet. On a mistake in the code, `core/errors-learning.md` requires a new `fix-*` rule, added to this list. Paths below are relative to `.claude/rules/`.
+
+| Situation | Apply |
+|---|---|
+| Reviewing | `core/code-review.md` |
+| Committing | `core/commit.md` |
+| Creating a branch, pushing, switching branch | `core/branch-and-push.md` |
+| Opening or updating a PR, resolving conflicts | `core/pull-requests.md` |
+| Adding or changing an HTTP route | `fix/architecture/fix-architecture-a-route-of-the-api-is-restful.md` |
+| Touching auth, webhooks or validation | security section of `core/code-review.md`, `fix/reasoning/fix-reasoning-an-exception-to-a-check-is-read-as-the-forger.md`, `fix/reasoning/fix-reasoning-a-guard-after-the-write-is-only-an-alarm.md`, `fix/reasoning/fix-reasoning-a-library-may-fail-without-throwing.md` |
+| Writing a test | `fix/process/fix-process-green-test-locking-a-defect-and-overly-deterministic-fake.md`, `fix/reasoning/fix-reasoning-bounded-contract-check-the-empty-state.md` |
+| Writing a screen | `fix/process/fix-process-a-screen-without-mockup-is-validated-as-a-picture.md`, `fix/reasoning/fix-reasoning-a-detour-comes-back-to-where-it-started.md` |
+| Writing docs | the `document-feature` skill, `fix/format/fix-format-a-documented-claim-comes-with-its-demonstration.md` |
+| Exploring the code | `fix/process/fix-process-query-the-graphify-graph-before-exploring.md` |
+| Finishing a plan | `core/simplify-after-plan.md` |
+
+Personal working habits (shell quirks, how an agent reports or plans) belong in each developer's `~/.claude/rules/`, not here.
 
 ## Working conventions
 
 - Prefer small, verifiable changes consistent with "State of the art" + "Proof of Concept" practice: justify technology choices against requirements rather than defaulting to familiar tools, and build quick demos to de-risk unproven pieces before committing to them in the main codebase.
-- Don't implement a feature from the catalogue halfway and call it done — check its full acceptance-criteria list in `area-additional_features.pdf` before marking it complete.
+- Don't implement a feature from the catalogue halfway and call it done — check its full acceptance-criteria list in `Subject/area-additional_features.pdf` before marking it complete.
 - Any new Service/Action/REAction should map to a real use case someone on the team actually needs, not be added just to hit `S`/`A`/`R` counts.
