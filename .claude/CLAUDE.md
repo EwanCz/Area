@@ -1,5 +1,5 @@
 # AREA — project context for Claude Code
-
+ 
 ## Hard rules
 
 - **Never run `git commit`** (or any command that creates a commit) in this repository, even if asked indirectly or as part of a larger task. Always leave changes staged/unstaged and let the user commit themselves.
