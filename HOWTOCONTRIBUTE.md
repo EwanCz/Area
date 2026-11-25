@@ -58,7 +58,24 @@ The product cannot be built or run yet: the `Makefile` targets are placeholders.
 
 ### Branch names
 
-Name a branch `<type>/<slug>`, with one of the [commit types](#commit-messages): `feat/job-queue`, `fix/webhook-signature`, `docs/how-to-contribute`.
+```text
+<type>/<slug>
+```
+
+- **Type:** one of the [commit types](#commit-messages), in lowercase.
+- **Slug:** a short description of the work in English, in lowercase, with words separated by hyphens.
+
+| Valid | Invalid | Why it is invalid |
+|---|---|---|
+| `feat/job-queue` | `Feat/job-queue` | The type has an uppercase letter |
+| `docs/persistence-decision` | `docs_persistence` | There is no `/` after the type |
+| `fix/webhook-signature` | `fix/stuff` | The slug does not describe the work |
+
+- Create the branch from the latest `origin/main` (see [Contribution workflow](#contribution-workflow)).
+- Commit only the work the branch name describes. A fix found along the way goes on its own branch.
+- Do not reuse a branch once its pull request is merged.
+
+No hook checks branch names.
 
 ### Commit messages
 
@@ -113,20 +130,50 @@ There is no CI yet. It must run the linter, the tests and the build on every con
 ## Opening a pull request
 
 - Open it as a **draft**, targeting `main`.
-- Give it an English title in the commit message format.
-- Use these sections: `Summary`, `Changes`, `Type of Change`, `Testing`, `Checklist`.
-- In `Summary`, link the Linear issue: `Closes ARE-<n>`, or `Part of ARE-<n>` for a partial delivery.
-- In `Testing`, give the commands you ran and their results.
-- Add screenshots if the interface changes.
+- Write the title and the description in English. Identifiers are not translated.
 - Do not mention AI tools in the pull request or its comments.
 
-### Checklist
+### Title
+
+The title follows the [commit message](#commit-messages) format: `<type>[(<scope>)][!]: <description>`, for example `feat(back): verify the signature of GitHub webhooks`.
+
+### Description
+
+Copy this format into the description and replace every `<...>` placeholder:
+
+```markdown
+## Summary
+
+<What the pull request does and why.>
+
+Closes ARE-<n>
+
+## Changes
+
+- <One line per change.>
+
+## Type of Change
+
+<One or more of: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.>
+
+## Testing
+
+<The commands you ran and their results.>
+
+## Checklist
 
 - [ ] The pull request covers a single topic
 - [ ] Tests are added or updated
 - [ ] The documentation is updated
 - [ ] `back/openapi.yaml` matches the endpoints
 - [ ] The tests, linters and builds that exist for the modified parts pass
+```
+
+- **Linear link:** keep it in `Summary`. Use `Part of ARE-<n>` instead of `Closes ARE-<n>` for a partial delivery.
+- **Testing:** report only what you ran, never what you intend to run.
+- **Checklist:** tick a box only if it is true and you have verified it.
+- **Interface changes:** add screenshots.
+- **Stacked pull request:** if it builds on another pull request, say so at the top of the description.
 
 ## Extending the product
 
@@ -161,3 +208,4 @@ For a **bug**, create a Linear issue with:
 - the relevant logs or screenshots, without secrets.
 
 For a **security vulnerability**, do not open a public issue or pull request: tell the team privately.
+It supports OpenAPI 3.0 and 3.1 (3.1 support "landed" recently, described as initial).
