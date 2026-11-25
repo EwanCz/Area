@@ -1,11 +1,9 @@
-# 0004 – Choose how the OpenAPI contract and the Go code stay in sync
+# 0004 – Generate the Go server from openapi.yaml
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-25
 - **Defended by:** Esteban
 - **Linear:** ARE-58
-
-Once the team decides, rename this file after the decision as a short sentence (for example `0004-generate-the-go-server-from-openapi-yaml.md`).
 
 ## Context
 
@@ -82,22 +80,36 @@ Cons:
 | What the back end writes | YAML, then handlers | Go only |
 | Dependency | a generator, no framework | a framework over the router |
 
-## Evidence to gather
+## Evidence
 
-Neither option has been tried in this repository. Before deciding, each option is tried on the same two operations: `GET /services` (the discovery response) and `POST /workflows` (a body with constraints). For each, record: the files written by hand, the command that builds, what happens when a handler returns a field the description does not have, and what a malformed body returns. The results are linked here.
+The team decided from the documentation, before trying either tool in this repository. The first two operations written with option A, `GET /services` (the discovery response) and `POST /workflows` (a body with constraints), serve as its trial: record the files written by hand, the command that builds, what happens when a handler returns a field the description does not have, and what a malformed body returns, and link the results here. A result that contradicts this record reopens it.
 
 ## Decision
 
-Not decided yet. The team chooses once both trials are done.
-
-The author leans toward option A: the subject organizes the work around a contract the clients own as much as the server, and A makes it available before any server code. Option B is the better choice if the back-end members prefer to write the empty operations first and the clients accept to wait for them.
+The team chose **option A**: `back/openapi.yaml` is written by hand, and `oapi-codegen` generates the Go types and a strict server interface from it. The subject organizes the work around a contract the clients own as much as the server, and option A makes that contract available before any server code, so the web and mobile members start at once. A handler that does not match the description does not compile, which covers most of the required check that implementation and description agree.
 
 ## Consequences
 
-To be written once the decision is made.
+Easier:
 
-Whatever the choice, the clients generate their types from the description, and the CI checks that the committed description and the code agree.
+- The clients generate their types from `back/openapi.yaml` as soon as a route is written in it, without waiting for the server.
+- A change of the contract is a change of one file, reviewed by every member it concerns.
+- No framework: the generated server runs on the router the back end picks.
+
+Harder:
+
+- The description is written in YAML by hand; a schema error shows only when generating.
+- Request validation needs the separate middleware (`nethttp-middleware`, on `kin-openapi`), configured as the `oapi-codegen` README describes so that the value validated is the value bound.
+- Generated code is one more step in the build and in the CI.
+
+What the team must now respect:
+
+- A route is written in `back/openapi.yaml` before its handler, then the code is regenerated (`go generate`).
+- Handlers implement the generated strict server interface; no route is registered by hand outside it.
+- The CI regenerates the code and fails when the result differs from what is committed.
+- `oapi-codegen` runs as a Go tool dependency (`go get -tool`), so every member and the CI use the same version; it needs Go 1.25 or later.
 
 ## Revisions
 
 - 2026-11-25 – First draft: options A and B from the documentation of `oapi-codegen` v2.8.1 and `huma` v2.39.1, proposed to the team.
+- 2026-11-25 – Accepted: the team chose option A, spec first with `oapi-codegen`, before the trial; the first two operations serve as its trial. File renamed after the decision.
