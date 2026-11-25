@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-25
 - **Defended by:** Esteban
-- **Linear:** ARE-XX
+- **Linear:** ARE-58
 
 Once the team decides, rename this file after the decision as a short sentence (for example `0004-generate-the-go-server-from-openapi-yaml.md`).
 
