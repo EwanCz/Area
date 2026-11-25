@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-24
 - **Defended by:** <member(s)>
-- **Linear:** ARE-XX
+- **Linear:** ARE-57
 
 Once the team decides, rename this file after the decision as a short sentence (for example `0001-run-the-back-end-as-<chosen architecture>.md`).
 
