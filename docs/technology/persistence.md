@@ -1,9 +1,9 @@
 # Persistence – technology selection
 
-- **Status:** Draft
+- **Status:** Decided
 - **Date:** 2026-11-25
-- **Authors / defended by:** Ewan Czarny
-- **Decision record:** `docs/decisions/NNNN-choose-persistence.md` (not written yet — this document is the evidence the team picks from, the ADR records what was picked)
+- **Authors / defended by:** Ewan
+- **Linear:** ARE-XX
 
 ## Need
 
@@ -52,6 +52,14 @@ Client ran in its own container on `area-db-bench_bench-net`, talking to each da
 
 All three passed the hot-row integrity check: none of them silently lost a concurrent increment, so none is disqualified on correctness.
 
+## Trade-offs
+
+What the numbers above mean for each candidate, beyond the raw measurement:
+
+- **PostgreSQL** — Pros: fastest relational candidate measured, with every criterion passed with no caveat; `pgx`/`database/sql` is the Go ecosystem the team already meets elsewhere; most documented, most widely known option. Cons: single writer — one instance is a scaling ceiling and a single point of failure until it is replicated or pooled, which this PoC does not exercise; horizontal multi-node scaling is bolted on (read replicas, an external pooler/sharding layer), not native.
+- **MySQL / MariaDB** — Pros: same remote-auth safety baseline as Postgres, 0 lost updates, very common and easy to find help for. Cons: clearly the slowest relational candidate on defaults — about a third of Postgres's throughput, likely the untuned `innodb_flush_log_at_trx_commit`/`sync_binlog` defaults; weaker JSON query operators than Postgres for the node-graph-in-a-column approach both would need; no advantage surfaced in this PoC to offset the throughput gap.
+- **MongoDB** — Pros: by far the fastest numbers measured, document model matches the workflow's own nested shape with no JSON-in-a-column workaround, built-in replica sets. Cons: the speed numbers are not comparable to the relational engines as measured (default write concern `w:1`, no journal wait, vs. their synchronous commit); delegated OAuth2 credentials and job/dedup state want transactional, schema-checked guarantees a document store gives up by design; a replica set (needed for the multi-node pro) changes the connection string/topology the client talks to, unlike the relational options.
+
 ## Practical evidence
 
 - **PostgreSQL**: `postgres:16-alpine`, default config. `[postgres] sequential latency … mean=3.178867ms … / concurrency: … throughput=2041 ops/sec errors=0 / hot-row integrity: expected=5000 got=5000`. Wrong-password probe: `FATAL: password authentication failed for user "area" (SQLSTATE 28P01)`.
@@ -60,8 +68,13 @@ All three passed the hot-row integrity check: none of them silently lost a concu
 
 ## Choice
 
-PostgreSQL will be chosen.
+**PostgreSQL will be chosen.** It is the only candidate that passed every criterion without a caveat attached — remote auth enforced out of the box, durable by default, enough throughput for a student-project workload (2 041 ops/sec on unmodified defaults, no tuning attempted), JSONB is enough to store the node graph without a second data model to maintain, and `pgx` plus `database/sql` is the Go ecosystem every member will meet again. MongoDB's numbers are not comparable until its write concern is matched to Postgres's durability.
+
+**Consequences:**
+It helps remote access and performance for the workload measured here. It will be difficult to scale if the product faces high traffic, since a single Postgres instance is a single point of failure and a scaling ceiling the subject's `SYS-K8S` requirement will eventually push against (replicas can read, but there is one writer).
+**What we give up:** we will live with the scaling ceiling by keeping the schema simple enough to lift into a managed/replicated Postgres later without an application rewrite.
 
 ## Revisions
 
-- 2026-11-25 – First draft: three candidates benchmarked for speed, concurrency, and remote-access security over Docker; recommendation written
+- 2026-11-25 – First draft: three candidates benchmarked for speed, concurrency, and remote-access security over Docker; recommendation written.
+- 2026-11-25 – Decision made (PostgreSQL) and fused with `docs/decisions/0005-choose-persistence.md`, which is removed; this document is now the single source for the persistence choice.
