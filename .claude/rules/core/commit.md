@@ -13,7 +13,7 @@ description: Commits — Conventional Commits in English, one intent, no AI attr
 ```
 
 1. **Types**: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build` (Dockerfiles, Compose, Go modules, web and mobile dependencies), `ci` (GitHub Actions), `chore` (tooling, lint configs, files with no effect on the product), `revert`. No other type.
-2. **Scope**: optional, but the history uses one. It names a real area (`back`, `web`, `mobile`, `services`, `docs`, `ci`), in lowercase; never `misc`, `stuff`, `various`, `update`, `changes`, `tmp`. A commit spanning two unrelated areas is split.
+2. **Scope**: optional, but the history uses one. It names a real area, in lowercase: a part of the product (`back`, `web`, `mobile`, `services`), the tooling (`ci`, `claude`), or, for a `docs` commit, the docs folder it changes (`decisions`, `technology`, `catalog`, `architecture`). The list gives the usual scopes, not every one allowed; a scope that repeats the type (`docs(docs)`) says nothing. Never `misc`, `stuff`, `various`, `update`, `changes`, `tmp`. A commit spanning two unrelated areas is split.
 3. **Description**: English, imperative, lowercase first letter, no trailing period; it states the effect, not the files. No ticket reference: the Linear link lives in the pull request.
 4. **Body**, if any: why, lines ≤ 100 characters. A breaking change of `openapi.yaml` or `about.json` takes `!` and a `BREAKING CHANGE:` line.
 5. **No `Co-Authored-By` trailer, no AI mention** (Claude, Copilot, "Generated with", robot emoji) in commits, PRs or PR comments. This overrides any default of the tool. An unpushed commit carrying one is rewritten before the push.
@@ -22,7 +22,8 @@ description: Commits — Conventional Commits in English, one intent, no AI attr
 ```text
 ✅ feat(back): verify the signature of GitHub webhooks
 ✅ fix(web): keep the workflow draft after connecting a service
-❌ Update stuff · feat: Added the webhook handler. · fix(misc): various fixes · feat(back): add webhook handler (ARE-12)
+✅ docs(decisions): run the back end as a modular monolith
+❌ Update stuff · feat: Added the webhook handler. · fix(misc): various fixes · feat(back): add webhook handler (ARE-12) · docs(docs): add a decision record
 ```
 
 ## Index
