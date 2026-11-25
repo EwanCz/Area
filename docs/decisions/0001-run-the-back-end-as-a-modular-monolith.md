@@ -1,11 +1,9 @@
-# 0001 – Choose the back-end architecture
+# 0001 – Run the back end as a modular monolith
 
-- **Status:** Proposed
-- **Date:** 2026-11-24
-- **Defended by:** <member(s)>
+- **Status:** Accepted
+- **Date:** 2026-11-25
+- **Defended by:** Esteban & Ewan
 - **Linear:** ARE-57
-
-Once the team decides, rename this file after the decision as a short sentence (for example `0001-run-the-back-end-as-<chosen architecture>.md`).
 
 ## Context
 
@@ -98,16 +96,29 @@ What the team must respect if this option is chosen:
 
 ## Decision
 
-Not decided yet. The team chooses once both options are written.
+The team chose **option A**: one Go binary, organised in modules, started as an API (N replicas), a worker (M replicas) and a scheduler (one instance). It meets ENG-ASYNC, SYS-K8S and ENG-EXT with the fewest moving parts: calls between modules stay plain Go calls checked by the compiler, there is no internal API to version, and a team of five can explain and diagnose two or three processes live at the defense. Option B would add a network call, a deployment and a contract for every service, for scaling needs the project does not have.
 
 ## Consequences
 
-To be written once the decision is made: what becomes easier, what becomes harder, what we must now respect. The constraints listed under the chosen option are the starting point.
+Easier:
 
-Still to decide whatever the architecture, in their own records: the queue (Redis with Asynq, PostgreSQL with River, RabbitMQ or NATS), where the scheduler runs, how a reaction is made idempotent, how an event becomes runs (one job per event fanned out by the worker, or one job per workflow from the API), and how long events are kept.
+- One Go module to build, test and lint; one image, started in three modes.
+- A workflow and the job that runs it can be written in one transaction, if the queue lives in the database.
+- The API and the worker scale separately, each by configuration.
+
+Harder:
+
+- Module boundaries hold only if they are enforced: nothing stops an import that crosses them except the rules below and code review.
+- The modules share one database, so a heavy query from one slows the others.
+- A panic that is not recovered stops the whole worker process, with the jobs it was running.
+
+What the team must now respect: the list under option A, "What the team must respect if this option is chosen".
+
+Still to decide, in their own records: the queue (Redis with Asynq, PostgreSQL with River, RabbitMQ or NATS), where the scheduler runs, how a reaction is made idempotent, how an event becomes runs (one job per event fanned out by the worker, or one job per workflow from the API), and how long events are kept.
 
 ## Revisions
 
 - 2026-11-24 – First draft: context and option A, proposed to the team.
 - 2026-11-24 – Added option B (microservices).
 - 2026-11-25 – Option A: where webhooks arrive and who handles them; what the scheduler puts in the queue.
+- 2026-11-25 – Accepted: the team chose option A, the modular monolith; file renamed after the decision.
