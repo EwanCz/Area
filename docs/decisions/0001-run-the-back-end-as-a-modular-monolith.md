@@ -1,0 +1,124 @@
+# 0001 – Run the back end as a modular monolith
+
+- **Status:** Accepted
+- **Date:** 2026-11-25
+- **Defended by:** Esteban & Ewan
+- **Linear:** ARE-57
+
+## Context
+
+The back end is written in Go. The subject leaves the split into containers to the group ("The exact internal decomposition of containers is a group decision") and asks for the simplest construction that works ("neither to reinvent the wheel nor to write numerous lines of code").
+
+Three selected catalog features constrain the shape of the back end, whatever the architecture:
+
+- **ENG-ASYNC** requires that "Workflow execution continues outside the request that triggered it", that "A worker separate from the application server can be stopped, work queued, then restarted without losing that work", and that "Worker capacity can be changed through configuration rather than source modification". A single process therefore cannot satisfy it.
+- **SYS-K8S** requires that "The server runs with multiple replicas and keeps answering when the evaluator deletes one", so the API cannot keep state in memory.
+- **ENG-EXT** requires that "Node types register at start up, isolated from workflow execution logic, with no dynamic loading of third party code", and that adding a node type does not change the engine.
+
+The team has five members and a few weeks. The same code must run under Docker Compose and on Kubernetes, and every member must be able to explain it and diagnose it live at the defense.
+
+## Options considered
+
+### Option A – A modular monolith run as separate processes
+
+One Go module and one binary, organised in modules (`auth`, `workflows`, `engine`, `connectors`, `admin`…) that talk only through interfaces. The same binary starts in one of several modes, each run as its own process and container:
+
+- **API**: serves the HTTP API described in `back/openapi.yaml`, stateless, N replicas. This includes the routes that receive webhooks (`/webhooks/<service>`): they verify the signature, store the event, put a job in the queue and answer at once;
+- **worker**: takes jobs from the queue and runs workflows, polls and webhook renewals through the engine and the connectors, M replicas set by configuration;
+- **scheduler**: a clock that puts due jobs in the queue: polling checks, timer triggers, and renewals of webhook subscriptions that expire. The worker runs them. The scheduler runs either as its own process with one replica or inside the worker with a single active instance; this follows the queue choice.
+
+The entry point (reverse proxy or Ingress) holds none of our code: it forwards client requests and webhooks unchanged to an API replica.
+
+The queue is an existing broker or job queue outside these processes. Its choice is a separate decision.
+
+How it meets the criteria:
+
+- ENG-ASYNC: the worker is a separate process; stopping it leaves jobs in the queue and the API answering.
+- SYS-K8S: the API keeps no state, so any replica can serve any request.
+- ENG-EXT: connectors implement one interface and register in the binary at start up; the engine only asks the registry for the code of a node type.
+
+Pros:
+
+- Calls between modules are plain Go calls, checked by the compiler, with no internal API to version.
+- One database, so a workflow and the job that runs it can be written in one transaction, if the queue lives in the database.
+- The API and the worker are scaled separately, each by configuration.
+- Few containers: API, worker, scheduler, queue, database, entry point, web client.
+- Two or three processes to follow when diagnosing live at the defense.
+- A module can later become a service, since nothing depends on its internals.
+
+Cons:
+
+- Module boundaries hold only if they are enforced.
+- One shared database: a heavy query from one module slows the others.
+- Everything is deployed together.
+- A panic not recovered kills the whole worker process, with the jobs it was running.
+- The whole back end stays in Go.
+
+What the team must respect if this option is chosen:
+
+- Modules talk only through their interfaces. Connector implementations are not importable outside the connectors module (Go `internal/` packages), and code review refuses an import that bypasses the registry.
+- The API keeps no state in memory between requests.
+- Every job recovers from a panic and fails alone, and every call to a third party has a timeout.
+- A job can run twice after a worker crash, so a reaction must not repeat its effect on the same occurrence.
+- A webhook handler never runs a reaction inside the request: it verifies, stores the event, enqueues, and answers.
+- The scheduler acts from one instance only, so that a trigger is not queued twice.
+- Each module owns its tables in the shared database.
+
+### Option B – Microservices
+
+Multiple program serving api, auth, core, etc... plus microservices **Service** of the catalogue.
+
+How it meets the criteria:
+
+- ENG-ASYNC: the core is a separate process;
+- SYS-K8S: It keeps no state (only in db), so any replica can serve any request.
+- ENG-EXT: Each service must respect a configuration specific to what we made them execute
+
+Pros:
+
+- Easly Scalable thank's to k8s and huge separation
+- The workload can be easly split
+- Error can be traced to a specific part of the system easly
+- Help the charge system be specific to the part which need to
+- Not limited to a single langage
+
+Cons:
+
+- Slow down program and cost more
+- Long to deploy
+- Longer to develop
+
+What the team must respect if this option is chosen:
+
+- A k8s system to orchestrate all the env
+- A clear and strict documetation defining how each layer communication
+- Every transfer logged in a database
+
+## Decision
+
+The team chose **option A**: one Go binary, organised in modules, started as an API (N replicas), a worker (M replicas) and a scheduler (one instance). It meets ENG-ASYNC, SYS-K8S and ENG-EXT with the fewest moving parts: calls between modules stay plain Go calls checked by the compiler, there is no internal API to version, and a team of five can explain and diagnose two or three processes live at the defense. Option B would add a network call, a deployment and a contract for every service, for scaling needs the project does not have.
+
+## Consequences
+
+Easier:
+
+- One Go module to build, test and lint; one image, started in three modes.
+- A workflow and the job that runs it can be written in one transaction, if the queue lives in the database.
+- The API and the worker scale separately, each by configuration.
+
+Harder:
+
+- Module boundaries hold only if they are enforced: nothing stops an import that crosses them except the rules below and code review.
+- The modules share one database, so a heavy query from one slows the others.
+- A panic that is not recovered stops the whole worker process, with the jobs it was running.
+
+What the team must now respect: the list under option A, "What the team must respect if this option is chosen".
+
+Still to decide, in their own records: the queue (Redis with Asynq, PostgreSQL with River, RabbitMQ or NATS), where the scheduler runs, how a reaction is made idempotent, how an event becomes runs (one job per event fanned out by the worker, or one job per workflow from the API), and how long events are kept.
+
+## Revisions
+
+- 2026-11-24 – First draft: context and option A, proposed to the team.
+- 2026-11-24 – Added option B (microservices).
+- 2026-11-25 – Option A: where webhooks arrive and who handles them; what the scheduler puts in the queue.
+- 2026-11-25 – Accepted: the team chose option A, the modular monolith; file renamed after the decision.
