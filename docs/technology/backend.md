@@ -76,7 +76,7 @@ The time spent reading the docs is not comparable on its own: the Go spike also 
 
 ## Practical evidence
 
-Each spike built one HTTP route and called it with `curl`; all five worked within their timebox. The spike code is not in the repository yet:
+Each spike built one HTTP route and called it with `curl`; all five worked within their timebox. The spikes were throwaway code: this page records what they showed, and the code is not kept in the repository.
 
 - **Symfony** (Ewan): route written; setup and debugging took most of the 40 minutes.
 - **.NET** (Ewan): route written and working in 20 minutes.
