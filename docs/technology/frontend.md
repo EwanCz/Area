@@ -16,7 +16,7 @@ The constraints that shape the choice:
 - **Two languages, end to end**: from registration to the creation of an AREA, including the server's error messages and the labels of the services.
 - **An Android client exists too**: it lists, enables, disables and monitors workflows. Its technology changes how much the web choice can be reused.
 - **Docker Compose**: the web client is built into static files and served by a container of the stack.
-- **API description**: the back end plans to generate it from Go annotations with [swaggo](https://github.com/swaggo/swag), which emits **Swagger 2.0**. A typed client is generated from it.
+- **API description**: `back/openapi.yaml` is written by hand before the handlers, and the back end generates its Go server code from it with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen). The client generates its typed API client from the same file.
 
 Each need below says why AREA has it, what each option does, and its status:
 
@@ -90,16 +90,16 @@ The client has several screens (login, workflow list, builder, services, run his
 
 The client calls many endpoints. Writing each request and type by hand copies every Go DTO into TypeScript, and the copies drift. A generator reads the API description, so a field renamed on the server shows as a compile error in the client.
 
-swaggo emits **Swagger 2.0**, not OpenAPI 3, so a generator must accept it or the description must be converted first.
+Every option below reads `back/openapi.yaml` directly, the file oapi-codegen also reads on the server side.
 
 | Option | What it does | Strengths | Weaknesses |
 |---|---|---|---|
-| **orval** | Generates types, request functions, TanStack Query hooks and MSW mocks | [Accepts OpenAPI and Swagger](https://orval.dev/docs/reference/configuration/input/) as input; the most produced by a single tool | Large generated code; ties the client to TanStack Query or SWR |
-| **openapi-typescript + openapi-fetch** | Generates types only; a small typed `fetch` uses them | Very light, no generated runtime code | [Reads OpenAPI 3.0 and 3.1 only](https://openapi-ts.dev/): the Swagger 2.0 file must be converted first (for example with `swagger2openapi`) |
-| **@hey-api/openapi-ts** | Generates types, an SDK and plugins (TanStack Query, Zod) | Modern, modular | Swagger 2.0 support to check on the version tried |
-| **openapi-generator** (`typescript-fetch`) | The multi-language historical generator | Reads Swagger 2.0; also generates a Kotlin client for Android | Java tool (run through Docker); verbose TypeScript |
+| **orval** | Generates types, request functions, TanStack Query or SWR hooks and MSW mocks | [Reads an OpenAPI file](https://orval.dev/docs/reference/configuration/input/); the most produced by a single tool | Large generated code; ties the client to TanStack Query or SWR |
+| **openapi-typescript + openapi-fetch** | Generates types only; a small typed `fetch` uses them | [Reads OpenAPI 3.0 and 3.1](https://openapi-ts.dev/); very light, no generated runtime code | Hooks for TanStack Query or SWR written by hand (or with `openapi-react-query`) |
+| **@hey-api/openapi-ts** | Generates types, an SDK and plugins (TanStack Query, Zod) | Modern, modular | Younger, its output changed between versions |
+| **openapi-generator** (`typescript-fetch`) | The multi-language historical generator | Also generates a Kotlin client for Android | Java tool (run through Docker); verbose TypeScript |
 
-Whatever the generator, the client is only as right as the swaggo annotations, which the Go compiler does not check. A test must compare the description with the real responses, since the project requires a test that fails when implementation and description disagree.
+Server and client are generated from the same file, so a field renamed in `back/openapi.yaml` breaks the Go build and the TypeScript build together. The generated client must stay in sync with the file: the CI must regenerate it and fail when the result differs from the committed one.
 
 **Decision (team decision):** orval, or openapi-typescript with openapi-fetch.
 
@@ -262,7 +262,7 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 No proof of concept has been written yet, so every cell above comes from documentation. The template asks for options tried, not only read about: before this page moves to **Decided**, these must be built and linked here.
 
 - **Workflow editor**: the custom component and React Flow, each building a trigger, two reactions and a condition, used from the keyboard only.
-- **Typed API client**: orval and openapi-typescript run on a Swagger 2.0 file produced by swaggo.
+- **Typed API client**: orval and openapi-typescript run on `back/openapi.yaml`, with the code each one generates for the same endpoint compared.
 - **Server data**: TanStack Query and SWR on the run history, with polling and a mutation that enables a workflow.
 - **Lint**: Biome and ESLint + Prettier on the same code, with the accessibility rules each one reports.
 
