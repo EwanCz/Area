@@ -20,8 +20,11 @@ Pick the template by kind, and pass it to `save_issue` (`template`): it sets the
 | Kind | Template | Title |
 |---|---|---|
 | A feature of the catalogue | `[FEATURE] Catalog` | `[CATALOG] <ID> – <topic>` (`[CATALOG] SEC-AUTH – Authentication hardening`) |
-| A third-party service | `[FEATURE] Service` | `[Service] <name>` |
-| A mechanism of the product (async engine, API, auth) | `[FEATURE] Core mechanism` | `[Core] <name>` |
+| A third-party service | `[FEATURE] Service` | `[SERVICE] <name>` |
+| A mechanism of the product (async engine, API, auth) | `[FEATURE] Core mechanism` | `[CORE] <name>` |
+| A document that builds nothing: a decision record, a technology selection, a Plan deliverable | none: `**Description**`, `**Done when**`, then the `**Mandatories:**` checklist of `[FEATURE] Sub Issue` | `[DOCS] <document>` (`[DOCS] ADR 0001 – Run the back end as a modular monolith`) |
+
+Every prefix is in upper case. `[CORE]` is for something the product does, never for a document about it.
 
 Fill every section from the sources. Copy acceptance criteria word for word, each with where it can be observed. Leave blank only what belongs to the team ("Why we chose it", owner, milestone, who can defend it) and say so in the report.
 
@@ -31,7 +34,7 @@ Fill every section from the sources. Copy acceptance criteria word for word, eac
 
 Each sub-issue is **one piece of behaviour of the feature** ("Admin role and access guard", "Reject replayed login callbacks"), never a process step (PoC, ADR, Implementation, Tests, Docs): tests and docs are already required by every sub-issue's checklist.
 
-- **Title**: the parent's prefix and id, then the behaviour: `[CATALOG] SEC-AUTH – Exact redirect allow list`, `[Service] GitHub – Push trigger`, `[Core] Async execution – Retry with backoff`.
+- **Title**: the parent's prefix and id, then the behaviour: `[CATALOG] SEC-AUTH – Exact redirect allow list`, `[SERVICE] GitHub – Push trigger`, `[CORE] Async execution – Retry with backoff`.
 - **Template**: `[FEATURE] Sub Issue`, with `parentId` set to the parent.
 - **Description**, under `**Description**`, explains how it works, so a member can build it without asking:
   - what it does and why, in a few sentences;
