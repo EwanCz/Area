@@ -25,9 +25,11 @@ The team has five members and a few weeks. The same code must run under Docker C
 
 One Go module and one binary, organised in modules (`auth`, `workflows`, `engine`, `connectors`, `admin`…) that talk only through interfaces. The same binary starts in one of several modes, each run as its own process and container:
 
-- **API**: serves the HTTP API described in `back/openapi.yaml`, stateless, N replicas;
-- **worker**: takes jobs from the queue and runs workflows and polling through the engine and the connectors, M replicas set by configuration;
-- **scheduler**: a clock that puts due triggers (polling, timers, webhook renewals) in the queue. It runs either as its own process with one replica or inside the worker with a single active instance; this follows the queue choice.
+- **API**: serves the HTTP API described in `back/openapi.yaml`, stateless, N replicas. This includes the routes that receive webhooks (`/webhooks/<service>`): they verify the signature, store the event, put a job in the queue and answer at once;
+- **worker**: takes jobs from the queue and runs workflows, polls and webhook renewals through the engine and the connectors, M replicas set by configuration;
+- **scheduler**: a clock that puts due jobs in the queue: polling checks, timer triggers, and renewals of webhook subscriptions that expire. The worker runs them. The scheduler runs either as its own process with one replica or inside the worker with a single active instance; this follows the queue choice.
+
+The entry point (reverse proxy or Ingress) holds none of our code: it forwards client requests and webhooks unchanged to an API replica.
 
 The queue is an existing broker or job queue outside these processes. Its choice is a separate decision.
 
@@ -60,6 +62,7 @@ What the team must respect if this option is chosen:
 - The API keeps no state in memory between requests.
 - Every job recovers from a panic and fails alone, and every call to a third party has a timeout.
 - A job can run twice after a worker crash, so a reaction must not repeat its effect on the same occurrence.
+- A webhook handler never runs a reaction inside the request: it verifies, stores the event, enqueues, and answers.
 - The scheduler acts from one instance only, so that a trigger is not queued twice.
 - Each module owns its tables in the shared database.
 
@@ -90,7 +93,7 @@ Cons:
 What the team must respect if this option is chosen:
 
 - A k8s system to orchestrate all the env
-- A clear and strict documetation defining how each layer communication 
+- A clear and strict documetation defining how each layer communication
 - Every transfer logged in a database
 
 ## Decision
@@ -101,9 +104,10 @@ Not decided yet. The team chooses once both options are written.
 
 To be written once the decision is made: what becomes easier, what becomes harder, what we must now respect. The constraints listed under the chosen option are the starting point.
 
-Still to decide whatever the architecture, in their own records: the queue (Redis with Asynq, PostgreSQL with River, RabbitMQ or NATS), where the scheduler runs, and how a reaction is made idempotent.
+Still to decide whatever the architecture, in their own records: the queue (Redis with Asynq, PostgreSQL with River, RabbitMQ or NATS), where the scheduler runs, how a reaction is made idempotent, how an event becomes runs (one job per event fanned out by the worker, or one job per workflow from the API), and how long events are kept.
 
 ## Revisions
 
 - 2026-11-24 – First draft: context and option A, proposed to the team.
 - 2026-11-24 – Added option B (microservices).
+- 2026-11-25 – Option A: where webhooks arrive and who handles them; what the scheduler puts in the queue.
