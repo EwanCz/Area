@@ -14,7 +14,7 @@ AREA is an Epitech "umbrella" group project: clone the IFTTT/Zapier concept. Ful
 - `Subject/area-additional_features.pdf` — catalogue of optional features (AI-\*, ENG-\*, SEC-\*, SYS-\*) with detailed acceptance criteria.
 - `Subject/area-security_evidence.pdf` — required evidence format for any selected SEC-\* feature (attack scenario → reproduction → observed evidence → protection → verification → limits).
 
-Selected catalogue features (each a Linear parent issue): ENG-ADMIN, ENG-ASYNC, ENG-EXT, SYS-K8S, SYS-HEALTH, SEC-AUTH.
+Selected catalogue features (each a Linear parent issue): ENG-ADMIN, ENG-ADR, ENG-ASYNC, ENG-EXT, SYS-K8S, SYS-HEALTH, SEC-AUTH.
 
 ### Deliverable shape
 
