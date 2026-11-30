@@ -30,7 +30,7 @@ All three were pulled as Docker images and driven from a throwaway Go client ove
 
 | Criterion | Why it matters here | How it was measured |
 |---|---|---|
-| Security | Every connection is remote; the subject requires delegated OAuth2 tokens never to leak | attempted connection with a wrong password/role against each container from a separate "node" container |
+| Security | Every connection is remote; delegated OAuth2 tokens must never leak | attempted connection with a wrong password/role against each container from a separate "node" container |
 | Remote access by default | API, worker, scheduler (and any per-service microservice) never share a socket with the database | ran the client from a container that only has the Docker bridge network in common with the database, no shared localhost |
 | Speed (single-connection latency) | Workflow edits and single hook lookups are point operations, not batch | 300 sequential insert+update+select cycles, one connection, mean/p50/p95/p99 |
 | Concurrency | Many workers and API replicas write at once; a hot row (e.g. a run counter) must not lose updates | 50 concurrent connections × 100 cycles each, plus a shared counter row every cycle, checked for lost updates |
@@ -71,7 +71,7 @@ What the numbers above mean for each candidate, beyond the raw measurement:
 **PostgreSQL will be chosen.** It is the only candidate that passed every criterion without a caveat attached — remote auth enforced out of the box, durable by default, enough throughput for a student-project workload (2 041 ops/sec on unmodified defaults, no tuning attempted), JSONB is enough to store the node graph without a second data model to maintain, and `pgx` plus `database/sql` is the Go ecosystem every member will meet again. MongoDB's numbers are not comparable until its write concern is matched to Postgres's durability.
 
 **Consequences:**
-It helps remote access and performance for the workload measured here. It will be difficult to scale if the product faces high traffic, since a single Postgres instance is a single point of failure and a scaling ceiling the subject's `SYS-K8S` requirement will eventually push against (replicas can read, but there is one writer).
+It helps remote access and performance for the workload measured here. It will be difficult to scale if the product faces high traffic, since a single Postgres instance is a single point of failure and a scaling ceiling the `SYS-K8S` requirement will eventually push against (replicas can read, but there is one writer).
 **What we give up:** we will live with the scaling ceiling by keeping the schema simple enough to lift into a managed/replicated Postgres later without an application rewrite.
 
 ## Revisions

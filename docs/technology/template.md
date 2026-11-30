@@ -7,7 +7,7 @@
 
 ## Need
 
-What this part of AREA must do, in a few sentences, taken from the subject: the requirements that constrain the choice (for the front end: web builder, WCAG AA, two languages, Android client, no full-stack framework; for the back end: OpenAPI served with a browsable interface, hooks running without a client, Docker Compose; for persistence: workflows, delegated credentials, job state).
+What this part of AREA must do, in a few sentences: the requirements that constrain the choice (for the front end: web builder, WCAG AA, two languages, Android client, no full-stack framework; for the back end: OpenAPI served with a browsable interface, hooks running without a client, Docker Compose; for persistence: workflows, delegated credentials, job state).
 
 ## Options considered
 

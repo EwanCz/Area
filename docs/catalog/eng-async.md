@@ -17,7 +17,7 @@ What we want to learn: how a durable job queue hands work between processes with
 
 None is implemented yet. "How to observe it" is the planned demonstration.
 
-| Criterion (from the subject) | How to observe it | Proof |
+| Acceptance criterion | How to observe it | Proof |
 |---|---|---|
 | Workflow execution continues outside the request that triggered it, which answers before the work is finished. | Not yet implemented. Planned: triggering a run answers `202` with a run id at once; the run then moves from queued to running to done. | Not yet |
 | An existing broker or job queue carries pending work, and the choice is justified. | Not yet implemented. Planned: the queue service in Docker Compose, and the record that compares the options. | Not yet |

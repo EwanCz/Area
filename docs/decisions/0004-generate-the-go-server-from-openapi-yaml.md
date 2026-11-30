@@ -7,7 +7,7 @@
 
 ## Context
 
-The application server exposes an HTTP API described in OpenAPI. That description is the contract between the server and the two clients: the subject wants client and server cleanly split so that different members can own each side against it, and requires a test to fail when the implementation and the description disagree.
+The application server exposes an HTTP API described in OpenAPI. That description is the contract between the server and the two clients: client and server stay cleanly split so that different members can own each side against it, and a test must fail when the implementation and the description disagree.
 
 Two established ways keep a Go server and its OpenAPI description in agreement:
 
@@ -86,7 +86,7 @@ The team decided from the documentation, before trying either tool in this repos
 
 ## Decision
 
-The team chose **option A**: `back/openapi.yaml` is written by hand, and `oapi-codegen` generates the Go types and a strict server interface from it. The subject organizes the work around a contract the clients own as much as the server, and option A makes that contract available before any server code, so the web and mobile members start at once. A handler that does not match the description does not compile, which covers most of the required check that implementation and description agree.
+The team chose **option A**: `back/openapi.yaml` is written by hand, and `oapi-codegen` generates the Go types and a strict server interface from it. The work is organized around a contract the clients own as much as the server, and option A makes that contract available before any server code, so the web and mobile members start at once. A handler that does not match the description does not compile, which covers most of the required check that implementation and description agree.
 
 ## Consequences
 
@@ -113,3 +113,4 @@ What the team must now respect:
 
 - 2026-11-25 – First draft: options A and B from the documentation of `oapi-codegen` v2.8.1 and `huma` v2.39.1, proposed to the team.
 - 2026-11-25 – Accepted: the team chose option A, spec first with `oapi-codegen`, before the trial; the first two operations serve as its trial. File renamed after the decision.
+- 2026-11-30 – Context and decision reworded as the product's requirements; no change to the decision.

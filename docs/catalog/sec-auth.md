@@ -11,13 +11,13 @@
 
 The common base already asks for local login, login through an identity provider (OIDC) and delegated access to services (OAuth2), so the product exposes login callbacks and stores access to its users' other accounts. This feature asks the team to show those flows resist abuse, which is the security domain of the selection.
 
-What we want to learn: how the known attacks on OAuth and OIDC work (an open redirect, an injected or replayed callback, an intercepted authorization code) and what defeats each, on the web and on Android; how to rate limit login without letting an attacker lock out a real user; and how to present each claim as evidence in the format of `subject/area-security_evidence.pdf`.
+What we want to learn: how the known attacks on OAuth and OIDC work (an open redirect, an injected or replayed callback, an intercepted authorization code) and what defeats each, on the web and on Android; how to rate limit login without letting an attacker lock out a real user; and how to present each claim as reproducible security evidence: attack scenario, reproduction, observed evidence, protection, verification and limits.
 
 ## Acceptance criteria
 
 None is implemented yet. "How to observe it" is the planned demonstration; the evidence note will live in `docs/security/`.
 
-| Criterion (from the subject) | How to observe it | Proof |
+| Acceptance criterion | How to observe it | Proof |
 |---|---|---|
 | Accepted redirect targets follow an exact allow list, documented with who controls it, and a close but invalid target is rejected. | Not yet implemented. Planned: requests with near-miss targets (trailing slash, other subdomain, other scheme) answer `400`. | Not yet |
 | An unsolicited or replayed callback is rejected, and the group explains what distinguishes the second attempt. | Not yet implemented. Planned: a callback with no login started, then a valid callback sent twice, are both refused. | Not yet |

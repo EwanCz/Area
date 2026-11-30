@@ -17,7 +17,7 @@ What we want to learn: how an orchestrator keeps several replicas serving while 
 
 None is implemented yet. "How to observe it" is the planned demonstration.
 
-| Criterion (from the subject) | How to observe it | Proof |
+| Acceptance criterion | How to observe it | Proof |
 |---|---|---|
 | The Kubernetes manifests for the whole product are versioned in a dedicated directory, covering deployments, services, entry point, configuration and secrets. | Not yet implemented. Planned: a `k8s/` directory with one folder per component. | Not yet |
 | The product runs on a local or managed cluster during the defense, and the evaluator reaches the web client through its entry point. | Not yet implemented. Planned: a documented command creates a local cluster and applies the manifests; the web client opens through the Ingress address. | Not yet |

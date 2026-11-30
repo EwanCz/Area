@@ -6,7 +6,7 @@
 
 ## Need
 
-The back end is the application server: it holds every business rule, exposes the HTTP API described in OpenAPI, and runs the workflows. What the subject and the selected catalog features ask of it:
+The back end is the application server: it holds every business rule, exposes the HTTP API described in OpenAPI, and runs the workflows. What the product and the selected catalog features ask of it:
 
 - **An API described in OpenAPI**, served with a browsable interface; the description is the contract with the web and mobile clients.
 - **Hooks that run without any client open**: webhooks received from third-party services, polling of the others, and the reactions they start.

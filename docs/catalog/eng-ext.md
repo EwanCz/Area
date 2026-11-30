@@ -17,7 +17,7 @@ What we want to learn: how to design an interface that stays stable while what i
 
 None is implemented yet. "How to observe it" is the planned demonstration.
 
-| Criterion (from the subject) | How to observe it | Proof |
+| Acceptance criterion | How to observe it | Proof |
 |---|---|---|
 | Node implementations respect a common, documented interface covering validation and execution. | Not yet implemented. Planned: the interface in the back end, described in `HOWTOCONTRIBUTE.md`, and a conformance test every node passes. | Not yet |
 | Node types register at start up, isolated from workflow execution logic, with no dynamic loading of third party code. | Not yet implemented. Planned: one registration file listing every node type; the engine only asks the registry. | Not yet |

@@ -17,7 +17,7 @@ What we want to learn: how to check dependencies in parallel within a fixed time
 
 None is implemented yet. "How to observe it" is the planned demonstration.
 
-| Criterion (from the subject) | How to observe it | Proof |
+| Acceptance criterion | How to observe it | Proof |
 |---|---|---|
 | A machine readable HTTP health endpoint reports each dependency separately: at least the database, the third party authentication providers and whatever runs the hooks. | Not yet implemented. Planned: `GET /health` answers JSON with one entry per dependency. | Not yet |
 | A required dependency failure turns the answer into a failing status. | Not yet implemented. Planned: overall status `fail` with HTTP `503`. | Not yet |

@@ -17,7 +17,7 @@ What we want to learn: role-based access checked on the server for every request
 
 None is implemented yet. "How to observe it" is the planned demonstration.
 
-| Criterion (from the subject) | How to observe it | Proof |
+| Acceptance criterion | How to observe it | Proof |
 |---|---|---|
 | An administrator role protects an administration area, and a normal user is refused. | Not yet implemented. Planned: the admin routes answer `403` to a normal user; the admin pages are hidden and blocked for them. | Not yet |
 | Administrators can inspect and disable users and services: a disabled user can no longer authenticate, and AREA depending on a disabled service stop triggering. | Not yet implemented. Planned: disable a user, their login fails; disable a service, its workflows stop running. | Not yet |
