@@ -19,6 +19,10 @@ A feature counts only when every one of its acceptance criteria can be observed.
 
 By the MVP, at least a third of the selected points must show observable progress: 5 of 14. The features planned for the MVP weigh 6: ENG-ASYNC (3), ENG-EXT (2) and ENG-ADR (1), the three the MVP workflow cannot run without or that already have records.
 
+## Possible addition: AI-NODE
+
+The team may add **AI-NODE – Autonomous AI node** (artificial intelligence, 3 points): a workflow node that calls a language model, behind an abstraction with a real implementation and a deterministic one, with bounded cost and declared input and output shapes. It would bring a fourth domain and raise the selection to 17 points. Nothing is planned for it yet. The selection can still change at the MVP milestone, after which it is frozen, so the decision has to be taken by then.
+
 ## What an owner does
 
 The owner answers for the feature until the defense: they make sure every criterion is observable, keep its page up to date, and present and demonstrate it at the final review. Other members may build some of its sub-issues; each sub-issue in Linear is assigned to the person building it, by default the owner.
