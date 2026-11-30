@@ -10,7 +10,7 @@ Linear is the team's task list and syncs to GitHub issues (repository `EwanCz/Ar
 ## 1. Before creating anything
 
 1. **Look for an existing issue** with `list_issues` (team `Area`, a keyword of the feature). Extend it rather than creating a duplicate.
-2. **Read the source**: for a catalog feature, its acceptance criteria in `Subject/area-additional_features.pdf` (`pdftotext -layout`), and for a SEC feature `Subject/area-security_evidence.pdf` too; for a service or a mechanism, the matching parts of `Subject/area-project.pdf`.
+2. **Read the source**: for a catalog feature, its acceptance criteria in `subject/area-additional_features.pdf` (`pdftotext -layout`), and for a SEC feature `subject/area-security_evidence.pdf` too; for a service or a mechanism, the matching parts of `subject/area-project.pdf`.
 3. **Ask the user what the sources do not settle** (owner, milestone, a design choice), in one message, before creating issues.
 
 ## 2. The parent issue
