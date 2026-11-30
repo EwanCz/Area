@@ -38,7 +38,7 @@ Then look for what the feature made false in the existing pages: a "not yet" sen
 | `docs/catalog/<feature>.md` | one selected catalog feature: an optional "why we chose it" paragraph, the owner, then one row per acceptance criterion of the subject with how to observe it | implements or changes a criterion of that feature |
 | `docs/architecture/overview.md`, `workflow-model.md`, `persistence-model.md` | how the system works today: the parts, the workflow model and its failure semantics, the data model | changes how a part works, the workflow model, the failure behavior or the data model |
 | `docs/decisions/NNNN-<decision>.md` | one decision: context, options considered, decision, consequences, revisions, who defends it | makes a design choice others must respect, or revises one (copy `0000-template.md`) |
-| `docs/security/<feature>.md` | the security evidence note, in the format of `Subject/area-security_evidence.pdf` | adds or changes a protection of a SEC feature |
+| `docs/security/<feature>.md` | the security evidence note, in the format of `subject/area-security_evidence.pdf` | adds or changes a protection of a SEC feature |
 | `docs/formats/about-json.md`, `workflow-export.md` | the schema of a format the product defines, and its versioning policy | changes that format |
 | `docs/accessibility/audit.md` | the WCAG AA audit: what was measured, with which tool, on which screens, fixed and left | changes a screen the audit covers |
 | `HOWTOCONTRIBUTE.md` | how to add a service, an action, a reaction or a workflow node, step by step | changes any step of that procedure |
@@ -96,7 +96,7 @@ Owner: <member>
 
 | Criterion (from the subject) | How to observe it | Proof |
 |---|---|---|
-| <criterion, copied from Subject/area-additional_features.pdf> | <command and expected output, or steps> | <test name, ADR, evidence note> |
+| <criterion, copied from subject/area-additional_features.pdf> | <command and expected output, or steps> | <test name, ADR, evidence note> |
 ````
 
 Copy each criterion word for word from the subject, so the evaluator recognizes it. A criterion not met yet keeps its row with "not yet implemented".

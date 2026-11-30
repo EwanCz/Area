@@ -8,11 +8,11 @@
 
 ## What this project is
 
-AREA is an Epitech "umbrella" group project: clone the IFTTT/Zapier concept. Full spec lives in three PDFs in `Subject/` (not tracked by git: `*.pdf` is ignored, get them from the Epitech intranet) — read them before planning non-trivial work. Read them with `pdftotext -layout`.
+AREA is an Epitech "umbrella" group project: clone the IFTTT/Zapier concept. Full spec lives in three PDFs in `subject/` (not tracked by git: `*.pdf` is ignored, get them from the Epitech intranet) — read them before planning non-trivial work. Read them with `pdftotext -layout`.
 
-- `Subject/area-project.pdf` — subject: functional/technical requirements, milestones, grading.
-- `Subject/area-additional_features.pdf` — catalogue of optional features (AI-\*, ENG-\*, SEC-\*, SYS-\*) with detailed acceptance criteria.
-- `Subject/area-security_evidence.pdf` — required evidence format for any selected SEC-\* feature (attack scenario → reproduction → observed evidence → protection → verification → limits).
+- `subject/area-project.pdf` — subject: functional/technical requirements, milestones, grading.
+- `subject/area-additional_features.pdf` — catalogue of optional features (AI-\*, ENG-\*, SEC-\*, SYS-\*) with detailed acceptance criteria.
+- `subject/area-security_evidence.pdf` — required evidence format for any selected SEC-\* feature (attack scenario → reproduction → observed evidence → protection → verification → limits).
 
 Selected catalogue features (each a Linear parent issue): ENG-ADMIN, ENG-ASYNC, ENG-EXT, SYS-K8S, SYS-HEALTH, SEC-AUTH.
 
@@ -101,5 +101,5 @@ Personal working habits (shell quirks, how an agent reports or plans) belong in 
 ## Working conventions
 
 - Prefer small, verifiable changes consistent with "State of the art" + "Proof of Concept" practice: justify technology choices against requirements rather than defaulting to familiar tools, and build quick demos to de-risk unproven pieces before committing to them in the main codebase.
-- Don't implement a feature from the catalogue halfway and call it done — check its full acceptance-criteria list in `Subject/area-additional_features.pdf` before marking it complete.
+- Don't implement a feature from the catalogue halfway and call it done — check its full acceptance-criteria list in `subject/area-additional_features.pdf` before marking it complete.
 - Any new Service/Action/REAction should map to a real use case someone on the team actually needs, not be added just to hit `S`/`A`/`R` counts.
