@@ -39,7 +39,7 @@ The method must therefore keep the team working toward dates it does not choose,
 
 ## How work moves
 
-Every task is a Linear issue (team "Area", project "Area"), written with the `linear-issues` skill: a parent per feature, service or mechanism, and sub-issues that each describe one piece of behaviour.
+Every task is a Linear issue (team "Area", project "Area"): a parent per feature, service or mechanism, and sub-issues that each describe one piece of behaviour.
 
 | Status | Meaning | To enter it |
 |---|---|---|
@@ -75,11 +75,6 @@ At each milestone, the sync adds a short retrospective (what to keep, what to ch
 | **pre-commit** | hooks on every commit: Conventional Commits, no AI attribution, whitespace and end of files |
 
 The pull request rules (draft, title, description, `Closes ARE-<n>`) are in [HOWTOCONTRIBUTE.md](../HOWTOCONTRIBUTE.md#opening-a-pull-request).
-
-## Still to set up
-
-- **Linear cycles**: one week each, starting on the day of the sync. They are not enabled yet; until they are, the milestones are the only time boxes.
-- **CI**: there is none yet; it must run the linters, the tests and the build on every pull request (see HOWTOCONTRIBUTE).
 
 ## Revisions
 
