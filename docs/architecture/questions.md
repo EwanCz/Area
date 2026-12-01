@@ -2,7 +2,7 @@
 
 Each member owns one significant architectural question: a decision the product cannot be built without, inside the part of the product that member owns. They investigate it, compare the options, write the decision record that answers it, and explain it at the final review: the need, the alternatives, the evidence, the decision, the trade-offs and what was observed once it was built.
 
-The decisions already taken are in [`docs/decisions/`](../decisions/): the back-end architecture (0001) and how the server is generated from the API description (0004).
+The decisions already taken are in [`docs/decisions/`](../decisions/): the back-end architecture (0001) and how the server is generated from the API description (0002).
 
 | Member | Question | Why it matters | Answered by |
 |---|---|---|---|
