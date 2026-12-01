@@ -68,7 +68,7 @@ The time spent reading the docs is not comparable on its own: the Go spike also 
 | Criterion | Symfony | .NET | Rails | Go | Rust / Axum |
 |---|---|---|---|---|---|
 | Security | Dynamically typed (type declarations optional); `composer audit` for dependencies | Statically typed, memory managed; NuGet reports vulnerable packages (`dotnet list package --vulnerable`) | Dynamically typed; `bundler-audit` for dependencies | Statically typed, memory managed; `govulncheck` (Go team) reports vulnerabilities in the functions the code actually calls | Statically typed, memory safety checked at compile time; `cargo audit` (RustSec) |
-| Fit with the requirements | Full framework, more than an API needs (spike note) | Fits; background services built in | Fits; jobs through Active Job | Fits; API, worker and scheduler as modes of one binary (ADR 0001); `oapi-codegen` generates the server from `openapi.yaml` (ADR 0004) | Fits; async runtime needed (Tokio) |
+| Fit with the requirements | Full framework, more than an API needs (spike note) | Fits; background services built in | Fits; jobs through Active Job | Fits; API, worker and scheduler as modes of one binary (ADR 0001); `oapi-codegen` generates the server from `openapi.yaml` (ADR 0002) | Fits; async runtime needed (Tokio) |
 | Team knowledge (spikes) | Setup long, heavy | Quick start, language to learn | Setup long (versions), syntax unusual | Easy to understand | Steep learning curve |
 | Ecosystem | Large | Large | Large | Large for HTTP services: router, PostgreSQL drivers, job queues, `golang.org/x/oauth2` | Growing, smaller for web |
 | Testing and tooling | PHPUnit | xUnit and others | Minitest, RSpec | `go test`, race detector, `go vet` in the toolchain | `cargo test` |
@@ -89,7 +89,7 @@ Each spike built one HTTP route and called it with `curl`; all five worked withi
 **Go.** Three reasons decided it:
 
 1. **The learning curve**: the spike found it easy to understand, with almost no debugging, while Rust was judged too long to master and Symfony and Rails cost most of their timebox in setup.
-2. **The fit with the architecture**: the modular monolith of ADR 0001 is one binary started as API, worker and scheduler, which Go builds as a single static binary, and goroutines run the worker's concurrent jobs without another runtime. ADR 0004 generates the server from `openapi.yaml` with `oapi-codegen`.
+2. **The fit with the architecture**: the modular monolith of ADR 0001 is one binary started as API, worker and scheduler, which Go builds as a single static binary, and goroutines run the worker's concurrent jobs without another runtime. ADR 0002 generates the server from `openapi.yaml` with `oapi-codegen`.
 3. **Security and tooling**: static typing, memory managed, and `govulncheck`, `go vet` and the race detector come with the toolchain.
 
 **What we give up:** .NET was close (static typing, quick start, background services built in), and nobody in the team has shipped Go before either: the spike reached one route, not a worker or an OAuth flow. Go is also more verbose than Rails for plain CRUD.
@@ -97,7 +97,7 @@ Each spike built one HTTP route and called it with `curl`; all five worked withi
 ## Consequences
 
 - The back end is one Go module in `back/`, with the modules and modes of ADR 0001.
-- The HTTP server is generated from `back/openapi.yaml` with `oapi-codegen` (ADR 0004); the router follows from what it supports.
+- The HTTP server is generated from `back/openapi.yaml` with `oapi-codegen` (ADR 0002); the router follows from what it supports.
 - Still to choose, in their own pages: the job queue (ARE-14) and the database access (`persistence.md`).
 - The CI must run `go vet`, `go test -race` and `govulncheck` on the back end (not set up yet).
 

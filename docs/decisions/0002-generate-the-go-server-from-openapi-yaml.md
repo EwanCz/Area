@@ -1,4 +1,4 @@
-# 0004 – Generate the Go server from openapi.yaml
+# 0002 – Generate the Go server from openapi.yaml
 
 - **Status:** Accepted
 - **Date:** 2026-11-25
@@ -114,3 +114,4 @@ What the team must now respect:
 - 2026-11-25 – First draft: options A and B from the documentation of `oapi-codegen` v2.8.1 and `huma` v2.39.1, proposed to the team.
 - 2026-11-25 – Accepted: the team chose option A, spec first with `oapi-codegen`, before the trial; the first two operations serve as its trial. File renamed after the decision.
 - 2026-11-30 – Context and decision reworded as the product's requirements; no change to the decision.
+- 2026-12-01 – Renumbered from 0004 to 0002, so the records are numbered without gaps; no change to the decision.
