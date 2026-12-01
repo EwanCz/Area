@@ -74,7 +74,54 @@ What the numbers above mean for each candidate, beyond the raw measurement:
 It helps remote access and performance for the workload measured here. It will be difficult to scale if the product faces high traffic, since a single Postgres instance is a single point of failure and a scaling ceiling the `SYS-K8S` requirement will eventually push against (replicas can read, but there is one writer).
 **What we give up:** we will live with the scaling ceiling by keeping the schema simple enough to lift into a managed/replicated Postgres later without an application rewrite.
 
+## Database access from Go
+
+- **Status:** Proposed
+- **Defended by:** Noah
+
+The Go application server stores users, connected services, delegated OAuth2 credentials, workflows and runs in PostgreSQL. The team wants an ORM so that:
+
+- nobody writes raw SQL by hand for ordinary queries;
+- the tables and their relations are readable in Go code (structs), not only in the database;
+- a migration takes fewer than 3 commands;
+- queries are built through ORM functions with bound parameters, which closes the SQL injection door by default;
+- the team goes faster than with raw SQL, at a comparable performance for its load (a workflow engine polling hooks, not a high-throughput system).
+
+The main criterion is **readability by every member of the team**, including those who do not own the back end.
+
+### GORM
+
+- **Pros:**
+  - Models are plain Go structs with tags; relations (`HasMany`, `BelongsTo`) are declared on them, so the schema is readable in one place.
+  - Queries are chained methods (`db.Where("owner_id = ?", id).Find(&workflows)`); values are always bound parameters.
+  - Largest community of the Go ORMs: most examples, answers and tutorials, which helps members new to Go.
+  - `AutoMigrate` creates and alters tables from the structs with no command at all (convenient for the MVP and for the Docker Compose start).
+- **Cons:**
+  - Much behavior is implicit (hooks, soft delete with `DeletedAt`, zero values ignored by `Updates` with a struct), which surprises readers; generated SQL is not obvious without `Debug()`.
+  - `AutoMigrate` never drops or renames columns and keeps no history: a reviewed, versioned migration tool is still needed before production.
+  - `Where("... " + input)` with string concatenation is possible and re-opens injection; code review must refuse it.
+  - Reflection-based, so slower than hand-written SQL; not measured on our queries yet.
+
+### Bun
+
+- **Pros:**
+  - A query builder close to SQL (`db.NewSelect().Model(&w).Where("owner_id = ?", id).Scan(ctx)`): what the database runs is easy to predict.
+  - Ships `bun/migrate`: versioned Go or SQL migration files with create/migrate/rollback commands, so history and rollback come built in.
+  - Lighter than GORM, with less hidden behavior.
+- **Cons:**
+  - Smaller community and fewer examples; no one in the team can read it without learning it.
+  - Readable only to someone who already thinks in SQL, which goes against the main criterion.
+  - The migration command line has to be wired by us in the server binary.
+
+### Proposal
+
+**GORM.** It best serves the main criterion, readability for every member, and removes raw SQL for ordinary queries. Its weak points (no migration history, implicit behavior) are handled by review rules rather than by a heavier tool. It stays Proposed until a proof of concept is done and the team agrees.
+
+- **Easier:** models in plain Go structs; the first start of the stack needs no migration command.
+- **Harder:** the generated SQL must be checked (`Debug()` in development) on every non-trivial query.
+
 ## Revisions
 
 - 2026-11-25 – First draft: three candidates benchmarked for speed, concurrency, and remote-access security over Docker; recommendation written.
 - 2026-11-25 – Decision made (PostgreSQL) and fused with `docs/decisions/0005-choose-persistence.md`, which is removed; this document is now the single source for the persistence choice.
+- 2026-12-01 – Database access from Go (GORM proposed, against Bun) moved here from `docs/decisions/0003-orm-decision.md`, which is removed: technology choices live in this folder, without a decision record.

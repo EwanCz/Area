@@ -61,7 +61,7 @@ front/web/     — web client (the workflow builder lives here)
 front/mobile/  — Android client
 services/      — presumably per-service integration code/config
 Makefile       — `server`, `web`, `mobile`, `tests`, `clean`, `fclean`, `re` targets (currently stubs)
-docs/          — architecture/, decisions/ (ADRs, copy 0000-template.md), technology/, catalog/ (one page per selected feature: criterion → how to observe it), security/, formats/, accessibility/
+docs/          — architecture/, decisions/ (ADRs for architecture decisions, copy 0000-template.md), technology/ (front end, back end, persistence: the comparison, the choice and its consequences, never an ADR), catalog/ (one page per selected feature: criterion → how to observe it), security/, formats/, accessibility/
 back/openapi.yaml — the API contract, written before the handlers
 ```
 

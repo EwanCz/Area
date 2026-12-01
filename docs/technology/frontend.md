@@ -3,7 +3,6 @@
 - **Status:** Draft
 - **Date:** 2026-11-25
 - **Authors / defended by:** Tristan Fragnaud
-- **Decision record:** not written yet
 
 ## Need
 
