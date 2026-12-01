@@ -1,0 +1,162 @@
+name: Checks # mirror.yaml starts on a successful run of this name: keep it.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC: new vulnerabilities or leaks on main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changed parts
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      back: ${{ steps.filter.outputs.back }}
+    steps:
+      - id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            back:
+              - 'back/**'
+              - '.github/workflows/checks.yaml'
+
+  conventions:
+    name: conventions and files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install pre-commit==4.7.0
+
+      - name: Every commit follows the commit message rules
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          failed=0
+          for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            git log -1 --format=%B "$sha" > "$RUNNER_TEMP/message"
+            if ! pre-commit run --hook-stage commit-msg --commit-msg-filename "$RUNNER_TEMP/message"; then
+              echo "::error::commit $sha breaks the commit message rules (HOWTOCONTRIBUTE, Commit messages)"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: The title follows the commit message rules
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          printf '%s\n' "$TITLE" > "$RUNNER_TEMP/title"
+          pre-commit run --hook-stage commit-msg --commit-msg-filename "$RUNNER_TEMP/title"
+
+      - name: The description links its Linear issue
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ! printf '%s' "$BODY" | grep -qiE '\b(closes|fixes|resolves|part of) +ARE-[0-9]+'; then
+            echo "::error::the description must contain Closes, Fixes, Resolves or Part of ARE-<n>"
+            exit 1
+          fi
+
+      - name: Every file passes the local file hooks
+        run: pre-commit run --all-files --show-diff-on-failure
+
+      - name: No two decision records share a number
+        run: |
+          duplicates=$(find docs/decisions -maxdepth 1 -name '[0-9][0-9][0-9][0-9]-*.md' -printf '%f\n' | cut -c1-4 | sort | uniq -d)
+          if [ -n "$duplicates" ]; then
+            echo "::error::several records in docs/decisions use the number(s): $duplicates"
+            exit 1
+          fi
+
+      - name: Workflow files are valid
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+  back:
+    name: back end
+    needs: changes
+    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.back == 'true')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: back
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x" # the minimum minor of back/go.mod, at its newest patch
+          cache-dependency-path: back/go.sum
+      - name: Formatted with gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::run gofmt -w on: $unformatted"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test -race ./...
+      - name: Generated code matches openapi.yaml
+        run: go generate ./... && git diff --exit-code
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: back
+      - name: No known vulnerability reachable from the code
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: openapi.yaml passes the Redocly linter
+        run: npx --yes @redocly/cli@2.86.0 lint openapi.yaml
+
+  secrets:
+    name: no secret committed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  all-checks:
+    name: all checks passed
+    needs: [changes, conventions, back, secrets]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: No check failed or was cancelled
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "* | *" cancelled "*) exit 1 ;;
+          esac
