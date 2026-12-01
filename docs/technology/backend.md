@@ -98,9 +98,74 @@ Each spike built one HTTP route and called it with `curl`; all five worked withi
 
 - The back end is one Go module in `back/`, with the modules and modes of ADR 0001.
 - The HTTP server is generated from `back/openapi.yaml` with `oapi-codegen` (ADR 0002); the router follows from what it supports.
-- Still to choose, in their own pages: the job queue (ARE-14) and the database access (`persistence.md`).
+- The job queue is River (see [Job queue](#job-queue)). The database access is covered in [persistence](persistence.md).
 - The CI must run `go vet`, `go test -race` and `govulncheck` on the back end (not set up yet).
+
+## Job queue
+
+- **Status:** Decided
+- **Date:** 2026-12-01
+- **Defended by:** Noah
+
+ENG-ASYNC needs a job queue between the API and the worker: the API stores an event, enqueues a job and answers, and the worker runs it later. A job must not be lost when the worker or the queue server stops. [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) also requires that an event and its job are never written apart.
+
+### Options considered
+
+| Option | Version tried | Jobs stored in | Description |
+|---|---|---|---|
+| River | 0.51.2, PostgreSQL 16.15 | PostgreSQL | Go library (MPL-2.0). Jobs are rows in the database, so they can be inserted in the same transaction as the application data. Job arguments are typed structs. |
+| Asynq | 0.26.0, Redis 7.4.12 | Redis | Go library (MIT). Fast to start with. Job types are strings and payloads are bytes, serialized by hand. |
+| RabbitMQ | 3.13.7, `amqp091-go` 1.17.0 | RabbitMQ | General-purpose message broker with a Go client. It carries messages: with this client, timeouts and retries are ours to write or configure. |
+
+### Tests
+
+Each option ran the same scenarios in Docker, from a throwaway Go program that is not kept in the repository. The business row was written with GORM. Each figure comes from one run on one machine. Throughput was not measured.
+
+| Scenario | River | Asynq | RabbitMQ |
+|---|---|---|---|
+| 20 transactions rolled back: jobs left | 0 | 20, all executed | 20, all executed |
+| 5 jobs enqueued with the worker stopped, run after it starts | 5/5 | 5/5 | 5/5 |
+| Queue server killed after 200 enqueues: jobs kept | 200 | 0 with the default configuration, 200 with `--appendonly yes` | 200 (durable queue, persistent messages, publisher confirms) |
+| Worker killed during a job: job run again | Not after 60 s with the defaults (1 h delay in River's source); about 20 s after the kill with a 10 s job timeout and a 15 s rescue delay | About 86 s after the kill | About 1 s after the restart |
+| Third party that never answers, 3 s timeout | Cancelled at 3 s, then retried | Cancelled at 3 s, then retry scheduled | Cancelled at 3 s by our own code; the message was then dropped |
+| Capacity set by an environment variable (2, then 8) | Followed | Followed | Followed |
+| Scheduling a job every 2 s with 3 processes | One job per tick; 19 s gap after the leader was killed | 3 schedulers queued 30 jobs in 20 s instead of about 10 | Not tested |
+
+### Against the criteria
+
+| Criterion | River | Asynq | RabbitMQ |
+|---|---|---|---|
+| Security | Uses PostgreSQL, which refused a wrong password | The default Redis image answered with no password | The default image accepted `guest`/`guest` from another container |
+| Event and job written together | One transaction | Needs an `outbox` table and a relay (ADR 0003) | Needs an `outbox` table and a relay |
+| Infrastructure | No new service | One Redis to run, persist and monitor | One RabbitMQ to run, persist and monitor |
+| Fit with GORM | Works with the GORM transaction, with and without `PrepareStmt` | No shared transaction | No shared transaction |
+| Setup | Library and database migrations | Library and Redis | Broker, client, and consumer code to write |
+| Inspecting jobs | SQL on `river_job` | Redis commands | `rabbitmqctl` |
+
+`govulncheck` on the test program, which held the three clients, reported no vulnerability called by the code.
+
+### Choice
+
+**River.** Three reasons decided it:
+
+1. **No lost or orphan job**: the event and its job are committed or rolled back together, so there is no outbox to write.
+2. **No new service**: PostgreSQL is already the database ([persistence](persistence.md)), so there is no other server to secure, persist and monitor.
+3. **Scheduling**: River elects one leader to insert periodic jobs, so several workers did not duplicate them.
+
+Redis with Asynq looks simpler to start, but it needs the outbox and its relay, and a persistence setting without which the test lost every queued job.
+
+**What we give up:**
+
+- Jobs share the database's resources with the application; the effect under load was not measured.
+- A job whose worker was killed waits 1 hour by default. We must set the rescue delay (`RescueStuckJobsAfter`), longer than the job timeout.
+- River's periodic schedule is kept in memory and starts over when the leader changes, so the list of due polls must be read from the database.
+
+**Consequences:**
+
+- River's migrations must be applied to the database.
+- The API must enqueue with the `riverdatabasesql` driver, inside the GORM transaction (GORM is still proposed, see [persistence](persistence.md)); the worker must use `riverpgxv5`. A job inserted this way was picked up in the test.
 
 ## Revisions
 
 - 2026-11-25 – First version, from the five spikes; Go chosen.
+- 2026-12-01 – Job queue added: River, against Asynq and RabbitMQ.
