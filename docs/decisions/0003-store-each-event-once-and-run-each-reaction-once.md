@@ -1,6 +1,6 @@
 # 0003 – Store each event once, then run each reaction once
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Defended by:** Esteban
 - **Linear:** ARE-68
@@ -13,11 +13,11 @@ The same occurrence can reach us more than once, and the product must not treat 
 
 - **A webhook can be delivered again.** GitHub "does not automatically redeliver failed deliveries", but a member or a script can redeliver one, and then "the `X-GitHub-Delivery` header will be the same as in the original delivery" ([GitHub, best practices](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks), [failed deliveries](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries)).
 - **A push notification can be duplicated or lost.** Gmail notifications go through Pub/Sub, where "a subscription might receive multiple copies of the same message" ([Pub/Sub, exactly-once delivery](https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery)), and Gmail says "in rare situations, notifications might be delayed or dropped", so a poll of `history.list` must back them up ([Gmail, push notifications](https://developers.google.com/workspace/gmail/api/guides/push)). A push and a poll can then report the same email, and two polls can overlap.
-- **A job can run twice.** A worker that crashes after a reaction ran but before the job was marked done gives the job back to the queue. Even a queue that inserts a unique job only once "can't guarantee that it will be worked exactly once" ([River, unique jobs](https://riverqueue.com/docs/unique-jobs)).
+- **A job can run twice.** A worker that crashes after a reaction ran but before the job was marked done gives the job back to the queue. Even a queue that inserts a unique job only once "can't guarantee that it will be worked exactly once" ([River, unique jobs](https://riverqueue.com/docs/unique-jobs)). Asynq, a Redis queue, promises "at least one execution" of a task, and calls its own unique-task option "best-effort uniqueness": "it's possible to enqueue a duplicate task if the lock has expired before the task gets processed" ([Asynq](https://github.com/hibiken/asynq), [unique tasks](https://github.com/hibiken/asynq/wiki/Unique-Tasks)).
 
 The webhook handler must also stay short: GitHub asks for "a 2XX response within 10 seconds".
 
-The job queue is not chosen yet (its own record). This record says where it depends on that choice.
+The job queue is not chosen yet (its own record). The candidates are River, a Go queue that keeps its jobs in PostgreSQL, and a queue on Redis such as Asynq. This record holds with either; the Decision says what changes between them.
 
 ## Why this deserved a record
 
@@ -77,12 +77,15 @@ What the documentation read does not settle, to check when each connector is wri
 
 ## Decision
 
-Proposed: **1B, 2A, 3B**, and events kept **30 days** (**provisional**), deleted by a scheduled job.
+**1B, 2A, 3B**, and events kept **30 days** (**provisional**), deleted by a scheduled job.
 
 - The API stores the event and enqueues one `process-event` job; the worker fans it out into runs. The webhook handler stays short and the matching lives only in the engine.
 - An event is identified by its subscription and the provider's occurrence id, under a unique constraint; a run is unique on (event, workflow), so a `process-event` job that runs twice creates no second run.
 - A reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists.
-- When the job queue lives in PostgreSQL, the event and its `process-event` job are written in one transaction, so there is never an event without its job, nor a job without its event. If the queue is chosen outside PostgreSQL, the job is written to a table in the same transaction and moved to the queue afterwards (transactional outbox); this record is then revised.
+- The event and its `process-event` job must never be written apart: an event without its job is never processed, a job without its event fails. How depends on the queue:
+  - **River** (jobs in PostgreSQL): the event and the job are inserted in one transaction. River allows it: "you can do so in a transaction with any other changes you're making" ([River, transactional enqueueing](https://riverqueue.com/docs/transactional-enqueueing)).
+  - **A Redis queue** (Asynq or another): Redis cannot join a PostgreSQL transaction, so the job is first written to an `outbox` table in the same transaction as the event, and a relay moves it to Redis, then marks it sent (transactional outbox). A relay that crashes between the two sends the job again; this is harmless, since a `process-event` that runs twice creates no second run.
+- Uniqueness lives in PostgreSQL, never in the queue: a queue's own unique-job option (Asynq's is best-effort, see Context) may be used to save work, never relied on.
 
 30 days is longer than any redelivery window we expect, and short enough for an event's personal data; it is revised once the GitHub redelivery window is checked.
 
@@ -97,7 +100,7 @@ Easier:
 Harder:
 
 - One exact case stays open: a reaction whose provider has no idempotency key, if the worker crashes after the provider acted and before the step is marked done, runs again on retry. Exactly-once is not reachable with a third party that offers no key; this record narrows the window to that crash, it does not close it. It is stated as such in the docs and at the defense.
-- Two job types and three tables (`events`, `runs`, `run_steps`) instead of one job.
+- Two job types and three tables (`events`, `runs`, `run_steps`) instead of one job; with a Redis queue, a fourth table (`outbox`) and its relay.
 - Every trigger must declare which provider id identifies its occurrences.
 
 What the team must now respect:
@@ -112,3 +115,4 @@ What the team must now respect:
 ## Revisions
 
 - 2026-12-01 – First draft: questions 1 to 4, from the documentation of GitHub, Gmail, Pub/Sub, Discord, River and Stripe; proposed to the team.
+- 2026-12-01 – Accepted by the team. The queue candidates are now River or a Redis queue: the Decision says how the event and its job are written together with each (one transaction, or an outbox), and that uniqueness never relies on the queue.
