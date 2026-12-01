@@ -15,7 +15,7 @@ This guide is for the members of the AREA team: how to set up the repository, pr
 
 ## Setting up your environment
 
-You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go. The Go version, the web and mobile toolchains and the Docker Compose setup are not yet defined.
+You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains and the Docker Compose setup are not yet defined.
 
 ```bash
 git clone git@github.com:EwanCz/Area.git
@@ -25,13 +25,13 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-The product cannot be built or run yet: the `Makefile` targets are placeholders. For example, `make` prints `not implemented`.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` listens on `API_ADDR` (default `:8080`, see `.env.example`); `curl localhost:8080/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
 
 ## Repository layout
 
 | Path | Holds |
 |---|---|
-| `back/` | The application server, which owns all the business rules. `back/openapi.yaml` is the API contract (still empty) |
+| `back/` | The application server, which owns all the business rules. `back/openapi.yaml` is the API contract; `back/cmd/` holds the three binaries (`api`, `worker`, `scheduler`), `back/internal/` their packages |
 | `front/web/` | The web client, the only place where workflows are built |
 | `front/mobile/` | The Android client, which lists, enables, disables and monitors workflows |
 | `services/` | Planned location of the third-party integrations |
@@ -123,7 +123,7 @@ Formatters and linters are not yet configured for the product code.
 
 A bug fix or a new feature comes with tests that fail if the behavior breaks.
 
-`make tests` is the entry point of the test suite. It is still a placeholder: it prints `tests` and runs no test, so its success proves nothing.
+`make tests` is the entry point of the test suite. It runs the back-end tests (`go test ./...` in `back/`); the clients have no tests yet.
 
 There is no CI yet. It must run the linter, the tests and the build on every contribution.
 
@@ -208,4 +208,3 @@ For a **bug**, create a Linear issue with:
 - the relevant logs or screenshots, without secrets.
 
 For a **security vulnerability**, do not open a public issue or pull request: tell the team privately.
-It supports OpenAPI 3.0 and 3.1 (3.1 support "landed" recently, described as initial).
