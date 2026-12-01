@@ -3,6 +3,12 @@ info:
   title: AREA API
   version: 0.1.0
   description: HTTP API of the AREA application server, the contract between the server and the web and mobile clients.
+servers:
+  - url: http://localhost:8080
+    description: The API run locally (make server, then back/bin/api).
+tags:
+  - name: health
+    description: Whether the API process is up.
 paths:
   /health:
     get:
@@ -10,6 +16,7 @@ paths:
       summary: Tell whether the API process is up
       description: Answers as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH.
       tags: [health]
+      security: []
       responses:
         "200":
           description: The API process is up.

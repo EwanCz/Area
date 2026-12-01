@@ -48,7 +48,7 @@ func waitRefused(t *testing.T, addr string) {
 		if err != nil {
 			return
 		}
-		conn.Close()
+		_ = conn.Close()
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("the port still accepts connections after the stop")
@@ -61,7 +61,7 @@ func TestServeAnswersThenStops(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GET /health: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
@@ -87,7 +87,7 @@ func TestServeLetsRequestInFlightFinish(t *testing.T) {
 			status <- 0
 			return
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		status <- resp.StatusCode
 	}()
 
