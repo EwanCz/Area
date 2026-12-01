@@ -11,3 +11,7 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 ## Project management
 
 How the team plans and tracks its work (Scrumban, Linear, the weekly sync): [docs/project-management.md](docs/project-management.md).
+
+## Selected catalogue features
+
+The seven additional features the team selected, why, who owns each, and how to observe each criterion: [docs/catalog/](docs/catalog/README.md).

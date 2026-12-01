@@ -7,12 +7,12 @@
 
 ## Context
 
-The back end is written in Go. The subject leaves the split into containers to the group ("The exact internal decomposition of containers is a group decision") and asks for the simplest construction that works ("neither to reinvent the wheel nor to write numerous lines of code").
+The back end is written in Go. How it splits into processes and containers is ours to decide, and the simplest construction that works is preferred to reinventing the wheel or writing more code than needed.
 
 Three selected catalog features constrain the shape of the back end, whatever the architecture:
 
 - **ENG-ASYNC** requires that "Workflow execution continues outside the request that triggered it", that "A worker separate from the application server can be stopped, work queued, then restarted without losing that work", and that "Worker capacity can be changed through configuration rather than source modification". A single process therefore cannot satisfy it.
-- **SYS-K8S** requires that "The server runs with multiple replicas and keeps answering when the evaluator deletes one", so the API cannot keep state in memory.
+- **SYS-K8S** requires that the server runs with multiple replicas and keeps answering when one is deleted, so the API cannot keep state in memory.
 - **ENG-EXT** requires that "Node types register at start up, isolated from workflow execution logic, with no dynamic loading of third party code", and that adding a node type does not change the engine.
 
 The team has four members and a few weeks. The same code must run under Docker Compose and on Kubernetes, and every member must be able to explain it and diagnose it live at the defense.
@@ -124,3 +124,4 @@ Still to decide, in their own records: the queue (Redis with Asynq, PostgreSQL w
 - 2026-11-25 – Option A: where webhooks arrive and who handles them; what the scheduler puts in the queue.
 - 2026-11-25 – Accepted: the team chose option A, the modular monolith; file renamed after the decision.
 - 2026-11-28 – Three binaries (`back/cmd/api`, `back/cmd/worker`, `back/cmd/scheduler`) packaged in one image, instead of one binary started in three modes: each `main` wires only what its role needs, and the single image keeps the three on the same version. Team size corrected to four.
+- 2026-11-30 – Context reworded as the product's requirements; no change to the decision.
