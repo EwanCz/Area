@@ -3,7 +3,6 @@
 - **Status:** Draft | Decided
 - **Date:** YYYY-MM-DD
 - **Authors / defended by:** <member(s)>
-- **Decision record:** `docs/decisions/NNNN-<decision>.md`
 
 ## Need
 
@@ -54,6 +53,10 @@ For each option, the exploratory code written and what it showed:
 <The option chosen, in one paragraph, and the two or three reasons that decided it.>
 
 **What we give up:** <the main weakness of the choice, and how we will live with it.>
+
+## Consequences
+
+<What the choice commits the team to: libraries to use, rules to follow, work it adds. Technology choices get no decision record in `docs/decisions/`: the comparison, the choice and its consequences all live in this page.>
 
 ## Revisions
 
