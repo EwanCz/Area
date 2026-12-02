@@ -12,6 +12,19 @@ x-database-env: &database-env
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
 
 services:
+  # Applies the migrations, then exits. The back end starts only when it
+  # succeeded, so a failed migration never leaves a server on a half-migrated schema.
+  migrate:
+    image: area-migrate
+    build:
+      context: ./back
+      target: migrate
+    environment: *database-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   api:
     <<: *back
     build: ./back
@@ -19,6 +32,9 @@ services:
     environment:
       <<: *database-env
       API_ADDR: ":8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     healthcheck:
@@ -34,6 +50,9 @@ services:
     <<: *back
     command: ["worker"]
     environment: *database-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     pull_policy: never
 
   scheduler:
