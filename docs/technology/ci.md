@@ -8,7 +8,7 @@
 
 Every pull request and every push to `main` must be checked by a machine, because the local pre-commit hooks can be skipped (`--no-verify`, or a member who never installed them). The CI must refuse:
 
-- a commit message or a pull request title that is not a Conventional Commit, or that mentions an AI tool;
+- a commit message or a pull request title that is not a Conventional Commit;
 - a pull request whose description does not link its Linear issue;
 - two decision records with the same number;
 - Go code that is not formatted, fails `go vet` or the linter, fails a test or does not build;
@@ -40,7 +40,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 
 - **Options:** commitlint (Node); replaying the `commit-msg` hooks of `.pre-commit-config.yaml`.
 - **Choice:** `pre-commit run --hook-stage commit-msg --commit-msg-filename <file>` on every commit of the pull request (merge commits excluded) and on its title, with pre-commit 4.7.0.
-- **Why:** one source for the rules, the same locally and in the CI. Measured locally: `feat(back): a good message` passes; `Update stuff` fails "Conventional Commit"; a message with `Co-Authored-By: Claude` fails "no AI attribution in commit message".
+- **Why:** one source for the rules, the same locally and in the CI. Measured locally: `feat(back): a good message` passes; `Update stuff` fails "Conventional Commit" (re-measured with conventional-pre-commit v4.5.0).
 - **What we give up:** Python is installed in the job only to run pre-commit.
 
 ### Linear link in the description
@@ -124,3 +124,4 @@ Only the owner of the repository can set these:
 ## Revisions
 
 - 2026-12-01 – First version: the `Checks` workflow, Dependabot, and the choices above.
+- 2026-12-02 – conventional-pre-commit updated to v4.5.0; the commit hook that refused AI attribution lines was removed by team decision, as not needed: the rule against them stays in `HOWTOCONTRIBUTE.md`, no hook or check enforces it.

@@ -101,7 +101,7 @@ feat(back): verify the signature of GitHub webhooks
 fix(web): keep the workflow draft after connecting a service
 ```
 
-Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is not a Conventional Commit, as well as the most common AI attribution lines. They do not check the other rules above. Before a commit, they also check trailing whitespace, the end of files, YAML and TOML syntax, and leftover merge conflict markers.
+Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is not a Conventional Commit. They do not check the other rules above. Before a commit, they also check trailing whitespace, the end of files, YAML and TOML syntax, and leftover merge conflict markers.
 
 ### Code
 
@@ -129,7 +129,7 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 
 | Check on the pull request | Refuses | Run it locally |
 |---|---|---|
-| conventions and files: commit messages, title | a commit or a title that is not a Conventional Commit, or that mentions an AI tool | the `commit-msg` hooks, installed by `pre-commit install --hook-type commit-msg` |
+| conventions and files: commit messages, title | a commit or a title that is not a Conventional Commit | the `commit-msg` hooks, installed by `pre-commit install --hook-type commit-msg` |
 | conventions and files: Linear link | a description without `Closes`, `Fixes`, `Resolves` or `Part of ARE-<n>` | read your description |
 | conventions and files: file hooks | trailing whitespace, a missing final newline, invalid YAML or TOML, merge markers | `pre-commit run --all-files` |
 | conventions and files: decision records | two files of `docs/decisions/` with the same number | `ls docs/decisions` |
