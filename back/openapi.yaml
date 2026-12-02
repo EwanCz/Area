@@ -1,0 +1,36 @@
+openapi: 3.0.3
+info:
+  title: AREA API
+  version: 0.1.0
+  description: HTTP API of the AREA application server, the contract between the server and the web and mobile clients.
+servers:
+  - url: /api
+    description: Relative to the address that serves this document, so the same contract holds locally, under Docker Compose and behind the Ingress.
+tags:
+  - name: health
+    description: Whether the API process is up.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Tell whether the API process is up
+      description: Answers as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH.
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: The API process is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pass]
+          description: Overall status of the API process.

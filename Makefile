@@ -6,10 +6,9 @@
 ##
 
 all: server
-	@echo 'not implemented'
 
 server:
-	@echo 'not implemented'
+	cd back && go build -o bin/ ./cmd/...
 
 web:
 	@echo 'not implemented'
@@ -18,10 +17,10 @@ mobile:
 	@echo 'not implemented'
 
 tests:
-	@echo 'tests'
+	cd back && go test ./...
 
 clean:
-	@echo 'cleaned'
+	rm -rf back/bin
 
 fclean: clean
 	@echo 'cleaned repo'

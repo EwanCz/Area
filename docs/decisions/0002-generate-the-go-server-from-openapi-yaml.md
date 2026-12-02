@@ -115,3 +115,4 @@ What the team must now respect:
 - 2026-11-25 – Accepted: the team chose option A, spec first with `oapi-codegen`, before the trial; the first two operations serve as its trial. File renamed after the decision.
 - 2026-11-30 – Context and decision reworded as the product's requirements; no change to the decision.
 - 2026-12-01 – Renumbered from 0004 to 0002, so the records are numbered without gaps; no change to the decision.
+- 2026-12-01 – The back-end skeleton pins `oapi-codegen` v2.9.0, which requires Go 1.26 or later to build and for the generated code (this record was written from v2.8.1, which required 1.25); no change to the decision.
