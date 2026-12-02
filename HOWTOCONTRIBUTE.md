@@ -25,7 +25,7 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` listens on `API_ADDR` (default `:8080`, see `.env.example`); `curl localhost:8080/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` listens on `API_ADDR` (default `:8080`, see `.env.example`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
 
 ## Repository layout
 
