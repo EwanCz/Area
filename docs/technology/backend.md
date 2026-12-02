@@ -100,9 +100,10 @@ Each spike built one HTTP route and called it with `curl`; all five worked withi
 - The HTTP server is generated from `back/openapi.yaml` with `oapi-codegen` (ADR 0002); the router follows from what it supports.
 - Every route of the API is served under `/api` (`/api/health`, and the routes to come), as the server URL of `back/openapi.yaml` declares. The prefix lets one entry point serve the web client and the API on the same origin: the development proxy of the web client sends `/api` to the Go server (`frontend.md`), and the reverse proxy or Ingress does the same in production, so the API needs no CORS setting and the session cookie stays on one origin. Observe it: `make server && back/bin/api`, then `curl -i localhost:8080/api/health` answers `200` and `curl -i localhost:8080/health` answers `404`; tests `TestGetHealth` and `TestUndescribedRoute` in `back/internal/api/server_test.go`.
 - Still to choose, in their own pages: the job queue (its own decision record) and the database access (`persistence.md`).
-- The CI must run `go vet`, `go test -race` and `govulncheck` on the back end (not set up yet).
+- The CI runs `go vet`, `go test -race`, golangci-lint and `govulncheck` on the back end (`docs/technology/ci.md`).
 
 ## Revisions
 
 - 2026-11-25 – First version, from the five spikes; Go chosen.
 - 2026-12-02 – Every route under `/api`, chosen by the team to match the web client's proxy; a Linear id removed from the page.
+- 2026-12-02 – The CI line states what the CI now runs.
