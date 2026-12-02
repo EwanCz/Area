@@ -23,6 +23,8 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas .
 FROM alpine:3.22 AS migrate
 COPY --from=atlas /out/atlas /usr/local/bin/atlas
 COPY migrations /migrations
+# The folder also holds the Go package that embeds atlas.sum; Atlas needs only the SQL.
+RUN rm -f /migrations/*.go
 USER nobody
 ENTRYPOINT ["sh", "-c", "exec atlas migrate apply --dir file:///migrations --url \"$DATABASE_URL\""]
 
