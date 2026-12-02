@@ -1,0 +1,68 @@
+// Command api serves the HTTP API described in back/openapi.yaml.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/EwanCz/Area/back/internal/api"
+)
+
+// shutdownTimeout bounds how long requests in flight may run once the process
+// is asked to stop.
+const shutdownTimeout = 10 * time.Second
+
+// readHeaderTimeout bounds how long a client may take to send its request
+// headers, so a slow client cannot hold a connection open.
+const readHeaderTimeout = 5 * time.Second
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	addr := os.Getenv("API_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		slog.Error("listen", "addr", addr, "err", err)
+		os.Exit(1)
+	}
+	slog.Info("api listening", "addr", ln.Addr().String())
+	if err := serve(ctx, ln, api.NewHandler(&api.Server{})); err != nil {
+		slog.Error("api stopped", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("api stopped")
+}
+
+// serve answers requests on ln until ctx is done, then lets the requests in
+// flight finish within shutdownTimeout.
+func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: readHeaderTimeout}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

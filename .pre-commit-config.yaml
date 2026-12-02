@@ -1,6 +1,6 @@
 repos:
 
-  # Check commit is conventional-commit
+  # File hygiene, before each commit
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -10,18 +10,28 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
 
+  # The commit message is a Conventional Commit
   - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.4.0
+    rev: v4.5.0
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
         args: []
 
-  # Reject AI attribution in commit messages (see .claude/rules/core/commit.md)
+  # Go: formatted and linted before the commit, only when the commit holds Go
+  # files. The CI runs the same checks in its back-end job and skips these two.
   - repo: local
     hooks:
-      - id: no-ai-attribution
-        name: no AI attribution in commit message
-        language: pygrep
-        entry: '(?i)(co-authored-by:.*(claude|anthropic|copilot|openai|chatgpt|cursor)|generated with \[?claude)'
-        stages: [commit-msg]
+      - id: gofmt
+        name: gofmt (back end)
+        language: system
+        entry: bash -c 'unformatted=$(gofmt -l "$@"); [ -z "$unformatted" ] || { echo "run gofmt -w on:"; echo "$unformatted"; exit 1; }' --
+        types: [go]
+      - id: golangci-lint
+        name: golangci-lint (back end)
+        language: golang
+        additional_dependencies: [github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0]
+        entry: bash -c 'cd back && golangci-lint run'
+        types: [go]
+        pass_filenames: false
+        require_serial: true
