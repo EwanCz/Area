@@ -80,6 +80,8 @@ jobs:
           fi
 
       - name: Every file passes the local file hooks
+        env:
+          SKIP: gofmt,golangci-lint # the back-end job runs both on the module
         run: pre-commit run --all-files --show-diff-on-failure
 
       - name: No two decision records share a number
