@@ -5,9 +5,9 @@ x-back: &back
   restart: unless-stopped
 
 # Built from the POSTGRES_* variables, so there is one place to set them. The
-# password goes into a URL: a password with a character such as @ / : ? # must
-# be percent-encoded in .env. No TLS: the database is only reachable on the
-# Compose network.
+# password is also given to PostgreSQL as written, so it must be usable in a
+# URL as it is: letters, digits and - only (see README.md). No TLS: the
+# database is only reachable on the Compose network.
 x-database-env: &database-env
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
 
