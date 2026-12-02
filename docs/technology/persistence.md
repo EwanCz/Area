@@ -141,12 +141,13 @@ Every feature adds its own migration (users, workflows, runs, events), and the s
   - **The directory is checked as a whole.** Atlas keeps a checksum file (`atlas.sum`) of the migration directory: two members who each add a migration on their own branch produce a conflict on that file at merge, instead of two files with the same number that both apply. With five members adding tables in parallel, this is the case that breaks the other tools silently.
   - **A migration can be linted before it runs** against a throwaway PostgreSQL (`--dev-url`), which catches a destructive or locking change in the pull request, not in production.
   - **It stays plain SQL.** The first migration creates nothing but Atlas's own bookkeeping table (`atlas_schema_revisions`, created by the first `atlas migrate apply`); each later one is a `.sql` file nobody has to learn a DSL for.
-  - **A failed migration stops everything**: Atlas documents that it applies a migration file in a transaction where the database allows it and stops at the failing statement (not yet demonstrated here), so the start-up refuses to serve on a half-migrated schema (the edge case of the ticket).
+  - **A failed migration stops everything**: Atlas applies a migration file in a transaction where PostgreSQL allows it and stops at the failing statement (see "Demonstrated"), so the start-up refuses to serve on a half-migrated schema: under Compose the back end does not start after a failed `migrate` ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)).
 - **Why not the others:** `golang-migrate` and `goose` are simpler and also valid; neither has a checksum file that makes two parallel migrations collide at merge (not measured here, from their documentation only), which is the situation this team creates. They stay the fallback if Atlas's licence below blocks us.
 - **Limits to check before relying on it:**
-  - **Licence.** The default Atlas binaries and its Docker image `arigaio/atlas` are distributed under the Atlas MSA; only the Community Edition is Apache 2.0 ([Atlas, installation](https://atlasgo.io/docs), read on 2026-12-02). The pipeline must use the Community Edition (`https://release.ariga.io/atlas/atlas-community-linux-amd64-latest`), and nothing in the project may depend on a Pro-only feature. Checked on 2026-12-02 with `atlas community version v1.3.1` against `postgres:16-alpine` (see "Demonstrated" below): `migrate hash`, `migrate apply` and `migrate lint` all work in the Community build.
-  - **Where it runs.** Atlas is a command, not a library of the API: `go run ./cmd/api` does not apply migrations by itself. Two ways, not yet decided: a one-shot `migrate` service in Compose that the API, the worker and the scheduler wait for (`depends_on: condition: service_completed_successfully`), with a Job under Kubernetes; or the Atlas Go packages called from the API at start-up. The one-shot service avoids several API replicas migrating at once.
-  - **Not yet demonstrated:** `go run ./cmd/api` refusing to start on a missing database or a schema that is not up to date; that is code still to write.
+  - **Licence.** The default Atlas binaries and its Docker image `arigaio/atlas` are distributed under the Atlas MSA; only the Community Edition is Apache 2.0 ([Atlas, installation](https://atlasgo.io/docs), read on 2026-12-02). Nothing in the project may depend on a Pro-only feature.
+  - **How the Community build is obtained.** The official download links only offer "latest" (`https://atlasbinaries.com/atlas/atlas-linux-amd64-latest`, with a `.sha256`), a build that changes without notice; the first binary tried on 2026-12-02 announced itself as `v1.3.1-ed994a7-canary`. No pinned download link is published on the pages read ([Getting started](https://atlasgo.io/getting-started), [Atlas v1.4](https://atlasgo.io/blog/2026/11/17/atlas-v1-4), 2026-12-02). So `back/Dockerfile` builds the command from the source at the release tag `v1.4.0` (published 2026-11-17, `prerelease=false`), and fails the build when the tag no longer points to commit `e933d0b70620e67e8e0972e47f2c03a1dc38d333`. The source file `cmd/atlas/main.go` carries an Apache 2.0 header; the `LICENSE` file of `cmd/atlas` was not found when read (404), so the licence of that folder rests on the headers of its files. The build prints `atlas community version - development`: the version number is not set by a plain `go build`. To change the version, change `ATLAS_VERSION` and `ATLAS_COMMIT` together.
+  - **Where it runs.** Atlas is a command, not a library of the API: `go run ./cmd/api` does not apply migrations by itself. Decided: a one-shot `migrate` service that the API and the worker wait for, and a check at their start-up ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). Under Kubernetes it must become a Job (`SYS-K8S`), not yet written.
+  - **The start-up refusals** (database missing, schema not migrated) are demonstrated in [ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md), "How to observe it".
 
 ### Demonstrated
 
@@ -162,7 +163,19 @@ Run on 2026-12-02 in a scratch directory, with `atlas migrate hash|apply|lint --
 | Two branches each add a migration (different files) and are merged with git | `CONFLICT (content): Merge conflict in migrations/atlas.sum`; the resolution is `atlas migrate hash` again, then commit |
 | A migration file edited after `migrate hash` | `apply` refuses: `checksum error … 20261202000001_t1.sql was edited` |
 
-Reproduce: download the Community binary, start two PostgreSQL containers, put the files above in `migrations/`, run `atlas migrate hash --dir file://migrations`, then the commands of the table.
+Reproduce: download the Community binary, start two PostgreSQL containers, put the files above in `migrations/`, run `atlas migrate hash --dir file://migrations`, then the commands of the table. These first runs used the `atlas-community-linux-amd64-latest` download (`v1.3.1-…-canary`).
+
+Rerun on 2026-12-02 with the command built from the tag `v1.4.0` (`atlas community version - development`), built both on the host and in `golang:1.26-alpine` (Go 1.26.11) with `CGO_ENABLED=0`:
+
+| Case | Command result |
+|---|---|
+| Empty directory | `atlas migrate hash` writes an `atlas.sum` of one line, `h1:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=`; `apply` exits 0 and creates only `atlas_schema_revisions.atlas_schema_revisions` |
+| A file whose 2nd statement fails | `apply` exits 1 with `relation "nope" does not exist (42P01)`; the table created by the 1st statement does not exist |
+| Database unreachable | `apply` exits 1 with `connection refused` |
+| Two `apply` started together, the first migration sleeping 5 s | both exit 0; one applies in 5.0 s, the other prints `No migration files to execute`; the table has one row, and the revision table one line per version |
+| Same, with two `area-migrate` containers of this repository (`docs/decisions/0004-…`, "How to observe it") | both exit 0; one applies (`-- ok (5.018…s)`), the other prints `No migration files to execute`; `20261202140000 3/3`, one row in the table |
+
+`migrate lint` was run only with the downloaded binary, not with the one built from the tag.
 
 ## Revisions
 
@@ -170,3 +183,4 @@ Reproduce: download the Community binary, start two PostgreSQL containers, put t
 - 2026-11-25 – Decision made (PostgreSQL) and fused with `docs/decisions/0005-choose-persistence.md`, which is removed; this document is now the single source for the persistence choice.
 - 2026-12-01 – Database access from Go (GORM proposed, against Bun) moved here from `docs/decisions/0003-orm-decision.md`, which is removed: technology choices live in this folder, without a decision record.
 - 2026-12-02 – Database access decided: GORM kept (the `pgx` option studied the same day is dropped). Migration tool decided: Atlas, versioned workflow; Community Edition verified (`apply`, `lint`, checksum); where it runs is still to decide.
+- 2026-12-02 – Where Atlas runs decided: a one-shot `migrate` service and a check at start-up ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). The Community command is built from the source at the tag `v1.4.0` instead of downloaded, because the official links only offer "latest". Concurrent `apply` and the failure cases rerun with that build.
