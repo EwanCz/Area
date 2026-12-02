@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   description: HTTP API of the AREA application server, the contract between the server and the web and mobile clients.
 servers:
-  - url: http://localhost:8080/api
-    description: The API run locally (make server, then back/bin/api).
+  - url: /api
+    description: Relative to the address that serves this document, so the same contract holds locally, under Docker Compose and behind the Ingress.
 tags:
   - name: health
     description: Whether the API process is up.
