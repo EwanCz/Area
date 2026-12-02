@@ -44,6 +44,12 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install pre-commit==4.7.0
+      - name: Reuse the hook environments of the last run
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          # pre-commit installs every hook, skipped ones included (golangci-lint takes about 2 min)
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Every commit follows the commit message rules
         if: github.event_name == 'pull_request'
