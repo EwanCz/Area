@@ -43,6 +43,13 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Why:** one source for the rules, the same locally and in the CI. Measured locally: `feat(back): a good message` passes; `Update stuff` fails "Conventional Commit" (re-measured with conventional-pre-commit v4.5.0).
 - **What we give up:** Python is installed in the job only to run pre-commit.
 
+### Go checks before the commit
+
+- **Options:** the CI only; golangci-lint's own pre-commit hooks (`golangci-lint`, which lints only the changes since `HEAD`, and `golangci-lint-full`, both run from the repository root with `--fix`); local hooks.
+- **Choice:** two local hooks in `.pre-commit-config.yaml`, run only when the commit holds Go files: `gofmt` (fails when a file is not formatted) and `cd back && golangci-lint run` on the whole module, without `--fix`, with golangci-lint v2.15.0 installed by pre-commit itself (`language: golang`). The CI's file step skips both (`SKIP=gofmt,golangci-lint`), since its back-end job runs the same checks.
+- **Why:** a formatting or lint error is caught on the member's machine instead of costing a red CI run and a fixing commit. The official hooks run from the root, where there is no `go.mod` (the module is in `back/`), and `--fix` would rewrite files during the commit. Measured: both hooks pass on the current code; in a separate worktree, an unformatted file fails `gofmt` and an unchecked `f.Close()` fails golangci-lint (`errcheck`).
+- **What we give up:** the first commit with Go files builds golangci-lint, a minute or two once per machine; each commit with Go files takes a few seconds more; committing Go needs Go installed. The hooks can be skipped (`--no-verify`): the CI stays the check that counts.
+
 ### Linear link in the description
 
 - **Options:** a GitHub app; a pattern in the workflow.
@@ -124,4 +131,5 @@ Only the owner of the repository can set these:
 ## Revisions
 
 - 2026-12-01 – First version: the `Checks` workflow, Dependabot, and the choices above.
+- 2026-12-02 – `gofmt` and golangci-lint added as pre-commit hooks for commits that hold Go files.
 - 2026-12-02 – conventional-pre-commit updated to v4.5.0; the commit hook that refused AI attribution lines was removed by team decision, as not needed: the rule against them stays in `HOWTOCONTRIBUTE.md`, no hook or check enforces it.

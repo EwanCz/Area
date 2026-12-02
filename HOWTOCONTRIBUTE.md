@@ -101,7 +101,7 @@ feat(back): verify the signature of GitHub webhooks
 fix(web): keep the workflow draft after connecting a service
 ```
 
-Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is not a Conventional Commit. They do not check the other rules above. Before a commit, they also check trailing whitespace, the end of files, YAML and TOML syntax, and leftover merge conflict markers.
+Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is not a Conventional Commit. They do not check the other rules above. Before a commit, they also check trailing whitespace, the end of files, YAML and TOML syntax, and leftover merge conflict markers; and, when the commit holds Go files, `gofmt` and golangci-lint on `back/` (the first such commit builds golangci-lint, a minute or two, then it is cached).
 
 ### Code
 
@@ -134,7 +134,7 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | conventions and files: file hooks | trailing whitespace, a missing final newline, invalid YAML or TOML, merge markers | `pre-commit run --all-files` |
 | conventions and files: decision records | two files of `docs/decisions/` with the same number | `ls docs/decisions` |
 | conventions and files: workflows | an invalid workflow file | `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12` |
-| back end | unformatted Go, a `go vet` or golangci-lint finding, a failing test, a broken build | in `back/`: `gofmt -l .`, `go vet ./...`, `go test -race ./...`, `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run` |
+| back end | unformatted Go, a `go vet` or golangci-lint finding, a failing test, a broken build | formatting and lint run in the pre-commit hooks; in `back/`: `gofmt -l .`, `go vet ./...`, `go test -race ./...`, `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run` |
 | back end: generated code | a generated server that differs from `back/openapi.yaml` | in `back/`: `go generate ./... && git diff --exit-code` |
 | back end: vulnerabilities | a known vulnerability reachable from the code | in `back/`: `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...` |
 | back end: OpenAPI | an `openapi.yaml` the Redocly `recommended` rules refuse | `npx @redocly/cli@2.86.0 lint back/openapi.yaml` |
