@@ -1,18 +1,21 @@
 package main
 
 import (
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/maintest"
+	"github.com/EwanCz/Area/back/migrations"
 )
 
 func TestMain(m *testing.M) { maintest.Run(m, main) }
 
+// A free port, so that a failure of these tests cannot depend on :8080.
+const freePort = "API_ADDR=127.0.0.1:0"
+
 func TestAPIRefusesToStartWithoutDatabaseURL(t *testing.T) {
-	// A free port, so that a failure of this test cannot depend on :8080.
-	res := maintest.Exit(t, "API_ADDR=127.0.0.1:0")
+	res := maintest.Exit(t, freePort)
 
 	if res.ExitCode != 1 {
 		t.Fatalf("exit code = %d, want 1; output:\n%s", res.ExitCode, res.Output)
@@ -25,13 +28,36 @@ func TestAPIRefusesToStartWithoutDatabaseURL(t *testing.T) {
 	}
 }
 
-// Needs a real PostgreSQL, e.g. TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
-func TestAPIStartsWithADatabaseAndStopsOnSIGTERM(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
+// The database tests below need a real PostgreSQL, e.g.
+// TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
+
+func TestAPIRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
+	url := dbtest.NewDatabase(t, dbtest.BaseURL(t))
+	res := maintest.Exit(t, freePort, "DATABASE_URL="+url)
+
+	if res.ExitCode != 1 {
+		t.Fatalf("exit code = %d, want 1; output:\n%s", res.ExitCode, res.Output)
 	}
-	res := maintest.StartThenStop(t, "api listening", "DATABASE_URL="+url, "API_ADDR=127.0.0.1:0")
+	if !strings.Contains(res.Output, "no migration history") {
+		t.Fatalf("output should say the migrations were not applied:\n%s", res.Output)
+	}
+	if strings.Contains(res.Output, "api listening") {
+		t.Fatalf("the API listened on a database that was never migrated:\n%s", res.Output)
+	}
+}
+
+func TestAPIStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
+	versions, err := migrations.Versions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	revisions := make([]dbtest.Revision, len(versions))
+	for i, v := range versions {
+		revisions[i] = dbtest.Done(v)
+	}
+	url := dbtest.Migrated(t, dbtest.BaseURL(t), revisions...)
+
+	res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url)
 
 	if res.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", res.ExitCode, res.Output)

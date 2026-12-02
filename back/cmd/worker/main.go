@@ -16,7 +16,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if _, err := database.Open(ctx, os.Getenv("DATABASE_URL")); err != nil {
+	if _, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL")); err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}

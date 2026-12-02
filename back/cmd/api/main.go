@@ -28,8 +28,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// The port is opened only once the database answers.
-	if _, err := database.Open(ctx, os.Getenv("DATABASE_URL")); err != nil {
+	// The port is opened only once the database answers and is migrated.
+	if _, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL")); err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
