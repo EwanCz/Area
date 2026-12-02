@@ -5,13 +5,18 @@ import (
 	"net/http"
 )
 
+// basePath prefixes every route of back/openapi.yaml, as its server URL
+// declares, so a proxy in front of the web client and the API can send /api to
+// the API and everything else to the web client.
+const basePath = "/api"
+
 // Server implements the operations of back/openapi.yaml.
 type Server struct{}
 
 // NewHandler returns the HTTP handler that routes every operation of
-// back/openapi.yaml to s.
+// back/openapi.yaml, under basePath, to s.
 func NewHandler(s *Server) http.Handler {
-	return Handler(NewStrictHandler(s, nil))
+	return HandlerWithOptions(NewStrictHandler(s, nil), StdHTTPServerOptions{BaseURL: basePath})
 }
 
 // GetHealth answers as soon as the API process serves requests. It checks no

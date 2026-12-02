@@ -57,9 +57,9 @@ func waitRefused(t *testing.T, addr string) {
 func TestServeAnswersThenStops(t *testing.T) {
 	addr, stop, done := startServe(t, api.NewHandler(&api.Server{}))
 
-	resp, err := http.Get("http://" + addr + "/health")
+	resp, err := http.Get("http://" + addr + "/api/health")
 	if err != nil {
-		t.Fatalf("GET /health: %v", err)
+		t.Fatalf("GET /api/health: %v", err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
