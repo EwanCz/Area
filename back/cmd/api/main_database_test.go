@@ -6,7 +6,6 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/maintest"
-	"github.com/EwanCz/Area/back/migrations"
 )
 
 func TestMain(m *testing.M) { maintest.Run(m, main) }
@@ -47,15 +46,7 @@ func TestAPIRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
 }
 
 func TestAPIStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
-	versions, err := migrations.Versions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	revisions := make([]dbtest.Revision, len(versions))
-	for i, v := range versions {
-		revisions[i] = dbtest.Done(v)
-	}
-	url := dbtest.Migrated(t, dbtest.BaseURL(t), revisions...)
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 
 	res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url)
 

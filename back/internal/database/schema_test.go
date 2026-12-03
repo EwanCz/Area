@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
-	"github.com/EwanCz/Area/back/migrations"
 )
 
 func TestMissingVersions(t *testing.T) {
@@ -116,17 +115,9 @@ func TestCheckSchemaAcceptsADatabaseThatIsAhead(t *testing.T) {
 
 func TestOpenMigratedChecksTheMigrationsOfThisBuild(t *testing.T) {
 	base := dbtest.BaseURL(t)
-	versions, err := migrations.Versions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	revisions := make([]dbtest.Revision, len(versions))
-	for i, v := range versions {
-		revisions[i] = dbtest.Done(v)
-	}
 
 	t.Run("a migrated database is opened", func(t *testing.T) {
-		db, err := OpenMigrated(context.Background(), dbtest.Migrated(t, base, revisions...))
+		db, err := OpenMigrated(context.Background(), dbtest.MigratedLikeThisBuild(t, base))
 		if err != nil {
 			t.Fatalf("OpenMigrated: %v", err)
 		}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/EwanCz/Area/back/migrations"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -81,6 +82,21 @@ func NewDatabase(t testing.TB, baseURL string) string {
 	}
 	u.Path = "/" + name
 	return u.String()
+}
+
+// MigratedLikeThisBuild is Migrated with every migration this build expects
+// applied, as the migrate service leaves a database.
+func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
+	t.Helper()
+	versions, err := migrations.Versions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	revisions := make([]Revision, len(versions))
+	for i, v := range versions {
+		revisions[i] = Done(v)
+	}
+	return Migrated(t, baseURL, revisions...)
 }
 
 // Migrated creates an empty database that holds Atlas's table of applied

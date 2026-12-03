@@ -6,7 +6,6 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/maintest"
-	"github.com/EwanCz/Area/back/migrations"
 )
 
 func TestMain(m *testing.M) { maintest.Run(m, main) }
@@ -44,15 +43,7 @@ func TestWorkerRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
 }
 
 func TestWorkerStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
-	versions, err := migrations.Versions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	revisions := make([]dbtest.Revision, len(versions))
-	for i, v := range versions {
-		revisions[i] = dbtest.Done(v)
-	}
-	url := dbtest.Migrated(t, dbtest.BaseURL(t), revisions...)
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 
 	res := maintest.StartThenStop(t, "worker started", "DATABASE_URL="+url)
 
