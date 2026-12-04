@@ -72,7 +72,7 @@ At each milestone, the sync adds a short retrospective (what to keep, what to ch
 | **Linear** | issues, one-week cycles, the milestones PLAN, MVP and FINAL, the board |
 | **GitHub** | the repository, branches and pull requests; Linear issues are mirrored as GitHub issues |
 | **CodeRabbit** | an automated first review on every pull request |
-| **pre-commit** | hooks on every commit: Conventional Commits, no AI attribution, whitespace and end of files |
+| **pre-commit** | hooks on every commit: Conventional Commits, whitespace and end of files |
 
 The pull request rules (draft, title, description, `Closes ARE-<n>`) are in [HOWTOCONTRIBUTE.md](../HOWTOCONTRIBUTE.md#opening-a-pull-request).
 

@@ -15,7 +15,7 @@ You need Docker with Compose. From the root of the repository:
 ```bash
 cp .env.example .env              # then change POSTGRES_PASSWORD
 docker compose up --build -d --wait
-curl http://localhost:8080/health   # {"status":"pass"}
+curl http://localhost:8080/api/health   # {"status":"pass"}
 docker compose down               # add -v to also delete the database
 ```
 

@@ -9,7 +9,7 @@ import (
 
 func TestGetHealth(t *testing.T) {
 	rec := httptest.NewRecorder()
-	NewHandler(&Server{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	NewHandler(&Server{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -35,8 +35,9 @@ func TestUndescribedRoute(t *testing.T) {
 		name, method, path string
 		want               int
 	}{
-		{"unknown path", http.MethodGet, "/nope", http.StatusNotFound},
-		{"wrong method", http.MethodPost, "/health", http.StatusMethodNotAllowed},
+		{"unknown path", http.MethodGet, "/api/nope", http.StatusNotFound},
+		{"route without the /api prefix", http.MethodGet, "/health", http.StatusNotFound},
+		{"wrong method", http.MethodPost, "/api/health", http.StatusMethodNotAllowed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

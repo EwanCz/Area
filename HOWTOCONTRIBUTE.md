@@ -25,7 +25,7 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
 
 ## Repository layout
 
@@ -102,7 +102,7 @@ feat(back): verify the signature of GitHub webhooks
 fix(web): keep the workflow draft after connecting a service
 ```
 
-Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is not a Conventional Commit, as well as the most common AI attribution lines. They do not check the other rules above. Before a commit, they also check trailing whitespace, the end of files, YAML and TOML syntax, and leftover merge conflict markers.
+Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is not a Conventional Commit. They do not check the other rules above. Before a commit, they also check trailing whitespace, the end of files, YAML and TOML syntax, and leftover merge conflict markers; and, when the commit holds Go files, `gofmt` and golangci-lint on `back/` (the first such commit builds golangci-lint, a minute or two, then it is cached).
 
 ### Code
 
@@ -112,7 +112,7 @@ Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is 
 - Every user-facing text of a client is translated in at least two languages, and both clients target WCAG AA.
 - Never commit secrets, `.env` files or build output.
 
-Formatters and linters are not yet configured for the product code.
+The back end is formatted with `gofmt` and linted with golangci-lint (its default linters); the CI refuses code that is not.
 
 ### Documentation
 
@@ -134,7 +134,22 @@ TEST_DATABASE_URL='postgres://postgres:pw@127.0.0.1:54330/postgres?sslmode=disab
 docker stop area-test-db
 ```
 
-There is no CI yet. It must run the linter, the tests and the build on every contribution.
+Every pull request and every push to `main` run the `Checks` workflow (`.github/workflows/checks.yaml`); its last job, `all checks passed`, fails when any check fails. Run the same checks locally before pushing:
+
+| Check on the pull request | Refuses | Run it locally |
+|---|---|---|
+| conventions and files: commit messages, title | a commit or a title that is not a Conventional Commit | the `commit-msg` hooks, installed by `pre-commit install --hook-type commit-msg` |
+| conventions and files: Linear link | a description without `Closes`, `Fixes`, `Resolves` or `Part of ARE-<n>` | read your description |
+| conventions and files: file hooks | trailing whitespace, a missing final newline, invalid YAML or TOML, merge markers | `pre-commit run --all-files` |
+| conventions and files: decision records | two files of `docs/decisions/` with the same number | `ls docs/decisions` |
+| conventions and files: workflows | an invalid workflow file | `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12` |
+| back end | unformatted Go, a `go vet` or golangci-lint finding, a failing test, a broken build | formatting and lint run in the pre-commit hooks; in `back/`: `gofmt -l .`, `go vet ./...`, `go test -race ./...`, `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run` |
+| back end: generated code | a generated server that differs from `back/openapi.yaml` | in `back/`: `go generate ./... && git diff --exit-code` |
+| back end: vulnerabilities | a known vulnerability reachable from the code | in `back/`: `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...` |
+| back end: OpenAPI | an `openapi.yaml` the Redocly `recommended` rules refuse | `npx @redocly/cli@2.86.0 lint back/openapi.yaml` |
+| no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
+
+The back-end checks run only when `back/` or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 
