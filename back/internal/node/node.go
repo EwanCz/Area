@@ -1,0 +1,106 @@
+// Package node defines what every workflow node offers the engine, and the
+// registry that lists the node types of the product. The engine and the
+// save-time validation use only this package, never a node type directly.
+package node
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+)
+
+// Kind says where a node may sit in a workflow.
+type Kind string
+
+const (
+	// KindAction is a trigger: the event that starts a workflow.
+	KindAction Kind = "action"
+	// KindReaction is a task the product runs in response.
+	KindReaction Kind = "reaction"
+	// KindCondition chooses one of the two branches of a workflow.
+	KindCondition Kind = "condition"
+)
+
+// ResultKey is the key a condition publishes: true sends the run down the
+// "then" branch, false down the "else" branch.
+const ResultKey = "result"
+
+// ParamType is the type of value a parameter accepts.
+type ParamType string
+
+const (
+	TypeString  ParamType = "string"
+	TypeNumber  ParamType = "number"
+	TypeBoolean ParamType = "boolean"
+)
+
+// Param declares one parameter the user fills in the builder.
+type Param struct {
+	Name        string
+	Type        ParamType
+	Required    bool
+	Secret      bool // masked in the builder and in the administration views
+	Description string
+}
+
+// Detection says how a trigger learns that its event happened.
+type Detection string
+
+const (
+	DetectionWebhook Detection = "webhook"
+	DetectionPolling Detection = "polling"
+)
+
+// Definition describes a node type: who it is, what the user fills in and what
+// it publishes for the nodes after it.
+type Definition struct {
+	Type        string // "<service>.<name>", e.g. "github.pull_request_opened"
+	Kind        Kind
+	Name        string
+	Description string
+	Params      []Param
+	Keys        []string  // published keys, read by later nodes as {{ <node>.<key> }}
+	Detection   Detection // triggers only, empty for the other kinds
+}
+
+// Service returns the service the node belongs to: the part of its type id
+// before the dot.
+func (d Definition) Service() string {
+	service, _, _ := strings.Cut(d.Type, ".")
+	return service
+}
+
+// Values maps a parameter or a key to its value, in the types encoding/json
+// decodes: string, float64, bool.
+type Values map[string]any
+
+// Input is everything Execute may use. A node reads nothing else: no database,
+// no queue, no other node.
+type Input struct {
+	Params Values // resolved: no {{ }} reference left
+	HTTP   *http.Client
+	// Token returns a valid access token of the user for the node's service;
+	// nil when the service needs no credentials.
+	Token  func(ctx context.Context) (string, error)
+	Logger *slog.Logger
+}
+
+// FieldError names the parameter a value was refused for, and why.
+type FieldError struct {
+	Param   string
+	Message string
+}
+
+func (e FieldError) Error() string { return e.Param + ": " + e.Message }
+
+// Node is implemented by every node type.
+type Node interface {
+	// Definition describes the node type. It returns the same value every time.
+	Definition() Definition
+	// Validate checks params when a workflow is saved. It has no side effect
+	// and makes no network call. It returns nil when params are valid.
+	Validate(params Values) []FieldError
+	// Execute does the node's work and returns the values of its published keys.
+	Execute(ctx context.Context, in Input) (Values, error)
+}

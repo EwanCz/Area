@@ -76,52 +76,111 @@ It helps remote access and performance for the workload measured here. It will b
 
 ## Database access from Go
 
-- **Status:** Proposed
+- **Status:** Decided
+- **Date:** 2026-12-02
 - **Defended by:** Noah
 
-The Go application server stores users, connected services, delegated OAuth2 credentials, workflows and runs in PostgreSQL. The team wants an ORM so that:
+The Go application server stores users, connected services, delegated OAuth2 credentials, workflows and runs in PostgreSQL. The team keeps an ORM so that:
 
 - nobody writes raw SQL by hand for ordinary queries;
 - the tables and their relations are readable in Go code (structs), not only in the database;
-- a migration takes fewer than 3 commands;
 - queries are built through ORM functions with bound parameters, which closes the SQL injection door by default;
 - the team goes faster than with raw SQL, at a comparable performance for its load (a workflow engine polling hooks, not a high-throughput system).
 
 The main criterion is **readability by every member of the team**, including those who do not own the back end.
 
-### GORM
+### Options considered
 
-- **Pros:**
+| Option | What it is | Why it is a candidate |
+|---|---|---|
+| GORM | Reflection-based ORM, models as tagged structs | Largest Go ORM community; no SQL for ordinary queries |
+| Bun | Query builder close to SQL, with its own migration package | Lighter than GORM, less hidden behavior |
+| `pgx` with hand-written SQL | The PostgreSQL driver, queries written as SQL strings | Native PostgreSQL features with nothing in between; the driver River uses |
+
+### Choice
+
+**GORM.**
+
+- **Why:**
   - Models are plain Go structs with tags; relations (`HasMany`, `BelongsTo`) are declared on them, so the schema is readable in one place.
   - Queries are chained methods (`db.Where("owner_id = ?", id).Find(&workflows)`); values are always bound parameters.
   - Largest community of the Go ORMs: most examples, answers and tutorials, which helps members new to Go.
-  - `AutoMigrate` creates and alters tables from the structs with no command at all (convenient for the MVP and for the Docker Compose start).
-- **Cons:**
-  - Much behavior is implicit (hooks, soft delete with `DeletedAt`, zero values ignored by `Updates` with a struct), which surprises readers; generated SQL is not obvious without `Debug()`.
-  - `AutoMigrate` never drops or renames columns and keeps no history: a reviewed, versioned migration tool is still needed before production.
-  - `Where("... " + input)` with string concatenation is possible and re-opens injection; code review must refuse it.
-  - Reflection-based, so slower than hand-written SQL; not measured on our queries yet.
+- **Why not the others:**
+  - **Bun**: smaller community, and a query builder readable only to someone who already thinks in SQL, which goes against the main criterion.
+  - **`pgx` alone**: considered and dropped on 2026-12-02; every member would have to write and read SQL strings, and rows would be scanned by hand.
+- **Rules that come with it** (GORM's weak points are handled by rules, not by a heavier tool):
+  - `AutoMigrate` is never called by the server: the schema comes only from the migrations of the next section, which keep a history.
+  - A query is never built with string concatenation (`Where("… " + input)` reopens injection); code review refuses it.
+  - `Updates` with a struct ignores zero values: use a map or `Select` when a field must be set to `0`, `""` or `false`.
+  - `Debug()` is used in development to read the SQL of every non-trivial query.
+- **Easier:** models in plain Go structs; no SQL for ordinary queries.
+- **Harder:** the generated SQL must be checked on every non-trivial query; reflection makes it slower than hand-written SQL (not measured on our queries yet).
+- **Not yet demonstrated:** that the event and its job (`docs/decisions/0003-store-each-event-once-and-run-each-reaction-once.md`) can be written in one transaction when GORM and the queue share a connection. A proof of concept is needed before the queue is chosen.
 
-### Bun
+## Migration tool
 
-- **Pros:**
-  - A query builder close to SQL (`db.NewSelect().Model(&w).Where("owner_id = ?", id).Scan(ctx)`): what the database runs is easy to predict.
-  - Ships `bun/migrate`: versioned Go or SQL migration files with create/migrate/rollback commands, so history and rollback come built in.
-  - Lighter than GORM, with less hidden behavior.
-- **Cons:**
-  - Smaller community and fewer examples; no one in the team can read it without learning it.
-  - Readable only to someone who already thinks in SQL, which goes against the main criterion.
-  - The migration command line has to be wired by us in the server binary.
+- **Status:** Decided
+- **Date:** 2026-12-02
+- **Defended by:** Noah
 
-### Proposal
+Every feature adds its own migration (users, workflows, runs, events), and the schema must be the same under Docker Compose, in the CI and under Kubernetes (`SYS-K8S`).
 
-**GORM.** It best serves the main criterion, readability for every member, and removes raw SQL for ordinary queries. Its weak points (no migration history, implicit behavior) are handled by review rules rather than by a heavier tool. It stays Proposed until a proof of concept is done and the team agrees.
+### Options considered
 
-- **Easier:** models in plain Go structs; the first start of the stack needs no migration command.
-- **Harder:** the generated SQL must be checked (`Debug()` in development) on every non-trivial query.
+| Option | What it is |
+|---|---|
+| golang-migrate | Numbered `up`/`down` SQL files, a CLI and a Go library |
+| goose | Numbered SQL or Go migrations, a CLI and a Go library |
+| Atlas | Versioned SQL migration files with a checksum file, plus a declarative mode that compares the database to a desired schema |
+
+### Choice
+
+**Atlas, in its versioned workflow**: migrations are SQL files written and reviewed by a human, kept in the repository.
+
+- **Why:**
+  - **The directory is checked as a whole.** Atlas keeps a checksum file (`atlas.sum`) of the migration directory: two members who each add a migration on their own branch produce a conflict on that file at merge, instead of two files with the same number that both apply. With five members adding tables in parallel, this is the case that breaks the other tools silently.
+  - **A migration can be linted before it runs** against a throwaway PostgreSQL (`--dev-url`), which catches a destructive or locking change in the pull request, not in production.
+  - **It stays plain SQL.** The first migration creates nothing but Atlas's own bookkeeping table (`atlas_schema_revisions`, created by the first `atlas migrate apply`); each later one is a `.sql` file nobody has to learn a DSL for.
+  - **A failed migration stops everything**: Atlas applies a migration file in a transaction where PostgreSQL allows it and stops at the failing statement (see "Demonstrated"), so the start-up refuses to serve on a half-migrated schema: under Compose the back end does not start after a failed `migrate` ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)).
+- **Why not the others:** `golang-migrate` and `goose` are simpler and also valid; neither has a checksum file that makes two parallel migrations collide at merge (not measured here, from their documentation only), which is the situation this team creates. They stay the fallback if Atlas's licence below blocks us.
+- **Limits to check before relying on it:**
+  - **Licence.** The default Atlas binaries and its Docker image `arigaio/atlas` are distributed under the Atlas MSA; only the Community Edition is Apache 2.0 ([Atlas, installation](https://atlasgo.io/docs), read on 2026-12-02). Nothing in the project may depend on a Pro-only feature.
+  - **How the Community build is obtained.** The official download links only offer "latest" (`https://atlasbinaries.com/atlas/atlas-linux-amd64-latest`, with a `.sha256`), a build that changes without notice; the first binary tried on 2026-12-02 announced itself as `v1.3.1-ed994a7-canary`. No pinned download link is published on the pages read ([Getting started](https://atlasgo.io/getting-started), [Atlas v1.4](https://atlasgo.io/blog/2026/11/17/atlas-v1-4), 2026-12-02). So `back/Dockerfile` builds the command from the source at the release tag `v1.4.0` (published 2026-11-17, `prerelease=false`), and fails the build when the tag no longer points to commit `e933d0b70620e67e8e0972e47f2c03a1dc38d333`. The source file `cmd/atlas/main.go` carries an Apache 2.0 header; the `LICENSE` file of `cmd/atlas` was not found when read (404), so the licence of that folder rests on the headers of its files. The build prints `atlas community version - development`: the version number is not set by a plain `go build`. To change the version, change `ATLAS_VERSION` and `ATLAS_COMMIT` together.
+  - **Where it runs.** Atlas is a command, not a library of the API: `go run ./cmd/api` does not apply migrations by itself. Decided: a one-shot `migrate` service that the API and the worker wait for, and a check at their start-up ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). Under Kubernetes it must become a Job (`SYS-K8S`), not yet written.
+  - **The start-up refusals** (database missing, schema not migrated) are demonstrated in [ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md), "How to observe it".
+
+### Demonstrated
+
+Run on 2026-12-02 in a scratch directory, with `atlas migrate hash|apply|lint --dir file://migrations`, a `postgres:16-alpine` as `--url` and a second one as `--dev-url`:
+
+| Case | Command result |
+|---|---|
+| Empty migration directory | `apply` prints `No migration files to execute`, exit 0, and creates only the schema `atlas_schema_revisions` with its table `atlas_schema_revisions` |
+| One `CREATE TABLE t1` file | `apply` applies 1 migration; the revision table holds `20261202000001 \| 1 \| 1` |
+| A file whose 2nd statement fails (`INSERT INTO nope`) | `apply` prints `relation "nope" does not exist (42P01)` and exits 1; the table created by its 1st statement does not exist afterwards; the version is not recorded |
+| Database unreachable | `apply` prints `connection refused` and exits 1 |
+| `ALTER TABLE t1 DROP COLUMN id` | `lint` reports `destructive changes detected … DS103` |
+| Two branches each add a migration (different files) and are merged with git | `CONFLICT (content): Merge conflict in migrations/atlas.sum`; the resolution is `atlas migrate hash` again, then commit |
+| A migration file edited after `migrate hash` | `apply` refuses: `checksum error … 20261202000001_t1.sql was edited` |
+
+Reproduce: download the Community binary, start two PostgreSQL containers, put the files above in `migrations/`, run `atlas migrate hash --dir file://migrations`, then the commands of the table. These first runs used the `atlas-community-linux-amd64-latest` download (`v1.3.1-…-canary`).
+
+Rerun on 2026-12-02 with the command built from the tag `v1.4.0` (`atlas community version - development`), built both on the host and in `golang:1.26-alpine` (Go 1.26.11) with `CGO_ENABLED=0`:
+
+| Case | Command result |
+|---|---|
+| Empty directory | `atlas migrate hash` writes an `atlas.sum` of one line, `h1:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=`; `apply` exits 0 and creates only `atlas_schema_revisions.atlas_schema_revisions` |
+| A file whose 2nd statement fails | `apply` exits 1 with `relation "nope" does not exist (42P01)`; the table created by the 1st statement does not exist |
+| Database unreachable | `apply` exits 1 with `connection refused` |
+| Two `apply` started together, the first migration sleeping 5 s | both exit 0; one applies in 5.0 s, the other prints `No migration files to execute`; the table has one row, and the revision table one line per version |
+| Same, with two `area-migrate` containers of this repository (`docs/decisions/0004-…`, "How to observe it") | both exit 0; one applies (`-- ok (5.018…s)`), the other prints `No migration files to execute`; `20261202140000 3/3`, one row in the table |
+
+`migrate lint` was run only with the downloaded binary, not with the one built from the tag.
 
 ## Revisions
 
 - 2026-11-25 – First draft: three candidates benchmarked for speed, concurrency, and remote-access security over Docker; recommendation written.
 - 2026-11-25 – Decision made (PostgreSQL) and fused with `docs/decisions/0005-choose-persistence.md`, which is removed; this document is now the single source for the persistence choice.
 - 2026-12-01 – Database access from Go (GORM proposed, against Bun) moved here from `docs/decisions/0003-orm-decision.md`, which is removed: technology choices live in this folder, without a decision record.
+- 2026-12-02 – Database access decided: GORM kept (the `pgx` option studied the same day is dropped). Migration tool decided: Atlas, versioned workflow; Community Edition verified (`apply`, `lint`, checksum); where it runs is still to decide.
+- 2026-12-02 – Where Atlas runs decided: a one-shot `migrate` service and a check at start-up ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). The Community command is built from the source at the tag `v1.4.0` instead of downloaded, because the official links only offer "latest". Concurrent `apply` and the failure cases rerun with that build.

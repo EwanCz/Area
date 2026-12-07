@@ -229,9 +229,69 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 
 **Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client.
 
+### 16. Linter
+
+The compiler checks types, not the defects that matter most here: third-party data rendered as HTML, a promise nobody awaits (an enable button that fails silently), a clickable `<div>` a keyboard cannot reach, a sentence left in English in the JSX. A linter catches them on every commit and in the CI, before review.
+
+| Option | What it does | Strengths | Weaknesses |
+|---|---|---|---|
+| **ESLint + typescript-eslint** (with `eslint-plugin-react`, `react-hooks`, `jsx-a11y`, `i18next`) | The JavaScript linter, extended by plugins; type-aware rules run the TypeScript compiler | The reference: every rule of the other two is a port of one of its plugins; any plugin exists | Slow and heavy; its plugins lag behind its releases (see below) |
+| **Biome** | Linter and formatter in one Rust binary, with its own type inference | One tool, one config file, fast; replaces Prettier too | Its type-aware rules are in `nursery` (unstable); its inference misses some cases |
+| **Oxlint** (with `oxlint-tsgolint` for type-aware rules) | Linter in Rust re-implementing the ESLint rules; type-aware rules run on `typescript-go` | Same rule names as ESLint and its plugins; very fast; [type-aware mode stable since July 2026](https://oxc.rs/blog/2026-07-22-type-aware-linting-stable); can load ESLint plugins written in JavaScript (`jsPlugins`) | Younger; not every ESLint plugin is ported; formatting is a separate tool |
+
+**Benchmark.** A throwaway React 19 + TypeScript project (not part of the repository) holds 20 files, each with one defect the web client can really make, plus 3 clean files that must produce no finding. Each linter ran with its recommended preset plus the rules matching the 20 defects, where they exist. Machine: Intel i7-1355U, 12 threads, Node 26.13.1. Versions: ESLint 9.39.5, typescript-eslint 8.74.0, eslint-plugin-react 7.37.5, eslint-plugin-react-hooks 7.1.1, eslint-plugin-jsx-a11y 6.10.2, eslint-plugin-i18next 6.1.5, Biome 2.6.9, Oxlint 1.96.0, oxlint-tsgolint 7.0.2009, TypeScript 6.0.3.
+
+| # | Defect | Why it matters for AREA | ESLint | Biome | Oxlint |
+|---|---|---|---|---|---|
+| 1 | `dangerouslySetInnerHTML` with an email body | XSS through third-party data | ✅ | ✅ | ✅ |
+| 2 | Promise not awaited (`enableWorkflow(id);`) | An API failure is swallowed | ✅ | ✅ (`nursery`) | ✅ |
+| 3 | `async` function passed to `onClick` | Same, inside a handler | ✅ | ❌ | ✅ |
+| 4 | Missing `useEffect` dependency | Stale data on screen | ✅ | ✅ | ✅ |
+| 5 | Hook called after an early `return` | Crash on re-render | ✅ | ✅ | ✅ |
+| 6 | `<img>` without `alt` | WCAG AA | ✅ | ✅ | ✅ |
+| 7 | Clickable `<div>` without keyboard handler | WCAG AA | ✅ | ✅ | ✅ |
+| 8 | `<label>` not tied to its input | WCAG AA | ✅ | ✅ | ✅ |
+| 9 | List item without `key` | Wrong node updated in the builder | ✅ | ✅ | ✅ |
+| 10 | `target="_blank"` without `rel` | Tab-nabbing | ✅ | ✅ | ✅ |
+| 11 | Explicit `any` | Generated API types bypassed | ✅ | ✅ | ✅ |
+| 12 | Unused variable | Dead code | ✅ | ✅ | ✅ |
+| 13 | `eval` on a user expression | Code execution | ✅ (`no-eval` added, not in the preset) | ✅ | ✅ |
+| 14 | `==` instead of `===` | Coercion bugs | ✅ | ✅ | ✅ |
+| 15 | `switch` on the node kind missing `condition` | A node kind added later is forgotten | ✅ | ✅ (`nursery`) | ✅ |
+| 16 | English sentence written in the JSX | Second language broken | ✅ | ✅ | ✅ |
+| 17 | `??` on a value that is never null | Dead branch hiding a wrong type | ✅ | ✅ | ✅ |
+| 18 | Member access on the `any` of `res.json()` | Unchecked server response | ✅ | ❌ | ✅ |
+| 19 | `autoFocus` | WCAG AA | ✅ | ✅ | ✅ |
+| 20 | `console.log` of an OAuth token | Secret in the browser console | ✅ | ✅ | ✅ |
+| | **Detected** | | **20/20** | **18/20** | **20/20** |
+| | **Findings on the 3 clean files** | | 0 | 0 | 0 |
+
+ESLint's `strictTypeChecked` preset also flagged a number in a template string (`` `HTTP ${res.status}` ``) twice in clean code: a style rule to configure, not a defect.
+
+Speed on the same project copied 50 times (1,250 files, 13,350 lines, larger than the web client is expected to get), median of 5 runs after a warm-up. Each run reported the expected number of findings (50 × the findings of one copy), so every file was linted.
+
+| Run | Wall time | Peak memory |
+|---|---|---|
+| ESLint, type-aware | 10.86 s | ~1.2 GB |
+| ESLint, type-aware, `--cache`, nothing changed | 0.79 s | ~265 MB |
+| ESLint, syntax rules only | 5.63 s | ~660 MB |
+| Biome, `types` domain on | 0.20 s | ~135 MB |
+| Oxlint, `--type-aware` | 0.28 s | ~180 MB |
+| Oxlint, syntax rules only | 0.07 s | ~138 MB |
+
+| | ESLint | Biome | Oxlint |
+|---|---|---|---|
+| npm packages installed (React and TypeScript included) | 283 | 7 | 9 |
+| `npm audit` | 0 vulnerabilities | 0 | 0 |
+| Config lines for the benchmark | 28 | 18 | 30 |
+| TypeScript versions accepted | `>=4.8.4 <6.1.0` (typescript-eslint peer range): TypeScript 7 refused | Does not use `tsc` | `tsgolint` embeds TypeScript 7 |
+| Latest major usable | No: `npm i eslint@10 eslint-plugin-jsx-a11y` fails with `ERESOLVE` (jsx-a11y and react accept ESLint ≤ 9), and npm marks ESLint 9.39.5 as no longer supported | Yes | Yes |
+
+**Decision (proposed):** Oxlint with type-aware rules. It caught all 20 defects with no false positive, like ESLint, about 40 times faster (0.28 s vs 10.86 s) with 9 packages instead of 283, and it does not pin the project to TypeScript 6 or to an unsupported ESLint. Biome is the lighter all-in-one tool but missed two defects the client will meet (a promise passed to `onClick`, the `any` of `res.json()`), and its type-aware rules are still unstable. A plugin Oxlint lacks can be loaded through `jsPlugins` before falling back to ESLint. Formatting is a separate choice (Prettier or `oxfmt`).
+
 ## Practical evidence
 
-No proof of concept has been written yet, so every cell above comes from documentation. The template asks for options tried, not only read about: before this page moves to **Decided**, these must be built and linked here.
+Only the linter (§16) was measured, on a throwaway benchmark; every other cell above comes from documentation. The template asks for options tried, not only read about: before this page moves to **Decided**, these must be built and linked here.
 
 - **Workflow editor**: the custom component building a trigger, two reactions and a condition, used from the keyboard only.
 - **Typed API client**: orval run on `back/openapi.yaml`, generating the types and the SWR hooks of one endpoint.
@@ -257,6 +317,7 @@ No proof of concept has been written yet, so every cell above comes from documen
 | Unit tests | Vitest | Proposed |
 | End-to-end tests | Playwright | Proposed |
 | Android client | React Native | Proposed |
+| Linter | Oxlint, type-aware | Proposed |
 
 **What we give up:**
 
@@ -264,7 +325,9 @@ No proof of concept has been written yet, so every cell above comes from documen
 - With `useReducer` + Context, persisting the builder's draft across the OAuth redirect is code the team writes and tests itself.
 - SWR has fewer mutation and invalidation tools than TanStack Query, so refreshing the lists after enabling or deleting a workflow is done with its `mutate` function, by hand.
 - The custom workflow editor is code the team writes entirely, including the accessible combobox of the key-path suggestions.
+- Oxlint has fewer plugins than ESLint: a rule found only in an ESLint plugin is loaded through `jsPlugins`, or goes without.
 
 ## Revisions
 
 - 2026-11-25 – First draft: options compared from documentation, proofs of concept still to build.
+- 2026-12-02 – Linter added (§16): ESLint, Biome and Oxlint benchmarked on 20 seeded defects and 1,250 files.
