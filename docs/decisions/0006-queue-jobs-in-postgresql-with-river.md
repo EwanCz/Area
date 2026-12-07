@@ -1,4 +1,4 @@
-# 0005 – Queue the jobs in PostgreSQL with River
+# 0006 – Queue the jobs in PostgreSQL with River
 
 - **Status:** Proposed
 - **Date:** 2026-12-07

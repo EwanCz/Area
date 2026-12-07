@@ -106,6 +106,13 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Why:** built into GitHub, nothing to install; the prefixes make its pull requests pass the commit message check.
 - **What we give up:** the web and mobile dependencies are added to `.github/dependabot.yml` when their code exists.
 
+### Database tests: a PostgreSQL service container
+
+- **Options:** skip the tests that need PostgreSQL in the CI; start PostgreSQL in a step (`docker run`); a service container of the job.
+- **Choice:** a `postgres:16-alpine` service on the back-end job, the image of `compose.yaml`, with `TEST_DATABASE_URL` set on the test step. GitHub starts it before the steps and waits for its health check ([Creating PostgreSQL service containers](https://docs.github.com/en/actions/use-cases-and-examples/using-containerized-services/creating-postgresql-service-containers)).
+- **Why:** skipped, the storage and migration tests would pass in the CI whatever the code does; a service container needs no script and is removed with the job.
+- **What we give up:** a few seconds of start-up on every back-end run; the image tag is written twice, in `compose.yaml` and in the workflow.
+
 ### Triggers
 
 - **Choice:** pull requests (opened, updated, reopened, and edited, so a new title or description is checked again), pushes to `main`, and every Monday at 06:00 UTC.
@@ -133,3 +140,4 @@ Only the owner of the repository can set these:
 - 2026-12-01 – First version: the `Checks` workflow, Dependabot, and the choices above.
 - 2026-12-02 – `gofmt` and golangci-lint added as pre-commit hooks for commits that hold Go files; the CI caches the hook environments.
 - 2026-12-02 – conventional-pre-commit updated to v4.5.0; the commit hook that refused AI attribution lines was removed by team decision, as not needed: the rule against them stays in `HOWTOCONTRIBUTE.md`, no hook or check enforces it.
+- 2026-12-07 – The back-end job runs the tests that need PostgreSQL against a service container.
