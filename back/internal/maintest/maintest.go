@@ -63,6 +63,41 @@ func Exit(t testing.TB, env ...string) Result {
 // fails the test.
 func StartThenStop(t testing.TB, ready string, env ...string) Result {
 	t.Helper()
+	c := startUntil(t, ready, env)
+	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("sending SIGTERM: %v", err)
+	}
+	select {
+	case err := <-c.done:
+		return c.result(t, err)
+	case <-time.After(timeout):
+		t.Fatalf("main still running %s after SIGTERM, output:\n%s", timeout, c.out.String())
+		return Result{}
+	}
+}
+
+// StartThenKill runs main, waits until its output contains ready, then kills it
+// with SIGKILL, which leaves it no chance to clean up, and waits until it is gone.
+func StartThenKill(t testing.TB, ready string, env ...string) {
+	t.Helper()
+	c := startUntil(t, ready, env)
+	if err := c.cmd.Process.Kill(); err != nil {
+		t.Fatalf("killing main: %v", err)
+	}
+	select {
+	case err := <-c.done:
+		// -1 is a process ended by a signal, not one that exited by itself.
+		if res := c.result(t, err); res.ExitCode != -1 {
+			t.Fatalf("main exited with %d before it was killed, output:\n%s", res.ExitCode, res.Output)
+		}
+	case <-time.After(timeout):
+		t.Fatalf("main still running %s after SIGKILL", timeout)
+	}
+}
+
+// startUntil runs main and waits until its output contains ready.
+func startUntil(t testing.TB, ready string, env []string) *child {
+	t.Helper()
 	c := start(t, env)
 	deadline := time.After(timeout)
 	for !strings.Contains(c.out.String(), ready) {
@@ -74,16 +109,7 @@ func StartThenStop(t testing.TB, ready string, env ...string) Result {
 		case <-time.After(pollEvery):
 		}
 	}
-	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("sending SIGTERM: %v", err)
-	}
-	select {
-	case err := <-c.done:
-		return c.result(t, err)
-	case <-time.After(timeout):
-		t.Fatalf("main still running %s after SIGTERM, output:\n%s", timeout, c.out.String())
-		return Result{}
-	}
+	return c
 }
 
 type child struct {
