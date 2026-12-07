@@ -244,6 +244,10 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
 2. **Test it with `nodetest.Conformance(t, sendEmail{})`** (`back/internal/node/nodetest`): it fails when the definition breaks a rule of `node.Check` or when `Validate` accepts a missing required parameter. Then test what `Execute` sends against a fake of the service's API.
 3. **Register it**: add it to `nodes` in `back/internal/connectors/connectors.go`, and its service to `services` the first time (`node.Service` with its id, name, description and `node.AuthOAuth2` or `node.AuthNone`). Nothing else lists node types. `TestEveryRegisteredNodeKeepsTheContract` then runs the conformance test on it, and `back/bin/api` and `back/bin/worker` refuse to start, logging `node registry`, when two nodes share a type id, a node breaks a rule of `node.Check`, or its service is not registered.
 
+### Receiving the webhooks of a service
+
+A service that pushes events implements `webhook.Receiver` (`back/internal/webhook`) in `back/internal/connectors/internal/<service>`: `Verify` checks the signature on the raw body, `Parse` turns the payload into a delivery or returns `webhook.ErrIgnored`. Register it in `Receivers` (`back/internal/connectors/webhooks.go`) only when its secret is set, and add that variable to `.env.example` and to the `api` service of `compose.yaml`. The route, `POST /api/webhooks/<service>`, needs no change.
+
 ### Adding a database migration
 
 A feature that stores something adds a migration: a `.sql` file in `back/migrations/`, applied by the `migrate` service before the back end starts ([ADR 0004](docs/decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). The application server never creates or changes a table itself, and never calls GORM's `AutoMigrate`.

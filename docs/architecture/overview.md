@@ -1,0 +1,22 @@
+# Architecture overview
+
+## Receiving a webhook
+
+A service that pushes events calls `POST /api/webhooks/{service}`. The API checks the signature on the bytes it received, turns the payload into an event, stores it with its `process-event` job, and answers. No workflow runs inside the request ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md), [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)). The worker does not take these jobs yet.
+
+| You want to… | Look at |
+|---|---|
+| see the answers of the route | `back/openapi.yaml` |
+| change the order of the checks | `back/internal/api/webhooks.go` |
+| read the webhooks of a service | `webhook.Receiver` (`back/internal/webhook`), implemented under `back/internal/connectors` |
+| change how an event is stored | `back/internal/events` |
+
+Only an opened GitHub pull request is stored (`github.pull_request_opened`). Every other signed event, `ping` included, is answered `200` and dropped.
+
+Limits:
+
+- A body is at most 5 MiB (`maxWebhookBody`), and a whole request has 30 s to arrive (`readTimeout`).
+- A save that takes more than 5 s (`saveTimeout`) is answered `503`.
+- GitHub signs the body only, not the `X-GitHub-Delivery` and `X-GitHub-Event` headers. So someone who captured a signed delivery can send it again under a new delivery id, and it is stored as a new event. HTTPS between GitHub and the server is what protects it.
+
+Observe it, from `back/`: `TEST_DATABASE_URL=… go test ./internal/api/ ./internal/events/ ./internal/connectors/...`. `TestWebhookAnswers` covers each refusal and both sides of the 5 MiB limit, `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` the duplicate, `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` the single transaction, and `go test ./cmd/api/` the slow body (`TestServeGivesUpOnABodyThatNeverEnds`).

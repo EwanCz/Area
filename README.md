@@ -42,6 +42,29 @@ docker compose exec db psql -U area -d area -c '\dt atlas_schema_revisions.*'   
 
 Why it works this way, and how to observe each case: [docs/decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md](docs/decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md). To add a migration: [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#adding-a-database-migration).
 
+### GitHub webhooks
+
+GitHub pushes events to `POST /api/webhooks/github`. The API answers `404` there until `GITHUB_WEBHOOK_SECRET` is set in `.env`. A GitHub App has one webhook URL, so each developer registers their own.
+
+To receive real deliveries on your machine (**not yet tried** with a real App):
+
+1. Create a channel on [smee.io](https://smee.io), which gives a public URL and forwards what it receives to your machine. It is for development only.
+2. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to the channel, set a webhook secret (`openssl rand -hex 32`), give the repository permission *Pull requests: Read-only* and subscribe to the *Pull request* event.
+3. Put the same secret in `GITHUB_WEBHOOK_SECRET`, then `docker compose up -d --wait`.
+4. Forward the channel, with [`smee-client`](https://docs.github.com/en/webhooks/using-webhooks/handling-webhook-deliveries): `smee --url <channel> --path /api/webhooks/github --port 8080`.
+5. Install the App on a test repository and open a pull request. `docker compose logs api` shows `webhook received`.
+
+GitHub does not send a failed delivery again by itself. You can redeliver one of the past 3 days in the App's settings, *Advanced → Recent deliveries*.
+
+To check the route without GitHub, send a signed ping from the root of the repository; it answers `200`, and `401` with any other signature:
+
+```bash
+secret=$(grep '^GITHUB_WEBHOOK_SECRET=' .env | cut -d= -f2-)
+signature=$(printf '{}' | openssl dgst -sha256 -hmac "$secret" | awk '{print $NF}')
+curl -i -X POST http://localhost:8080/api/webhooks/github \
+  -H 'X-GitHub-Event: ping' -H "X-Hub-Signature-256: sha256=$signature" --data-binary '{}'
+```
+
 ## Project management
 
 How the team plans and tracks its work (Scrumban, Linear, the weekly sync): [docs/project-management.md](docs/project-management.md).
