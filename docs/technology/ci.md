@@ -115,7 +115,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 
 | What | Added by |
 |---|---|
-| Web client: lint, format, type check, tests, build | the change that creates `front/web/` |
+| Web client: formatting | when a formatter is chosen (see `docs/technology/frontend.md` §16) |
 | Mobile client: lint, tests, build | the change that creates `front/mobile/` |
 | `docker compose build`, Dockerfile lint (hadolint) | the changes that add the images and the Compose file |
 | Kubernetes manifests (kubeconform) | the changes that add the manifests (SYS-K8S) |
