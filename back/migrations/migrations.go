@@ -4,8 +4,9 @@
 package migrations
 
 import (
-	_ "embed" // for the go:embed directive below
+	"embed"
 	"fmt"
+	"io/fs"
 	"strings"
 )
 
@@ -14,6 +15,30 @@ import (
 //
 //go:embed atlas.sum
 var sum string
+
+// files holds the migration files, so a test can create the tables in a
+// database of its own without Atlas.
+//
+//go:embed *.sql
+var files embed.FS
+
+// SQL returns the content of every migration file, in the order Atlas applies
+// them (the order of the file names).
+func SQL() ([]string, error) {
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		return nil, err
+	}
+	contents := make([]string, len(names))
+	for i, name := range names {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		contents[i] = string(b)
+	}
+	return contents, nil
+}
 
 // Versions returns the version of every migration of this build, in the order
 // Atlas applies them (the order of the file names). A folder without migration
