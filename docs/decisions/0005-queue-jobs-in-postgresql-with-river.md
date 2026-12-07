@@ -1,0 +1,72 @@
+# 0005 – Queue the jobs in PostgreSQL with River
+
+- **Status:** Proposed
+- **Date:** 2026-12-07
+- **Defended by:** Noah
+- **Linear:** ARE-14
+
+## Context
+
+ENG-ASYNC asks that pending workflow runs live in an existing, durable job queue, not in the memory of the server, and that the choice be justified. ADR 0001 put a queue between the API and the worker and left its choice open. ADR 0003 adds one constraint: an event and its `process-event` job are never written apart, and uniqueness lives in PostgreSQL, never in the queue.
+
+The criteria: a queued job survives a restart of the queue server, a job is not lost when a worker dies while running it, the operational cost, the support in Go, the visibility of the queue, and a queue that is authenticated and not exposed outside the Compose network.
+
+## Options considered
+
+The three were run on the same scenarios. The results are in [Job queue](../technology/backend.md#job-queue) and are not copied here.
+
+### Option A – River, jobs in PostgreSQL
+
+- Pros: the event and its job are committed in one transaction; no new service; the jobs are rows that SQL can count.
+- Cons: the jobs share the resources of the application's database (effect under load not measured); with the default settings, a job whose worker was killed waits 1 hour before it runs again.
+
+### Option B – Asynq, jobs in Redis
+
+- Pros: little code to start; a killed job ran again without any setting.
+- Cons: ADR 0003 then requires an `outbox` table and a relay; one more service to secure, persist and monitor; the default configuration lost every queued job when Redis was killed.
+
+### Option C – RabbitMQ
+
+- Pros: a killed job ran again about 1 s after the restart of the worker.
+- Cons: the same outbox and relay; one more service; timeouts and retries are ours to write; the default image accepted `guest`/`guest` from another container.
+
+## Decision
+
+**River.** It is the only option of the three that writes the event and its job together without an outbox, and it adds no service to run.
+
+- **Enqueueing:** the API inserts the event and the job in one GORM transaction, with the `riverdatabasesql` driver. The worker consumes with `riverpgxv5`.
+- **Docker Compose:** the queue is the existing `db` service. It gets no service, volume or credential of its own.
+- **Tables:** River's SQL (`river migrate-get`, v0.51.2) is in `back/migrations/` and applied by the `migrate` service, as every other table (ADR 0004). River's own migrator is not run, so the schema keeps one history, and its version 001, which creates that migrator's table, is left out. The SQL is split in two files before River's version 005: PostgreSQL refuses to use the enum value `pending` in the transaction that added it, and Atlas runs each file in one.
+- **A killed job:** the worker must set `RescueStuckJobsAfter`, longer than the job timeout. Both values are not chosen yet.
+
+## Consequences
+
+Easier:
+
+- No relay to write, and no event left without its job.
+- Backing up the database also backs up the pending jobs.
+- The length of the queue is a query on `river_job`.
+
+Harder:
+
+- Upgrading River can bring new migrations, which we must add to `back/migrations/` ourselves, one file per River version when it adds an enum value.
+- A load on the queue is a load on the database of the API.
+- River keeps its periodic schedule in memory and starts it over when the leader changes, so the list of due polls must be read from the database.
+
+Still open:
+
+- ADR 0001 says the queue choice decides whether the scheduler stays its own process or runs inside the worker. River elects one leader for periodic jobs, which allows the second; this record does not decide it yet.
+
+## How to observe it
+
+| Claim | How | Expected result |
+|---|---|---|
+| The database that will hold the jobs publishes no port and keeps its data in a volume | `docker compose --env-file .env.example config --format json \| jq -c '.services.db \| {ports, volumes: [.volumes[].source]}'` | `{"ports":null,"volumes":["db-data"]}` |
+| `migrate` creates River's tables | `cp .env.example .env`, `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\dt river*'` | `river_job`, `river_leader`, `river_notification`, `river_queue` |
+| Run again, nothing is applied twice | `docker compose up migrate` | `No migration files to execute` |
+
+No code uses the queue yet. The result "worker killed during a job, the job runs again" was obtained with a throwaway program that is not kept in the repository ([Job queue](../technology/backend.md#job-queue)): it must become a test of `back/` that can be run again.
+
+## Revisions
+
+- 2026-12-07 – First version.
