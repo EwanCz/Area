@@ -11,16 +11,17 @@ server:
 	cd back && go build -o bin/ ./cmd/...
 
 web:
-	@echo 'not implemented'
+	cd front/web && npm run build
 
 mobile:
 	@echo 'not implemented'
 
 tests:
 	cd back && go test ./...
+	cd front/web && npm test
 
 clean:
-	rm -rf back/bin
+	rm -rf back/bin front/web/dist
 
 fclean: clean
 	@echo 'cleaned repo'
