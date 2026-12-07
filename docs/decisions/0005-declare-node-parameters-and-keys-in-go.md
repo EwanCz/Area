@@ -16,7 +16,7 @@ Every trigger, reaction and condition implements one interface (ENG-EXT), so the
 Each node returns a `node.Definition` with `[]node.Param` (name, type, required, secret, description) and `[]string` keys.
 
 - Pros: checked by the compiler, then by `node.Check` at start-up; no library; read by `about.json` without a conversion step.
-- Cons: four parameter types only (string, number, boolean); a richer form (a list, a choice among values) needs a new type and a revision of this record.
+- Cons: three parameter types only (string, number, boolean); a richer form (a list, a choice among values) needs a new type and a revision of this record.
 
 ### Option B – A JSON Schema per node
 
@@ -31,7 +31,7 @@ Option A. The MVP nodes (a pull request opened, an email sent, a comment posted)
 
 ## Consequences
 
-- A node type is described once, in Go, in `back/internal/node` terms; `about.json` is generated from it, never written by hand.
+- A node type is described once, in Go, in `back/internal/node` terms; `about.json` must be generated from it, never written by hand (not written yet).
 - Parameter types are not checked at save time: a value may still be a `{{ … }}` reference, known only when the run starts.
 - A richer parameter type is added to `node.ParamType` and to `node.Check`, and this record gets a revision.
 
