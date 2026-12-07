@@ -100,12 +100,6 @@ func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, err
 	if e.Installation.ID <= 0 || e.Number <= 0 || e.Repository.FullName == "" || pr.User.Login == "" || pr.Base.Ref == "" {
 		return webhook.Delivery{}, errors.New("the pull_request payload lacks installation.id, number, repository.full_name, pull_request.user.login or pull_request.base.ref")
 	}
-	for _, s := range []string{e.Repository.FullName, pr.Title, pr.User.Login, pr.Base.Ref} {
-		// PostgreSQL refuses U+0000.
-		if strings.ContainsRune(s, 0) {
-			return webhook.Delivery{}, errors.New("the payload holds the character U+0000, which cannot be stored")
-		}
-	}
 	return webhook.Delivery{
 		Subscription: strconv.FormatInt(e.Installation.ID, 10),
 		ID:           id.String(),

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/webhook"
 )
 
@@ -71,6 +72,12 @@ func (s *Server) ReceiveWebhook(ctx context.Context, request ReceiveWebhookReque
 	if err != nil {
 		slog.WarnContext(ctx, "webhook unreadable", "service", request.Service, "err", err)
 		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, err.Error())), nil
+	}
+
+	// Checked here for every service: left to the database, it would answer 503
+	// for an event that can never be stored.
+	if node.HasNUL(delivery.Subscription) || node.HasNUL(delivery.ID) || node.HasNUL(delivery.Data) {
+		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "the payload holds the character U+0000, which cannot be stored")), nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)

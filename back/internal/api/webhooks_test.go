@@ -16,7 +16,6 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
-	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/node"
@@ -93,6 +92,7 @@ func body(size int) string {
 
 func TestWebhookAnswers(t *testing.T) {
 	atLimit, overLimit := body(limit), body(limit+1)
+	withNUL := strings.Replace(opened, "Add hooks", `Add\u0000hooks`, 1)
 	tests := []struct {
 		name, service, event, signature, body string
 		storeErr                              error
@@ -105,6 +105,7 @@ func TestWebhookAnswers(t *testing.T) {
 		{name: "no signature", service: "github", event: "pull_request", body: opened, want: 401},
 		{name: "unknown service", service: "gitlab", event: "pull_request", signature: sign(opened), body: opened, want: 404},
 		{name: "signed but not JSON", service: "github", event: "ping", signature: sign("payload=x"), body: "payload=x", want: 400},
+		{name: "U+0000 in a value", service: "github", event: "pull_request", signature: sign(withNUL), body: withNUL, want: 400},
 		{name: "the store fails", service: "github", event: "pull_request", signature: sign(opened), body: opened, storeErr: errors.New("secret detail of the database"), want: 503},
 	}
 	for _, tt := range tests {
@@ -143,11 +144,7 @@ func TestWithoutASecretTheWebhookIsNotFound(t *testing.T) {
 }
 
 func TestADeliveryReceivedTwiceIsStoredAndQueuedOnce(t *testing.T) {
-	db, err := database.OpenMigrated(t.Context(), dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { dbtest.Close(db) })
+	db := dbtest.Open(t)
 	store, err := events.NewStore(db)
 	if err != nil {
 		t.Fatal(err)

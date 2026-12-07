@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -16,12 +15,7 @@ import (
 // TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
 func newStore(t *testing.T) *workflows.Store {
 	t.Helper()
-	db, err := database.OpenMigrated(t.Context(), dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { dbtest.Close(db) })
-	return workflows.NewStore(db)
+	return workflows.NewStore(dbtest.Open(t))
 }
 
 func step(id, typ string, params map[string]any) workflows.Step {

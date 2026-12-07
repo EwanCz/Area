@@ -8,7 +8,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/node"
@@ -16,11 +15,7 @@ import (
 
 func newStore(t *testing.T) (*events.Store, *gorm.DB) {
 	t.Helper()
-	db, err := database.OpenMigrated(t.Context(), dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { dbtest.Close(db) })
+	db := dbtest.Open(t)
 	store, err := events.NewStore(db)
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +40,12 @@ func count(t *testing.T, db *gorm.DB, query string, args ...any) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// counts returns the number of stored events and of queued jobs.
+func counts(t *testing.T, db *gorm.DB) (rows, jobs int) {
+	t.Helper()
+	return count(t, db, "SELECT count(*) FROM events"), count(t, db, "SELECT count(*) FROM river_job")
 }
 
 func TestSaveStoresTheEventAndQueuesItsJob(t *testing.T) {
@@ -85,7 +86,7 @@ func TestSaveIgnoresTheSameOccurrence(t *testing.T) {
 	if created, err := store.Save(t.Context(), delivery("43", "a")); err != nil || !created {
 		t.Fatalf("Save of another subscription = %v, %v, want true, nil", created, err)
 	}
-	if rows, jobs := count(t, db, "SELECT count(*) FROM events"), count(t, db, "SELECT count(*) FROM river_job"); rows != 2 || jobs != 2 {
+	if rows, jobs := counts(t, db); rows != 2 || jobs != 2 {
 		t.Fatalf("events = %d, jobs = %d, want 2 and 2", rows, jobs)
 	}
 }
@@ -111,7 +112,7 @@ func TestSaveCreatesOneEventForConcurrentDeliveries(t *testing.T) {
 	close(start)
 	wg.Wait()
 
-	if rows, jobs := count(t, db, "SELECT count(*) FROM events"), count(t, db, "SELECT count(*) FROM river_job"); created.Load() != 1 || rows != 1 || jobs != 1 {
+	if rows, jobs := counts(t, db); created.Load() != 1 || rows != 1 || jobs != 1 {
 		t.Fatalf("created = %d, events = %d, jobs = %d, want 1 each", created.Load(), rows, jobs)
 	}
 }

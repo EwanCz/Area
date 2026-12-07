@@ -112,6 +112,16 @@ func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
 	return dbURL
 }
 
+// Open returns a connection to a database of the test's own with every
+// migration of this build, closed when the test ends. It skips the test when
+// TEST_DATABASE_URL is not set.
+func Open(t testing.TB) *gorm.DB {
+	t.Helper()
+	db := open(t, MigratedLikeThisBuild(t, BaseURL(t)))
+	t.Cleanup(func() { Close(db) })
+	return db
+}
+
 // Migrated creates an empty database that holds Atlas's table of applied
 // migrations with the given rows, and returns its url.
 func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {

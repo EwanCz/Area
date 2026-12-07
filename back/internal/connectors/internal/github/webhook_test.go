@@ -105,8 +105,7 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 		"wrong type of member": {"pull_request", guid, strings.Replace(opened, `"number":7`, `"number":"7"`, 1)},
 		"an issue sent as a pull request": {"pull_request", guid,
 			`{"action":"opened","installation":{"id":42},"repository":{"full_name":"a/b"},"issue":{"number":1}}`},
-		"no installation":   {"pull_request", guid, strings.Replace(opened, `"installation":{"id":42},`, "", 1)},
-		"U+0000 in a value": {"pull_request", guid, strings.Replace(opened, "Add hooks", `Add\u0000hooks`, 1)},
+		"no installation": {"pull_request", guid, strings.Replace(opened, `"installation":{"id":42},`, "", 1)},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
