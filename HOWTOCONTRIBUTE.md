@@ -126,7 +126,7 @@ A bug fix or a new feature comes with tests that fail if the behavior breaks.
 
 `make tests` is the entry point of the test suite. It runs the back-end tests (`go test ./...` in `back/`); the clients have no tests yet.
 
-The tests that need PostgreSQL are skipped unless `TEST_DATABASE_URL` is set. Each of them creates a database of its own next to the one the variable names (its user needs the `CREATEDB` right) and drops it afterwards:
+The tests that need PostgreSQL are skipped unless `TEST_DATABASE_URL` is set; the CI sets it, against a `postgres:16-alpine` service, so they always run there. Each of them creates a database of its own next to the one the variable names (its user needs the `CREATEDB` right) and drops it afterwards:
 
 ```bash
 docker run --rm -d --name area-test-db -e POSTGRES_PASSWORD=pw -p 127.0.0.1:54330:5432 postgres:16-alpine
