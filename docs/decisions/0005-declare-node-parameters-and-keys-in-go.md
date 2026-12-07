@@ -1,0 +1,45 @@
+# 0005 – Declare node parameters and keys in Go
+
+- **Status:** Accepted
+- **Date:** 2026-12-07
+- **Defended by:** Esteban
+- **Linear:** ARE-29
+
+## Context
+
+Every trigger, reaction and condition implements one interface (ENG-EXT), so the engine and the save-time validation never know a node type. Each node type must say what the user fills in the builder (its parameters) and what it publishes for the nodes after it (its keys, read as `{{ trigger.author }}`). Three readers use that declaration: the save-time validation (a missing parameter, an undeclared key is refused), `about.json` (the builder and the mobile client draw their forms from it), and the conformance test every node passes. The format must be chosen before the first node is written.
+
+## Options considered
+
+### Option A – Go declarations
+
+Each node returns a `node.Definition` with `[]node.Param` (name, type, required, secret, description) and `[]string` keys.
+
+- Pros: checked by the compiler, then by `node.Check` at start-up; no library; read by `about.json` without a conversion step.
+- Cons: four parameter types only (string, number, boolean); a richer form (a list, a choice among values) needs a new type and a revision of this record.
+
+### Option B – A JSON Schema per node
+
+Each node embeds a JSON Schema of its parameters.
+
+- Pros: very expressive; the web builder could render it with a form library.
+- Cons: one more library on both sides; a schema is text, so a mistake in it shows only when a test or a user reaches it; the keys would still need their own declaration.
+
+## Decision
+
+Option A. The MVP nodes (a pull request opened, an email sent, a comment posted) need only text, numbers and booleans, and a declaration the compiler and `node.Check` verify catches a broken node before any user meets it.
+
+## Consequences
+
+- A node type is described once, in Go, in `back/internal/node` terms; `about.json` is generated from it, never written by hand.
+- Parameter types are not checked at save time: a value may still be a `{{ … }}` reference, known only when the run starts.
+- A richer parameter type is added to `node.ParamType` and to `node.Check`, and this record gets a revision.
+
+## How to observe it
+
+| Claim | Command | Expected |
+|---|---|---|
+| A broken declaration is refused | `cd back && go test -run TestCheckRefusesEachBrokenRule -v ./internal/node/` | one `PASS` per rule (eleven cases) |
+| A missing or undeclared parameter is refused | `cd back && go test -run TestCheckParams -v ./internal/node/` | `PASS` |
+
+## Revisions

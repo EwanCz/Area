@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 )
 
@@ -31,6 +32,12 @@ func main() {
 	// The port is opened only once the database answers and is migrated.
 	if _, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL")); err != nil {
 		slog.Error("database", "err", err)
+		os.Exit(1)
+	}
+
+	// A broken node type stops the start-up rather than a user's run.
+	if _, err := connectors.Registry(); err != nil {
+		slog.Error("node registry", "err", err)
 		os.Exit(1)
 	}
 

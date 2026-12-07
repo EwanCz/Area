@@ -1,0 +1,58 @@
+// Package nodetest helps test node types: Conformance checks a node keeps the
+// contract of package node, and Fake is a node type that exists only in tests.
+// Only tests import it.
+package nodetest
+
+import (
+	"context"
+	"testing"
+
+	"github.com/EwanCz/Area/back/internal/node"
+)
+
+// Conformance fails t unless n passes node.Check and its Validate refuses
+// every required parameter left out.
+func Conformance(t *testing.T, n node.Node) {
+	t.Helper()
+	d := n.Definition()
+	if err := node.Check(d); err != nil {
+		t.Fatal(err)
+	}
+	refused := make(map[string]bool)
+	for _, e := range n.Validate(node.Values{}) {
+		refused[e.Param] = true
+	}
+	for _, p := range d.Params {
+		if p.Required && !refused[p.Name] {
+			t.Errorf("%s: Validate accepts a workflow without the required parameter %q", d.Type, p.Name)
+		}
+	}
+}
+
+// Fake is a node type for tests: it validates with node.CheckParams and its
+// Execute returns Out.
+type Fake struct {
+	Def node.Definition
+	Out node.Values
+}
+
+func (f Fake) Definition() node.Definition { return f.Def }
+
+func (f Fake) Validate(params node.Values) []node.FieldError {
+	return node.CheckParams(f.Def, params)
+}
+
+func (f Fake) Execute(context.Context, node.Input) (node.Values, error) { return f.Out, nil }
+
+// Reaction returns a valid reaction of the service "fake" named name, with one
+// required parameter "to" and the published key "id".
+func Reaction(name string) Fake {
+	return Fake{Def: node.Definition{
+		Type:        "fake." + name,
+		Kind:        node.KindReaction,
+		Name:        name,
+		Description: "A reaction that exists only in tests.",
+		Params:      []node.Param{{Name: "to", Type: node.TypeString, Required: true}},
+		Keys:        []string{"id"},
+	}}
+}

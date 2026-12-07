@@ -1,0 +1,84 @@
+package node_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/node/nodetest"
+)
+
+func TestCheckAcceptsAValidDefinitionOfEachKind(t *testing.T) {
+	trigger := nodetest.Reaction("opened").Def
+	trigger.Kind, trigger.Detection = node.KindAction, node.DetectionWebhook
+	condition := nodetest.Reaction("matches").Def
+	condition.Kind, condition.Keys = node.KindCondition, []string{node.ResultKey}
+
+	for _, d := range []node.Definition{trigger, nodetest.Reaction("send").Def, condition} {
+		if err := node.Check(d); err != nil {
+			t.Errorf("%s: %v", d.Kind, err)
+		}
+	}
+}
+
+func TestCheckRefusesEachBrokenRule(t *testing.T) {
+	cases := map[string]struct {
+		change func(*node.Definition)
+		want   string
+	}{
+		"type without service":      {func(d *node.Definition) { d.Type = "send" }, "is not <service>.<name>"},
+		"type in capitals":          {func(d *node.Definition) { d.Type = "fake.Send" }, "is not <service>.<name>"},
+		"unknown kind":              {func(d *node.Definition) { d.Kind = "loop" }, "is not action, reaction or condition"},
+		"trigger without detection": {func(d *node.Definition) { d.Kind = node.KindAction }, "a trigger detects by"},
+		"reaction with detection":   {func(d *node.Definition) { d.Detection = node.DetectionPolling }, "only a trigger has a detection"},
+		"condition without result":  {func(d *node.Definition) { d.Kind = node.KindCondition }, "a condition publishes the key"},
+		"no description":            {func(d *node.Definition) { d.Description = "" }, "name and description are required"},
+		"parameter twice":           {func(d *node.Definition) { d.Params = append(d.Params, d.Params[0]) }, `parameter "to" is declared twice`},
+		"parameter of unknown type": {func(d *node.Definition) { d.Params[0].Type = "date" }, `unknown type "date"`},
+		"key with a dot":            {func(d *node.Definition) { d.Keys = []string{"a.b"} }, `key "a.b" is not`},
+		"key twice":                 {func(d *node.Definition) { d.Keys = []string{"id", "id"} }, `key "id" is declared twice`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := nodetest.Reaction("send").Def
+			c.change(&d)
+			err := node.Check(d)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Check() = %v, want an error containing %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestCheckParams(t *testing.T) {
+	d := nodetest.Reaction("send").Def
+	d.Params = append(d.Params, node.Param{Name: "subject", Type: node.TypeString})
+
+	cases := map[string]struct {
+		params node.Values
+		want   []string // refused parameters, sorted
+	}{
+		"nothing given":         {node.Values{}, []string{"to"}},
+		"required empty":        {node.Values{"to": ""}, []string{"to"}},
+		"required null":         {node.Values{"to": nil}, []string{"to"}},
+		"required given":        {node.Values{"to": "a@b.c"}, nil},
+		"optional left out":     {node.Values{"to": "{{ trigger.author }}"}, nil},
+		"undeclared parameters": {node.Values{"to": "x", "zz": 1.0, "bcc": "y"}, []string{"bcc", "zz"}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			for _, e := range node.CheckParams(d, c.params) {
+				got = append(got, e.Param)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("refused %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestFakeReactionKeepsTheContract(t *testing.T) {
+	nodetest.Conformance(t, nodetest.Reaction("send"))
+}

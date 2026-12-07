@@ -35,7 +35,7 @@ Run the last command once per clone: without it, no hook checks your commits.
 | `back/migrations/` | The database migrations (`.sql` files and their `atlas.sum`), and the Go package that tells each build which ones it expects |
 | `front/web/` | The web client, the only place where workflows are built |
 | `front/mobile/` | The Android client, which lists, enables, disables and monitors workflows |
-| `services/` | Planned location of the third-party integrations |
+| `back/internal/connectors/` | The services and node types of the product, and the one file that registers them (`connectors.go`) |
 | `docs/` | Architecture, decisions, technology studies, catalog features, security, formats and accessibility |
 
 ## Contribution workflow
@@ -201,7 +201,48 @@ Closes ARE-<n>
 
 ## Extending the product
 
-**The procedures to add a Service, an Action, a REAction or a workflow node are not yet written**, because the server has no extension point yet. They must be added here, step by step and reproducible, by the change that creates each extension point. During the defense, a trivial node type must be added by following this page.
+During the defense, a trivial node type must be added by following this page. The procedure to add a Service is not yet written.
+
+### Adding a workflow node
+
+A workflow node is a trigger, a REAction or a condition. Every node type implements the interface `node.Node` of `back/internal/node` ([ADR 0005](docs/decisions/0005-declare-node-parameters-and-keys-in-go.md)): the engine and the save-time validation only use that interface, so a new node changes nothing in them.
+
+1. **Implement `node.Node`** in the package of its service. `Definition` describes it: its type id `<service>.<name>` (the service is the part before the dot), its kind, its parameters and the keys it publishes. `Validate` checks the parameters when a workflow is saved, with no side effect and no network call; it starts with `node.CheckParams`. `Execute` does the work with only what `node.Input` gives it (the resolved parameters, the shared HTTP client, the user's token, a logger) and returns the values of its keys.
+   ```go
+   type sendEmail struct{}
+
+   func (sendEmail) Definition() node.Definition {
+   	return node.Definition{
+   		Type:        "gmail.send_email",
+   		Kind:        node.KindReaction,
+   		Name:        "Send an email",
+   		Description: "Sends an email from the user's Gmail account.",
+   		Params: []node.Param{
+   			{Name: "to", Type: node.TypeString, Required: true, Description: "Recipient address"},
+   			{Name: "subject", Type: node.TypeString, Required: true},
+   			{Name: "body", Type: node.TypeString},
+   		},
+   		Keys: []string{"message_id"},
+   	}
+   }
+
+   func (s sendEmail) Validate(params node.Values) []node.FieldError {
+   	return node.CheckParams(s.Definition(), params)
+   }
+
+   func (sendEmail) Execute(ctx context.Context, in node.Input) (node.Values, error) {
+   	token, err := in.Token(ctx)
+   	if err != nil {
+   		return nil, err
+   	}
+   	// … call the Gmail API with in.HTTP and token …
+   	_ = token
+   	return node.Values{"message_id": "…"}, nil
+   }
+   ```
+   A trigger sets `Kind: node.KindAction` and `Detection` (`node.DetectionWebhook` or `node.DetectionPolling`); a condition sets `Kind: node.KindCondition` and publishes `node.ResultKey`, `true` for the `then` branch.
+2. **Test it with `nodetest.Conformance(t, sendEmail{})`** (`back/internal/node/nodetest`): it fails when the definition breaks a rule of `node.Check` or when `Validate` accepts a missing required parameter. Then test what `Execute` sends against a fake of the service's API.
+3. **Register it**: add it to `nodes` in `back/internal/connectors/connectors.go`, and its service to `services` the first time (`node.Service` with its id, name, description and `node.AuthOAuth2` or `node.AuthNone`). Nothing else lists node types. `TestEveryRegisteredNodeKeepsTheContract` then runs the conformance test on it, and `back/bin/api` and `back/bin/worker` refuse to start, logging `node registry`, when two nodes share a type id, a node breaks a rule of `node.Check`, or its service is not registered.
 
 ### Adding a database migration
 
