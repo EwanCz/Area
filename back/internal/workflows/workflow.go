@@ -20,8 +20,9 @@ type Workflow struct {
 
 // Definition is the shape of a workflow: a trigger, the reactions that follow
 // it, then at most one condition whose two branches end the workflow. The
-// shape alone rules out a second trigger, a second or nested condition, and
-// branches that merge; the other rules are checked when a workflow is saved.
+// shape alone rules out a chain that forks, a second condition field and
+// branches that merge; Validate checks the rest, such as the kind of node
+// each step holds.
 type Definition struct {
 	Trigger   Step       `json:"trigger"`
 	Reactions []Step     `json:"reactions"`

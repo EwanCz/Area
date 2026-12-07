@@ -4,9 +4,9 @@ A workflow is a trigger, then reactions run one after the other, then at most on
 
 ## Structure checked at save time
 
-`workflows.Validate` (`back/internal/workflows/validate.go`) checks a workflow before it is saved and returns every rule it breaks, each with the id of the step and, when the rule is about one, the parameter. The engine therefore never meets an invalid workflow.
+`workflows.Validate` (`back/internal/workflows/validate.go`) checks a workflow before it is saved and returns every rule it breaks, each with the id of the step (empty for a rule about the whole workflow, or for a step without id) and, when the rule is about one, the parameter. Once the routes call it on every save, the engine never meets an invalid workflow.
 
-Some rules of the subject cannot be broken at all, because the shape of the definition has no way to express the mistake: it has one `trigger`, a `reactions` list, and one optional `condition` with a `then` and an `else` list. So a second trigger, a chain that forks, a second condition, a branch that continues after the condition or two branches that merge cannot be written.
+Some rules of the subject cannot be broken at all, because the shape of the definition has no way to express the mistake: it has one `trigger`, a `reactions` list, and one optional `condition` with a `then` and an `else` list. So a chain that forks, a second `condition` field, a branch that continues after the condition or two branches that merge cannot be written. A second trigger or a nested condition can be written, as a step whose type is a trigger or a condition node: the kind rule below refuses it.
 
 The other rules are checked:
 
@@ -15,6 +15,7 @@ The other rules are checked:
 | Every step has an id of lowercase letters, digits and `_`, used by no other step, branches included | two steps named `node_4`, one in each branch |
 | Every step's type is a node of the registry | a step of type `github.removed` after that node was taken out |
 | Each place holds a node of its kind: the trigger an action, the condition a condition, every other step a reaction | a condition inside a branch (nesting), a trigger in the chain |
+| No parameter holds the character U+0000, which PostgreSQL refuses in `jsonb` | a recipient `"a\u0000b"` |
 | Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one | a Gmail reaction without its recipient |
 | The workflow holds at least one reaction, in the chain or in a branch | a trigger alone |
 | One branch of the condition may be empty, not both | a condition with nothing in `then` nor in `else` |
@@ -31,4 +32,4 @@ No route saves a workflow yet. The routes will answer `422` with these problems.
 cd back && go test -run Validate -v ./internal/workflows/
 ```
 
-`TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes thirteen broken workflows, each refused with exactly one problem naming its step.
+`TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes fifteen broken workflows, each refused with exactly one problem, which names its step when the rule is about one.
