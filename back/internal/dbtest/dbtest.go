@@ -73,7 +73,7 @@ func NewDatabase(t testing.TB, baseURL string) string {
 		if err := admin.Exec("DROP DATABASE " + name + " WITH (FORCE)").Error; err != nil {
 			t.Errorf("dropping the database %s: %v", name, err)
 		}
-		closeDB(admin)
+		Close(admin)
 	})
 
 	u, err := url.Parse(baseURL)
@@ -85,10 +85,15 @@ func NewDatabase(t testing.TB, baseURL string) string {
 }
 
 // MigratedLikeThisBuild is Migrated with every migration this build expects
-// applied, as the migrate service leaves a database.
+// recorded and its statements run, so the database holds the tables, as the
+// migrate service leaves it.
 func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
 	t.Helper()
 	versions, err := migrations.Versions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements, err := migrations.SQL()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +101,15 @@ func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
 	for i, v := range versions {
 		revisions[i] = Done(v)
 	}
-	return Migrated(t, baseURL, revisions...)
+	dbURL := Migrated(t, baseURL, revisions...)
+	db := open(t, dbURL)
+	defer Close(db)
+	for _, s := range statements {
+		if err := db.Exec(s).Error; err != nil {
+			t.Fatalf("applying a migration: %v", err)
+		}
+	}
+	return dbURL
 }
 
 // Migrated creates an empty database that holds Atlas's table of applied
@@ -105,7 +118,7 @@ func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {
 	t.Helper()
 	dbURL := NewDatabase(t, baseURL)
 	db := open(t, dbURL)
-	defer closeDB(db)
+	defer Close(db)
 
 	if err := db.Exec(bookkeeping).Error; err != nil {
 		t.Fatalf("creating the bookkeeping table: %v", err)
@@ -130,7 +143,8 @@ func open(t testing.TB, dbURL string) *gorm.DB {
 	return db
 }
 
-func closeDB(db *gorm.DB) {
+// Close closes the connection pool of db; a test that opened db calls it.
+func Close(db *gorm.DB) {
 	if sqlDB, err := db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
