@@ -15,7 +15,7 @@ This guide is for the members of the AREA team: how to set up the repository, pr
 
 ## Setting up your environment
 
-You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web client is written in TypeScript with React and Vite and needs Node.js 26 (CI runs Node 26; packages accept Node `^22.22.2 || ^24.15.0 || >=26.0.0`). The mobile toolchain is not yet defined. To run the stack with Docker Compose, see the [README](README.md#running-with-docker-compose).
+You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains and the Docker Compose setup are not yet defined.
 
 ```bash
 git clone git@github.com:EwanCz/Area.git
