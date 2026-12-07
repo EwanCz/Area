@@ -85,7 +85,11 @@ func StartThenKill(t testing.TB, ready string, env ...string) {
 		t.Fatalf("killing main: %v", err)
 	}
 	select {
-	case <-c.done:
+	case err := <-c.done:
+		// -1 is a process ended by a signal, not one that exited by itself.
+		if res := c.result(t, err); res.ExitCode != -1 {
+			t.Fatalf("main exited with %d before it was killed, output:\n%s", res.ExitCode, res.Output)
+		}
 	case <-time.After(timeout):
 		t.Fatalf("main still running %s after SIGKILL", timeout)
 	}
