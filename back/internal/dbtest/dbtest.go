@@ -1,0 +1,151 @@
+// Package dbtest gives tests a PostgreSQL database of their own, created next
+// to the one named by TEST_DATABASE_URL and dropped when the test ends, so a
+// test never writes in a database someone uses. Only tests import it.
+package dbtest
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/url"
+	"os"
+	"testing"
+
+	"github.com/EwanCz/Area/back/migrations"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+// Revision is a row of Atlas's table of applied migrations.
+type Revision struct {
+	Version string
+	// Applied statements out of Total: Atlas records a migration that stopped
+	// halfway with Applied < Total.
+	Applied, Total int
+}
+
+// Done is the revision of a migration that ran to its end.
+func Done(version string) Revision { return Revision{Version: version, Applied: 1, Total: 1} }
+
+// bookkeeping is the table `atlas migrate apply` creates, with the columns it
+// has in Atlas v1.4.0 (read with \d on a database that Atlas had migrated).
+const bookkeeping = `
+CREATE SCHEMA atlas_schema_revisions;
+CREATE TABLE atlas_schema_revisions.atlas_schema_revisions (
+	version          varchar     NOT NULL PRIMARY KEY,
+	description      varchar     NOT NULL,
+	type             bigint      NOT NULL DEFAULT 2,
+	applied          bigint      NOT NULL DEFAULT 0,
+	total            bigint      NOT NULL DEFAULT 0,
+	executed_at      timestamptz NOT NULL,
+	execution_time   bigint      NOT NULL,
+	error            text,
+	error_stmt       text,
+	hash             varchar     NOT NULL,
+	partial_hashes   jsonb,
+	operator_version varchar     NOT NULL
+)`
+
+// BaseURL returns TEST_DATABASE_URL, or skips the test when it is not set.
+func BaseURL(t testing.TB) string {
+	t.Helper()
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	return base
+}
+
+// NewDatabase creates an empty database on the server of baseURL, drops it at
+// the end of the test and returns its url.
+func NewDatabase(t testing.TB, baseURL string) string {
+	t.Helper()
+	suffix := make([]byte, 4)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatal(err)
+	}
+	name := "area_test_" + hex.EncodeToString(suffix)
+
+	admin := open(t, baseURL)
+	if err := admin.Exec("CREATE DATABASE " + name).Error; err != nil {
+		t.Fatalf("creating the database %s (the user needs CREATEDB): %v", name, err)
+	}
+	t.Cleanup(func() {
+		if err := admin.Exec("DROP DATABASE " + name + " WITH (FORCE)").Error; err != nil {
+			t.Errorf("dropping the database %s: %v", name, err)
+		}
+		Close(admin)
+	})
+
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		t.Fatalf("TEST_DATABASE_URL: %v", err)
+	}
+	u.Path = "/" + name
+	return u.String()
+}
+
+// MigratedLikeThisBuild is Migrated with every migration this build expects
+// recorded and its statements run, so the database holds the tables, as the
+// migrate service leaves it.
+func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
+	t.Helper()
+	versions, err := migrations.Versions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements, err := migrations.SQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	revisions := make([]Revision, len(versions))
+	for i, v := range versions {
+		revisions[i] = Done(v)
+	}
+	dbURL := Migrated(t, baseURL, revisions...)
+	db := open(t, dbURL)
+	defer Close(db)
+	for _, s := range statements {
+		if err := db.Exec(s).Error; err != nil {
+			t.Fatalf("applying a migration: %v", err)
+		}
+	}
+	return dbURL
+}
+
+// Migrated creates an empty database that holds Atlas's table of applied
+// migrations with the given rows, and returns its url.
+func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {
+	t.Helper()
+	dbURL := NewDatabase(t, baseURL)
+	db := open(t, dbURL)
+	defer Close(db)
+
+	if err := db.Exec(bookkeeping).Error; err != nil {
+		t.Fatalf("creating the bookkeeping table: %v", err)
+	}
+	for _, r := range revisions {
+		err := db.Exec(`INSERT INTO atlas_schema_revisions.atlas_schema_revisions
+			(version, description, applied, total, executed_at, execution_time, hash, operator_version)
+			VALUES (?, 'test', ?, ?, now(), 0, 'test', 'test')`, r.Version, r.Applied, r.Total).Error
+		if err != nil {
+			t.Fatalf("recording revision %s: %v", r.Version, err)
+		}
+	}
+	return dbURL
+}
+
+func open(t testing.TB, dbURL string) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("connecting to the test database server: %v", err)
+	}
+	return db
+}
+
+// Close closes the connection pool of db; a test that opened db calls it.
+func Close(db *gorm.DB) {
+	if sqlDB, err := db.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+}

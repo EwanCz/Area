@@ -1,0 +1,102 @@
+package node
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+)
+
+// AuthMode says how a service lets the product act for a user.
+type AuthMode string
+
+const (
+	AuthNone   AuthMode = "none"
+	AuthOAuth2 AuthMode = "oauth2"
+)
+
+// Service describes a third-party service the nodes belong to.
+type Service struct {
+	ID          string // the prefix of its node types, e.g. "github"
+	Name        string
+	Description string
+	Auth        AuthMode
+}
+
+// ErrUnknownType is returned for a type id no node registered.
+var ErrUnknownType = errors.New("unknown node type")
+
+// Registry lists the node types of this build. NewRegistry builds it and
+// nothing changes it afterwards, so any goroutine may read it.
+type Registry struct {
+	byType map[string]Node
+	sorted []Node // by type id, for listings in a stable order
+}
+
+// NewRegistry checks every service and node and returns the registry, or every
+// problem found, joined: two services or node types with the same id, a node
+// that fails Check, a node of a service not in services.
+func NewRegistry(services []Service, nodes []Node) (*Registry, error) {
+	var errs []error
+	known := make(map[string]bool, len(services))
+	for _, s := range services {
+		switch {
+		case !namePattern.MatchString(s.ID):
+			errs = append(errs, fmt.Errorf("service id %q is not lowercase letters, digits and _", s.ID))
+		case known[s.ID]:
+			errs = append(errs, fmt.Errorf("service %q is registered twice", s.ID))
+		case s.Name == "" || s.Description == "":
+			errs = append(errs, fmt.Errorf("service %q needs a name and a description", s.ID))
+		case s.Auth != AuthNone && s.Auth != AuthOAuth2:
+			errs = append(errs, fmt.Errorf("service %q has the unknown auth mode %q", s.ID, s.Auth))
+		}
+		known[s.ID] = true
+	}
+	r := &Registry{byType: make(map[string]Node, len(nodes))}
+	for _, n := range nodes {
+		d := n.Definition()
+		if err := Check(d); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !known[d.Service()] {
+			errs = append(errs, fmt.Errorf("node %q: service %q is not registered", d.Type, d.Service()))
+			continue
+		}
+		if _, dup := r.byType[d.Type]; dup {
+			errs = append(errs, fmt.Errorf("node type %q is registered twice", d.Type))
+			continue
+		}
+		r.byType[d.Type] = n
+		r.sorted = append(r.sorted, n)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("node registry: %w", err)
+	}
+	slices.SortFunc(r.sorted, func(a, b Node) int { return cmp.Compare(a.Definition().Type, b.Definition().Type) })
+	return r, nil
+}
+
+// Node returns the node of type typeID, or an error wrapping ErrUnknownType.
+func (r *Registry) Node(typeID string) (Node, error) {
+	n, ok := r.byType[typeID]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownType, typeID)
+	}
+	return n, nil
+}
+
+// Nodes returns every node, sorted by type id.
+func (r *Registry) Nodes() []Node { return slices.Clone(r.sorted) }
+
+// ServiceNodes returns the nodes of the service serviceID, sorted by type id;
+// none for an unknown service.
+func (r *Registry) ServiceNodes(serviceID string) []Node {
+	var nodes []Node
+	for _, n := range r.sorted {
+		if n.Definition().Service() == serviceID {
+			nodes = append(nodes, n)
+		}
+	}
+	return nodes
+}
