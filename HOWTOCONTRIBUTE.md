@@ -15,7 +15,7 @@ This guide is for the members of the AREA team: how to set up the repository, pr
 
 ## Setting up your environment
 
-You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains and the Docker Compose setup are not yet defined.
+You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains are not yet defined. To run the stack with Docker Compose, see the [README](README.md#running-with-docker-compose).
 
 ```bash
 git clone git@github.com:EwanCz/Area.git
@@ -25,13 +25,14 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` listens on `API_ADDR` (default `:8080`, see `.env.example`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
 
 ## Repository layout
 
 | Path | Holds |
 |---|---|
 | `back/` | The application server, which owns all the business rules. `back/openapi.yaml` is the API contract; `back/cmd/` holds the three binaries (`api`, `worker`, `scheduler`), `back/internal/` their packages |
+| `back/migrations/` | The database migrations (`.sql` files and their `atlas.sum`), and the Go package that tells each build which ones it expects |
 | `front/web/` | The web client, the only place where workflows are built |
 | `front/mobile/` | The Android client, which lists, enables, disables and monitors workflows |
 | `services/` | Planned location of the third-party integrations |
@@ -125,6 +126,14 @@ A bug fix or a new feature comes with tests that fail if the behavior breaks.
 
 `make tests` is the entry point of the test suite. It runs the back-end tests (`go test ./...` in `back/`); the clients have no tests yet.
 
+The tests that need PostgreSQL are skipped unless `TEST_DATABASE_URL` is set. Each of them creates a database of its own next to the one the variable names (its user needs the `CREATEDB` right) and drops it afterwards:
+
+```bash
+docker run --rm -d --name area-test-db -e POSTGRES_PASSWORD=pw -p 127.0.0.1:54330:5432 postgres:16-alpine
+TEST_DATABASE_URL='postgres://postgres:pw@127.0.0.1:54330/postgres?sslmode=disable' make tests
+docker stop area-test-db
+```
+
 Every pull request and every push to `main` run the `Checks` workflow (`.github/workflows/checks.yaml`); its last job, `all checks passed`, fails when any check fails. Run the same checks locally before pushing:
 
 | Check on the pull request | Refuses | Run it locally |
@@ -193,6 +202,25 @@ Closes ARE-<n>
 ## Extending the product
 
 **The procedures to add a Service, an Action, a REAction or a workflow node are not yet written**, because the server has no extension point yet. They must be added here, step by step and reproducible, by the change that creates each extension point. During the defense, a trivial node type must be added by following this page.
+
+### Adding a database migration
+
+A feature that stores something adds a migration: a `.sql` file in `back/migrations/`, applied by the `migrate` service before the back end starts ([ADR 0004](docs/decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). The application server never creates or changes a table itself, and never calls GORM's `AutoMigrate`.
+
+1. **Write the file** `back/migrations/<YYYYMMDDHHMMSS>_<what>.sql`, in plain SQL, with a UTC time from `date -u +%Y%m%d%H%M%S`. The part before the first `_` is the version. Never edit a file that was already merged: a database that applied it does not run it again, so change the schema with a new file.
+2. **Refresh `atlas.sum`**, the checksum of the folder, with the Atlas the project builds (no install needed). From the root of the repository:
+   ```bash
+   docker compose build migrate
+   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/back/migrations:/migrations" \
+     --entrypoint atlas area-migrate migrate hash --dir file:///migrations
+   ```
+   `cd back && go test ./migrations/` then passes; it fails with `atlas.sum lists … but the folder has …` when you forgot this step.
+3. **Apply it and look.** `docker compose up -d --build --wait` rebuilds `migrate` and the back end with the new file. `docker compose logs migrate` shows `-- ok`, and `docker compose exec db psql -U area -d area -c 'select version, applied, total from atlas_schema_revisions.atlas_schema_revisions'` shows your version with `applied = total`. Without `--build`, `migrate` runs the previous image and fails with `Error: checksum mismatch`, which is also what a new file without a refreshed `atlas.sum` gives.
+4. **Commit the `.sql` file and `atlas.sum` together.** If another branch added a migration, merging conflicts on `atlas.sum`: keep both `.sql` files and run step 2 again.
+
+A migration must keep working for the code of the previous build for one release, because a database that is ahead is accepted: add a column before the code uses it, and drop one only once no build reads it.
+
+To apply the migrations on a database that Compose does not run, build the image with `docker build --target migrate -t area-migrate back`, then `docker run --rm --network <network of the database> -e DATABASE_URL=postgres://… area-migrate`.
 
 ### Vocabulary
 
