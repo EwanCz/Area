@@ -13,13 +13,13 @@ Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON 
 | `name` | `text` | 1 to 100 characters, refused by the table otherwise (`CHECK`) |
 | `enabled` | `boolean` | `false` for a new workflow, until its user enables it |
 | `definition` | `jsonb` | the shape of the workflow, below |
-| `created_at`, `updated_at` | `timestamptz` | set by the database at insert |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM from the back end's clock when `Store.Create` inserts the row; `now()` is only the default of a row inserted without them |
 
 An index on `user_id` serves "the workflows of a user". `Store.Get` reads a workflow by its id **and** its owner, so another user's workflow answers `ErrNotFound` like a missing one.
 
 ### The definition
 
-A trigger, the reactions that follow it, then at most one condition whose two branches end the workflow. The shape alone rules out a second trigger, a second or nested condition, and branches that merge. Each step has an `id`, which later steps reference as `{{ <id>.<key> }}`, the `type` of a registered node, and its `params`. The MVP workflow:
+A trigger, the reactions that follow it, then at most one condition whose two branches end the workflow. The shape alone rules out a chain that forks, a second condition field and branches that merge; the other rules, such as which kind of node each step may hold, are checked by `workflows.Validate` ([workflow model](workflow-model.md)). Each step has an `id`, which later steps reference as `{{ <id>.<key> }}`, the `type` of a registered node, and its `params`. The MVP workflow:
 
 ```json
 {
@@ -36,7 +36,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-The node types in this example are planned, not yet registered. The structural rules beyond the shape and the key references are not checked yet.
+The node types in this example are planned, not yet registered. The references between steps (`{{ <id>.<key> }}`) are not checked yet.
 
 ### Observe it
 

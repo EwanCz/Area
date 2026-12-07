@@ -1,0 +1,115 @@
+package workflows
+
+import (
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/EwanCz/Area/back/internal/node"
+)
+
+// Problem is one rule a workflow breaks, with the step and the parameter it
+// is about; Step is empty for a rule about the whole workflow.
+type Problem struct {
+	Step    string
+	Param   string
+	Message string
+}
+
+var stepIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// Validate returns every rule d breaks, in the order of its steps, or nil.
+// The shape of Definition already rules out a chain that forks, a second
+// condition field, a branch that continues and branches that merge; Validate
+// adds:
+//   - every step has its own id, lowercase letters, digits and _;
+//   - every step's type is in r, of the kind its place needs: the trigger an
+//     action, the condition a condition, every other step a reaction;
+//   - no parameter holds the character U+0000, which PostgreSQL refuses;
+//   - every step's parameters pass its node's Validate;
+//   - the workflow holds at least one reaction, in the chain or a branch;
+//   - one branch of the condition may be empty, not both.
+func Validate(d Definition, r *node.Registry) []Problem {
+	v := validator{registry: r, ids: map[string]bool{}}
+	v.step(d.Trigger, node.KindAction)
+	for _, s := range d.Reactions {
+		v.step(s, node.KindReaction)
+	}
+	reactions := len(d.Reactions)
+	if c := d.Condition; c != nil {
+		v.step(c.Step, node.KindCondition)
+		for _, s := range c.Then {
+			v.step(s, node.KindReaction)
+		}
+		for _, s := range c.Else {
+			v.step(s, node.KindReaction)
+		}
+		if len(c.Then) == 0 && len(c.Else) == 0 {
+			v.add(c.ID, "", "a condition needs a reaction in at least one of its branches")
+		}
+		reactions += len(c.Then) + len(c.Else)
+	}
+	if reactions == 0 {
+		v.add("", "", "a workflow needs at least one reaction")
+	}
+	return v.problems
+}
+
+type validator struct {
+	registry *node.Registry
+	ids      map[string]bool
+	problems []Problem
+}
+
+func (v *validator) add(step, param, message string) {
+	v.problems = append(v.problems, Problem{Step: step, Param: param, Message: message})
+}
+
+// step checks s, which sits where a node of kind want is expected.
+func (v *validator) step(s Step, want node.Kind) {
+	switch {
+	case !stepIDPattern.MatchString(s.ID):
+		v.add(s.ID, "", "a step id is lowercase letters, digits and _")
+	case v.ids[s.ID]:
+		v.add(s.ID, "", "two steps have this id")
+	}
+	v.ids[s.ID] = true
+	for _, name := range slices.Sorted(maps.Keys(s.Params)) {
+		if hasNUL(name) || hasNUL(s.Params[name]) {
+			v.add(s.ID, name, "holds the character U+0000, which cannot be stored")
+		}
+	}
+
+	n, err := v.registry.Node(s.Type)
+	if err != nil {
+		v.add(s.ID, "", err.Error())
+		return
+	}
+	if kind := n.Definition().Kind; kind != want {
+		v.add(s.ID, "", fmt.Sprintf("%s is of kind %s, this place needs kind %s", s.Type, kind, want))
+		return
+	}
+	for _, e := range n.Validate(s.Params) {
+		v.add(s.ID, e.Param, e.Message)
+	}
+}
+
+// hasNUL reports whether v, a value as encoding/json decodes it, holds the
+// character U+0000 in a string or a key.
+func hasNUL(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.ContainsRune(v, 0)
+	case map[string]any:
+		for k, e := range v {
+			if strings.ContainsRune(k, 0) || hasNUL(e) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, hasNUL)
+	}
+	return false
+}

@@ -1,0 +1,149 @@
+package workflows_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/node/nodetest"
+	"github.com/EwanCz/Area/back/internal/workflows"
+)
+
+// registry holds a trigger fake.opened, a reaction fake.send (required
+// parameter "to") and a condition fake.equals.
+func registry(t *testing.T) *node.Registry {
+	t.Helper()
+	opened := nodetest.Reaction("opened")
+	opened.Def.Kind, opened.Def.Detection, opened.Def.Params = node.KindAction, node.DetectionWebhook, nil
+	equals := nodetest.Reaction("equals")
+	equals.Def.Kind, equals.Def.Params, equals.Def.Keys = node.KindCondition, nil, []string{node.ResultKey}
+	r, err := node.NewRegistry(
+		[]node.Service{{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}},
+		[]node.Node{opened, nodetest.Reaction("send"), equals},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func send(id string) workflows.Step {
+	return workflows.Step{ID: id, Type: "fake.send", Params: map[string]any{"to": "a@b.c"}}
+}
+
+func typed(id, typ string) workflows.Step { return workflows.Step{ID: id, Type: typ} }
+
+// full is the MVP shape: a trigger, two reactions, a condition with a
+// reaction in each branch.
+func full() workflows.Definition {
+	return workflows.Definition{
+		Trigger:   typed("trigger", "fake.opened"),
+		Reactions: []workflows.Step{send("node_1"), send("node_2")},
+		Condition: &workflows.Condition{
+			Step: typed("node_3", "fake.equals"),
+			Then: []workflows.Step{send("node_4")},
+			Else: []workflows.Step{send("node_5")},
+		},
+	}
+}
+
+func TestValidateAcceptsEveryValidShape(t *testing.T) {
+	r := registry(t)
+	cases := map[string]func(*workflows.Definition){
+		"trigger, reactions and a condition":  func(*workflows.Definition) {},
+		"a single reaction, no condition":     func(d *workflows.Definition) { d.Reactions, d.Condition = d.Reactions[:1], nil },
+		"a condition right after the trigger": func(d *workflows.Definition) { d.Reactions = nil },
+		"an empty then branch":                func(d *workflows.Definition) { d.Condition.Then = nil },
+		"an empty else branch":                func(d *workflows.Definition) { d.Condition.Else = nil },
+		"only an else branch, no chain":       func(d *workflows.Definition) { d.Reactions, d.Condition.Then = nil, nil },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := full()
+			change(&d)
+			if got := workflows.Validate(d, r); got != nil {
+				t.Fatalf("Validate() = %+v, want no problem", got)
+			}
+		})
+	}
+}
+
+func TestValidateRefusesEachBrokenRule(t *testing.T) {
+	r := registry(t)
+	cases := map[string]struct {
+		change func(*workflows.Definition)
+		want   workflows.Problem // Message is a part of the expected message
+	}{
+		"only a trigger": {
+			func(d *workflows.Definition) { d.Reactions, d.Condition = nil, nil },
+			workflows.Problem{Message: "at least one reaction"},
+		},
+		"a condition with both branches empty": {
+			func(d *workflows.Definition) { d.Condition.Then, d.Condition.Else = nil, nil },
+			workflows.Problem{Step: "node_3", Message: "at least one of its branches"},
+		},
+		"a reaction as the trigger": {
+			func(d *workflows.Definition) { d.Trigger = send("trigger") },
+			workflows.Problem{Step: "trigger", Message: "is of kind reaction, this place needs kind action"},
+		},
+		"a trigger in the chain": {
+			func(d *workflows.Definition) { d.Reactions[1] = typed("node_2", "fake.opened") },
+			workflows.Problem{Step: "node_2", Message: "is of kind action, this place needs kind reaction"},
+		},
+		"a second condition in the chain": {
+			func(d *workflows.Definition) { d.Reactions[0] = typed("node_1", "fake.equals") },
+			workflows.Problem{Step: "node_1", Message: "is of kind condition, this place needs kind reaction"},
+		},
+		"a condition nested in a branch": {
+			func(d *workflows.Definition) { d.Condition.Else[0] = typed("node_5", "fake.equals") },
+			workflows.Problem{Step: "node_5", Message: "is of kind condition, this place needs kind reaction"},
+		},
+		"a reaction in the place of the condition": {
+			func(d *workflows.Definition) { d.Condition.Step = send("node_3") },
+			workflows.Problem{Step: "node_3", Message: "is of kind reaction, this place needs kind condition"},
+		},
+		"a type no node registered": {
+			func(d *workflows.Definition) { d.Reactions[0].Type = "fake.removed" },
+			workflows.Problem{Step: "node_1", Message: `unknown node type: "fake.removed"`},
+		},
+		"a required parameter missing": {
+			func(d *workflows.Definition) { d.Condition.Then[0].Params = nil },
+			workflows.Problem{Step: "node_4", Param: "to", Message: "is required"},
+		},
+		"an undeclared parameter": {
+			func(d *workflows.Definition) { d.Reactions[1].Params["cc"] = "x" },
+			workflows.Problem{Step: "node_2", Param: "cc", Message: "is not a parameter"},
+		},
+		"two steps with the same id, across branches": {
+			func(d *workflows.Definition) { d.Condition.Else[0].ID = "node_4" },
+			workflows.Problem{Step: "node_4", Message: "two steps have this id"},
+		},
+		"a NUL character in a parameter": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "a\u0000b" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "U+0000"},
+		},
+		"a NUL character nested in a parameter": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = []any{map[string]any{"k": "\u0000"}} },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "U+0000"},
+		},
+		"a step without id": {
+			func(d *workflows.Definition) { d.Reactions[0].ID = "" },
+			workflows.Problem{Message: "a step id is lowercase"},
+		},
+		"a step id with a dot": {
+			func(d *workflows.Definition) { d.Reactions[0].ID = "node.1" },
+			workflows.Problem{Step: "node.1", Message: "a step id is lowercase"},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := full()
+			c.change(&d)
+			got := workflows.Validate(d, r)
+			if len(got) != 1 || got[0].Step != c.want.Step || got[0].Param != c.want.Param ||
+				!strings.Contains(got[0].Message, c.want.Message) {
+				t.Fatalf("Validate() = %+v, want one problem like %+v", got, c.want)
+			}
+		})
+	}
+}
