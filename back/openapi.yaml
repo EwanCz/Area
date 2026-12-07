@@ -9,6 +9,8 @@ servers:
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: webhooks
+    description: Events the services push to the product.
 paths:
   /health:
     get:
@@ -24,8 +26,80 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /webhooks/{service}:
+    post:
+      operationId: receiveWebhook
+      summary: Receive an event a service pushes
+      description: >-
+        Called by the service, never by a client. The signature of the body is the authentication: for github,
+        X-Hub-Signature-256, the HMAC-SHA256 of the body with the webhook secret of the GitHub App. An event that
+        fires a trigger is stored once and queued; the workflows run later, outside this request.
+      tags: [webhooks]
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service that sends the event.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: >-
+          The payload exactly as the service sends it, at most 5 MiB (5242880 bytes). GitHub sends JSON; it is
+          declared as bytes because the signature covers them as received.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The event was received. It was stored, or it was already stored, or it fires no trigger.
+        "400":
+          description: The body is signed but cannot be read.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The signature is missing or does not match the body. Nothing is stored.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: No webhook is configured for this service.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: The body is larger than 5 MiB.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: The event could not be stored. Nothing was stored; the delivery can be sent again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   schemas:
+    Problem:
+      type: object
+      description: A problem document of RFC 9457.
+      required: [title, status, detail]
+      properties:
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+          description: What was refused.
     Health:
       type: object
       required: [status]

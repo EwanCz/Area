@@ -1,0 +1,91 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/webhook"
+)
+
+const (
+	// maxWebhookBody bounds what an unauthenticated caller can make the server
+	// read: the body is needed to check the signature.
+	maxWebhookBody = 5 << 20
+	// saveTimeout answers 503 before GitHub's 10 s limit when the database
+	// does not answer.
+	saveTimeout = 5 * time.Second
+)
+
+// EventStore keeps the events the webhooks report; events.Store implements it.
+type EventStore interface {
+	// Save stores the event and queues its job, and reports false for an
+	// occurrence already stored.
+	Save(ctx context.Context, e *events.Event) (bool, error)
+}
+
+// headerKey is the context key of the request headers: the signature of a
+// webhook is in a header that depends on the service, so openapi.yaml declares
+// none and the generated request does not carry them.
+type headerKey struct{}
+
+func withHeader(next StrictHandlerFunc, _ string) StrictHandlerFunc {
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return next(context.WithValue(ctx, headerKey{}, r.Header), w, r, request)
+	}
+}
+
+func problem(status int, detail string) Problem {
+	return Problem{Title: http.StatusText(status), Status: status, Detail: detail}
+}
+
+// ReceiveWebhook verifies a webhook, stores its event and queues it. Nothing
+// else runs inside the request.
+func (s *Server) ReceiveWebhook(ctx context.Context, request ReceiveWebhookRequestObject) (ReceiveWebhookResponseObject, error) {
+	receiver, ok := s.Receivers[request.Service]
+	if !ok {
+		return ReceiveWebhook404ApplicationProblemPlusJSONResponse(problem(http.StatusNotFound, "no webhook is configured for this service")), nil
+	}
+	// One byte more than allowed tells a body at the limit from a larger one.
+	body, err := io.ReadAll(io.LimitReader(request.Body, maxWebhookBody+1))
+	if err != nil {
+		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "the body could not be read")), nil
+	}
+	if len(body) > maxWebhookBody {
+		return ReceiveWebhook413ApplicationProblemPlusJSONResponse(problem(http.StatusRequestEntityTooLarge, "the body is larger than 5 MiB")), nil
+	}
+	header, _ := ctx.Value(headerKey{}).(http.Header)
+	if err := receiver.Verify(header, body); err != nil {
+		slog.WarnContext(ctx, "webhook refused", "service", request.Service, "err", err)
+		return ReceiveWebhook401ApplicationProblemPlusJSONResponse(problem(http.StatusUnauthorized, err.Error())), nil
+	}
+
+	delivery, err := receiver.Parse(header, body)
+	if errors.Is(err, webhook.ErrIgnored) {
+		return ReceiveWebhook200Response{}, nil
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "webhook unreadable", "service", request.Service, "err", err)
+		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, err.Error())), nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
+	defer cancel()
+	created, err := s.Events.Save(ctx, &events.Event{
+		Service:      request.Service,
+		Subscription: delivery.Subscription,
+		ProviderID:   delivery.ID,
+		Type:         delivery.Type,
+		Data:         delivery.Data,
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "webhook not stored", "service", request.Service, "delivery", delivery.ID, "err", err)
+		return ReceiveWebhook503ApplicationProblemPlusJSONResponse(problem(http.StatusServiceUnavailable, "the event could not be stored")), nil
+	}
+	slog.InfoContext(ctx, "webhook received", "service", request.Service, "delivery", delivery.ID, "type", delivery.Type, "duplicate", !created)
+	return ReceiveWebhook200Response{}, nil
+}
