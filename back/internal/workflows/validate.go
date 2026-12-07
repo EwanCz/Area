@@ -2,7 +2,10 @@ package workflows
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -18,11 +21,13 @@ type Problem struct {
 var stepIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // Validate returns every rule d breaks, in the order of its steps, or nil.
-// The shape of Definition already rules out a second trigger, a chain that
-// forks, a second or nested condition and branches that merge; Validate adds:
+// The shape of Definition already rules out a chain that forks, a second
+// condition field, a branch that continues and branches that merge; Validate
+// adds:
 //   - every step has its own id, lowercase letters, digits and _;
 //   - every step's type is in r, of the kind its place needs: the trigger an
 //     action, the condition a condition, every other step a reaction;
+//   - no parameter holds the character U+0000, which PostgreSQL refuses;
 //   - every step's parameters pass its node's Validate;
 //   - the workflow holds at least one reaction, in the chain or a branch;
 //   - one branch of the condition may be empty, not both.
@@ -71,6 +76,11 @@ func (v *validator) step(s Step, want node.Kind) {
 		v.add(s.ID, "", "two steps have this id")
 	}
 	v.ids[s.ID] = true
+	for _, name := range slices.Sorted(maps.Keys(s.Params)) {
+		if hasNUL(name) || hasNUL(s.Params[name]) {
+			v.add(s.ID, name, "holds the character U+0000, which cannot be stored")
+		}
+	}
 
 	n, err := v.registry.Node(s.Type)
 	if err != nil {
@@ -84,4 +94,22 @@ func (v *validator) step(s Step, want node.Kind) {
 	for _, e := range n.Validate(s.Params) {
 		v.add(s.ID, e.Param, e.Message)
 	}
+}
+
+// hasNUL reports whether v, a value as encoding/json decodes it, holds the
+// character U+0000 in a string or a key.
+func hasNUL(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.ContainsRune(v, 0)
+	case map[string]any:
+		for k, e := range v {
+			if strings.ContainsRune(k, 0) || hasNUL(e) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, hasNUL)
+	}
+	return false
 }

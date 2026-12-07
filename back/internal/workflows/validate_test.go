@@ -118,6 +118,14 @@ func TestValidateRefusesEachBrokenRule(t *testing.T) {
 			func(d *workflows.Definition) { d.Condition.Else[0].ID = "node_4" },
 			workflows.Problem{Step: "node_4", Message: "two steps have this id"},
 		},
+		"a NUL character in a parameter": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "a\u0000b" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "U+0000"},
+		},
+		"a NUL character nested in a parameter": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = []any{map[string]any{"k": "\u0000"}} },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "U+0000"},
+		},
 		"a step without id": {
 			func(d *workflows.Definition) { d.Reactions[0].ID = "" },
 			workflows.Problem{Message: "a step id is lowercase"},
