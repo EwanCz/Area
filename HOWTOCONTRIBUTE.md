@@ -35,7 +35,7 @@ Run the last command once per clone: without it, no hook checks your commits.
 | `back/migrations/` | The database migrations (`.sql` files and their `atlas.sum`), and the Go package that tells each build which ones it expects |
 | `front/web/` | The web client, the only place where workflows are built |
 | `front/mobile/` | The Android client, which lists, enables, disables and monitors workflows |
-| `services/` | Planned location of the third-party integrations |
+| `back/internal/connectors/` | The services and node types of the product, and the one file that registers them (`connectors.go`) |
 | `docs/` | Architecture, decisions, technology studies, catalog features, security, formats and accessibility |
 
 ## Contribution workflow
@@ -242,6 +242,7 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
    ```
    A trigger sets `Kind: node.KindAction` and `Detection` (`node.DetectionWebhook` or `node.DetectionPolling`); a condition sets `Kind: node.KindCondition` and publishes `node.ResultKey`, `true` for the `then` branch.
 2. **Test it with `nodetest.Conformance(t, sendEmail{})`** (`back/internal/node/nodetest`): it fails when the definition breaks a rule of `node.Check` or when `Validate` accepts a missing required parameter. Then test what `Execute` sends against a fake of the service's API.
+3. **Register it**: add it to `nodes` in `back/internal/connectors/connectors.go`, and its service to `services` the first time (`node.Service` with its id, name, description and `node.AuthOAuth2` or `node.AuthNone`). Nothing else lists node types. `TestEveryRegisteredNodeKeepsTheContract` then runs the conformance test on it, and `back/bin/api` and `back/bin/worker` refuse to start, logging `node registry`, when two nodes share a type id, a node breaks a rule of `node.Check`, or its service is not registered.
 
 ### Adding a database migration
 
