@@ -9,6 +9,8 @@ servers:
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: about
+    description: The services, actions, REActions and conditions this build offers.
 paths:
   /health:
     get:
@@ -24,6 +26,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /about.json:
+    get:
+      operationId: getAbout
+      summary: Services + Nodes informations
+      description: List the services available with there nodes (action, reaction, condition). Json format
+      tags: [about]
+      security: []
+      responses:
+        "200":
+          description: The services list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/About"
 components:
   schemas:
     Health:
@@ -34,3 +50,94 @@ components:
           type: string
           enum: [pass]
           description: Overall status of the API process.
+    About:
+      type: object
+      required: [version, services]
+      properties:
+        version:
+          type: string
+          description: Version of the build that answers, so a client can tell which catalogue it reads.
+          example: "0.1.0"
+        services:
+          type: array
+          description: Every service this build registers, with its nodes. Generated from the node registry, never written by hand.
+          items:
+            $ref: "#/components/schemas/AboutService"
+    AboutService:
+      type: object
+      required: [id, name, description, auth, nodes]
+      properties:
+        id:
+          type: string
+          description: Identifier of the service, the part of a node type before the dot.
+          pattern: "^[a-z0-9_]+$"
+          example: github
+        name:
+          type: string
+          description: Name of the service, as shown to the user.
+          example: GitHub
+        description:
+          type: string
+          description: What the service is, as shown to the user.
+        auth:
+          type: string
+          enum: [none, oauth2]
+          description: How the product acts for a user on this service; `none` when it needs no credentials.
+        nodes:
+          type: array
+          description: Actions, REActions and conditions of this service.
+          items:
+            $ref: "#/components/schemas/AboutNode"
+    AboutNode:
+      type: object
+      required: [type, kind, name, description, params, keys]
+      properties:
+        type:
+          type: string
+          description: Identifier of the node type, `<service>.<name>`.
+          example: github.pull_request_opened
+        kind:
+          type: string
+          enum: [action, reaction, condition]
+          description: Where the node may sit in a workflow.
+        name:
+          type: string
+          description: Name of the node, as shown in the builder.
+        description:
+          type: string
+          description: What the node does, as shown in the builder.
+        params:
+          type: array
+          description: What the user fills in the builder; empty when the node takes nothing.
+          items:
+            $ref: "#/components/schemas/AboutParam"
+        keys:
+          type: array
+          description: Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`.
+          items:
+            type: string
+          example: [author, title]
+        detection:
+          type: string
+          enum: [webhook, polling]
+          description: How the node learns that its event happened. Actions only, absent for the other kinds.
+    AboutParam:
+      type: object
+      required: [name, type, required, secret, description]
+      properties:
+        name:
+          type: string
+          description: Identifier of the parameter, as sent when saving a workflow.
+        type:
+          type: string
+          enum: [string, number, boolean]
+          description: Type of value the parameter accepts.
+        required:
+          type: boolean
+          description: Whether a workflow is refused at save time without this parameter.
+        secret:
+          type: boolean
+          description: Whether the value is masked in the builder and in the administration views.
+        description:
+          type: string
+          description: What the user should put in it.
