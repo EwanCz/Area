@@ -14,6 +14,84 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AboutNodeDetection.
+const (
+	Polling AboutNodeDetection = "polling"
+	Webhook AboutNodeDetection = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the AboutNodeDetection enum.
+func (e AboutNodeDetection) Valid() bool {
+	switch e {
+	case Polling:
+		return true
+	case Webhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AboutNodeKind.
+const (
+	Action    AboutNodeKind = "action"
+	Condition AboutNodeKind = "condition"
+	Reaction  AboutNodeKind = "reaction"
+)
+
+// Valid indicates whether the value is a known member of the AboutNodeKind enum.
+func (e AboutNodeKind) Valid() bool {
+	switch e {
+	case Action:
+		return true
+	case Condition:
+		return true
+	case Reaction:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AboutParamType.
+const (
+	Boolean AboutParamType = "boolean"
+	Number  AboutParamType = "number"
+	String  AboutParamType = "string"
+)
+
+// Valid indicates whether the value is a known member of the AboutParamType enum.
+func (e AboutParamType) Valid() bool {
+	switch e {
+	case Boolean:
+		return true
+	case Number:
+		return true
+	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AboutServiceAuth.
+const (
+	None   AboutServiceAuth = "none"
+	Oauth2 AboutServiceAuth = "oauth2"
+)
+
+// Valid indicates whether the value is a known member of the AboutServiceAuth enum.
+func (e AboutServiceAuth) Valid() bool {
+	switch e {
+	case None:
+		return true
+	case Oauth2:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	Pass HealthStatus = "pass"
@@ -29,6 +107,97 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// About defines model for About.
+type About struct {
+	// Services Every service this build registers, with its nodes. Generated from the node registry, never written by hand.
+	Services []AboutService `json:"services"`
+
+	// Version Version of the build that answers, so a client can tell which catalogue it reads.
+	//
+	// Example: 0.1.0
+	Version string `json:"version"`
+}
+
+// AboutNode defines model for AboutNode.
+type AboutNode struct {
+	// Description What the node does, as shown in the builder.
+	Description string `json:"description"`
+
+	// Detection How the node learns that its event happened. Actions only, absent for the other kinds.
+	Detection *AboutNodeDetection `json:"detection,omitempty"`
+
+	// Keys Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`.
+	//
+	// Example: ["author","title"]
+	Keys []string `json:"keys"`
+
+	// Kind Where the node may sit in a workflow.
+	Kind AboutNodeKind `json:"kind"`
+
+	// Name Name of the node, as shown in the builder.
+	Name string `json:"name"`
+
+	// Params What the user fills in the builder; empty when the node takes nothing.
+	Params []AboutParam `json:"params"`
+
+	// Type Identifier of the node type, `<service>.<name>`.
+	//
+	// Example: github.pull_request_opened
+	Type string `json:"type"`
+}
+
+// AboutNodeDetection How the node learns that its event happened. Actions only, absent for the other kinds.
+type AboutNodeDetection string
+
+// AboutNodeKind Where the node may sit in a workflow.
+type AboutNodeKind string
+
+// AboutParam defines model for AboutParam.
+type AboutParam struct {
+	// Description What the user should put in it.
+	Description string `json:"description"`
+
+	// Name Identifier of the parameter, as sent when saving a workflow.
+	Name string `json:"name"`
+
+	// Required Whether a workflow is refused at save time without this parameter.
+	Required bool `json:"required"`
+
+	// Secret Whether the value is masked in the builder and in the administration views.
+	Secret bool `json:"secret"`
+
+	// Type Type of value the parameter accepts.
+	Type AboutParamType `json:"type"`
+}
+
+// AboutParamType Type of value the parameter accepts.
+type AboutParamType string
+
+// AboutService defines model for AboutService.
+type AboutService struct {
+	// Auth How the product acts for a user on this service; `none` when it needs no credentials.
+	Auth AboutServiceAuth `json:"auth"`
+
+	// Description What the service is, as shown to the user.
+	Description string `json:"description"`
+
+	// Id Identifier of the service, the part of a node type before the dot.
+	//
+	// Example: github
+	Id string `json:"id"`
+
+	// Name Name of the service, as shown to the user.
+	//
+	// Example: GitHub
+	Name string `json:"name"`
+
+	// Nodes Actions, REActions and conditions of this service.
+	Nodes []AboutNode `json:"nodes"`
+}
+
+// AboutServiceAuth How the product acts for a user on this service; `none` when it needs no credentials.
+type AboutServiceAuth string
+
 // Health defines model for Health.
 type Health struct {
 	// Status Overall status of the API process.
@@ -40,6 +209,9 @@ type HealthStatus string
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAbout Services + Nodes informations
+	// (GET /about.json)
+	GetAbout(w http.ResponseWriter, r *http.Request)
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -53,6 +225,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetAbout operation middleware
+func (siw *ServerInterfaceWrapper) GetAbout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAbout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
@@ -189,8 +375,30 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/about.json", wrapper.GetAbout)
 
 	return m
+}
+
+type GetAboutRequestObject struct {
+}
+
+type GetAboutResponseObject interface {
+	VisitGetAboutResponse(w http.ResponseWriter) error
+}
+
+type GetAbout200JSONResponse About
+
+func (response GetAbout200JSONResponse) VisitGetAboutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetHealthRequestObject struct {
@@ -216,6 +424,9 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAbout Services + Nodes informations
+	// (GET /about.json)
+	GetAbout(ctx context.Context, request GetAboutRequestObject) (GetAboutResponseObject, error)
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -261,6 +472,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetAbout operation middleware
+func (sh *strictHandler) GetAbout(w http.ResponseWriter, r *http.Request) {
+	var request GetAboutRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAbout(ctx, request.(GetAboutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAbout")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAboutResponseObject); ok {
+		if err := validResponse.VisitGetAboutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetHealth operation middleware
