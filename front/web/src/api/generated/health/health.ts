@@ -17,17 +17,9 @@ import type {
 
 import { apiFetch } from '../../fetcher';
 
-
-
-  type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
+type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
  export const getGetHealthUrl = () => {
-
-
-
-
   return `/api/health`
 }
 
@@ -36,18 +28,12 @@ import { apiFetch } from '../../fetcher';
  * @summary Tell whether the API process is up
  */
 export const getHealth = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Health> => {
-
   return apiFetch<Health>(getGetHealthUrl(),
   {
     ...options,
     method: 'GET'
-
-
   }
 );}
-
-
-
 
 export const getGetHealthKey = () => [`/api/health`] as const;
 
