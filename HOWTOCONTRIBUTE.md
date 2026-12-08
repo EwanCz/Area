@@ -15,7 +15,7 @@ This guide is for the members of the AREA team: how to set up the repository, pr
 
 ## Setting up your environment
 
-You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains are not yet defined. To run the stack with Docker Compose, see the [README](README.md#running-with-docker-compose).
+You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains and the Docker Compose setup are not yet defined.
 
 ```bash
 git clone git@github.com:EwanCz/Area.git
@@ -25,7 +25,9 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result. The `web` and `mobile` targets are still placeholders.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result.
+
+For the web client, install its dependencies once with `cd front/web && npm ci`. `npm run dev` starts the Vite development server and proxies `/api` to `http://localhost:8080`. `make web` runs TypeScript type checking (`tsc -b`) and builds the production bundle into `front/web/dist/`. After changing `back/openapi.yaml`, regenerate the typed API client with `cd front/web && npm run generate` and commit `front/web/src/api/generated/`. The `mobile` target is still a placeholder.
 
 ## Repository layout
 
@@ -112,7 +114,7 @@ Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is 
 - Every user-facing text of a client is translated in at least two languages, and both clients target WCAG AA.
 - Never commit secrets, `.env` files or build output.
 
-The back end is formatted with `gofmt` and linted with golangci-lint (its default linters); the CI refuses code that is not.
+The back end is formatted with `gofmt` and linted with golangci-lint (its default linters), and the web client is linted with Oxlint (`npm run lint`, type-aware); the CI refuses code that is not.
 
 ### Documentation
 
@@ -124,7 +126,7 @@ The back end is formatted with `gofmt` and linted with golangci-lint (its defaul
 
 A bug fix or a new feature comes with tests that fail if the behavior breaks.
 
-`make tests` is the entry point of the test suite. It runs the back-end tests (`go test ./...` in `back/`); the clients have no tests yet.
+`make tests` is the entry point of the test suite. It runs the back-end tests (`go test ./...` in `back/`) and the web client tests (`npm test` in `front/web/`); the mobile client has no tests yet.
 
 The tests that need PostgreSQL are skipped unless `TEST_DATABASE_URL` is set; the CI sets it, against a `postgres:16-alpine` service, so they always run there. Each of them creates a database of its own next to the one the variable names (its user needs the `CREATEDB` right) and drops it afterwards:
 
@@ -147,9 +149,11 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | back end: generated code | a generated server that differs from `back/openapi.yaml` | in `back/`: `go generate ./... && git diff --exit-code` |
 | back end: vulnerabilities | a known vulnerability reachable from the code | in `back/`: `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...` |
 | back end: OpenAPI | an `openapi.yaml` the Redocly `recommended` rules refuse | `npx @redocly/cli@2.86.0 lint back/openapi.yaml` |
+| web client | an Oxlint finding, a failing Vitest test, a TypeScript or Vite build error | in `front/web/`: `npm run lint`, `npm test`, `npm run build` |
+| web client: generated client | generated files under `front/web/src/api/generated/` that differ from `back/openapi.yaml` | in `front/web/`: `npm run generate && git diff --exit-code -- src/api/generated` |
 | no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
 
-The back-end checks run only when `back/` or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
+The back-end checks run only when `back/` or the workflow changed, and the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 

@@ -1,0 +1,15 @@
+{
+  "pages": {
+    "login": { "title": "Connexion" },
+    "signup": { "title": "Inscription" },
+    "services": { "title": "Services" },
+    "workflows": { "title": "Workflows" },
+    "notFound": { "title": "Page introuvable" }
+  },
+  "errors": {
+    "network": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
+    "status": "Le serveur n'a pas pu traiter la demande (erreur {{status}}). Réessayez plus tard.",
+    "unexpected": "Une erreur est survenue. Réessayez plus tard.",
+    "codes": {}
+  }
+}
