@@ -24,6 +24,7 @@ jobs:
       pull-requests: read
     outputs:
       back: ${{ steps.filter.outputs.back }}
+      web: ${{ steps.filter.outputs.web }}
     steps:
       - id: filter
         uses: dorny/paths-filter@v4
@@ -31,6 +32,10 @@ jobs:
           filters: |
             back:
               - 'back/**'
+              - '.github/workflows/checks.yaml'
+            web:
+              - 'front/web/**'
+              - 'back/openapi.yaml'
               - '.github/workflows/checks.yaml'
 
   conventions:
@@ -155,6 +160,28 @@ jobs:
       - name: openapi.yaml passes the Redocly linter
         run: npx --yes @redocly/cli@2.86.0 lint openapi.yaml
 
+  web:
+    name: web client
+    needs: changes
+    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: front/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: front/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Generated client matches openapi.yaml
+        run: npm run generate && git diff --exit-code -- src/api/generated
+
   secrets:
     name: no secret committed
     runs-on: ubuntu-latest
@@ -172,7 +199,7 @@ jobs:
 
   all-checks:
     name: all checks passed
-    needs: [changes, conventions, back, secrets]
+    needs: [changes, conventions, back, web, secrets]
     if: always()
     runs-on: ubuntu-latest
     steps:
