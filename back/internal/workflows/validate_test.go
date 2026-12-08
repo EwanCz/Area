@@ -9,14 +9,17 @@ import (
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
-// registry holds a trigger fake.opened, a reaction fake.send (required
-// parameter "to") and a condition fake.equals.
+// registry holds a trigger fake.opened (keys author and subject), a reaction
+// fake.send (required parameter "to", key id) and a condition fake.equals
+// (optional parameter "left", key result).
 func registry(t *testing.T) *node.Registry {
 	t.Helper()
 	opened := nodetest.Reaction("opened")
 	opened.Def.Kind, opened.Def.Detection, opened.Def.Params = node.KindAction, node.DetectionWebhook, nil
+	opened.Def.Keys = []string{"author", "subject"}
 	equals := nodetest.Reaction("equals")
-	equals.Def.Kind, equals.Def.Params, equals.Def.Keys = node.KindCondition, nil, []string{node.ResultKey}
+	equals.Def.Kind, equals.Def.Keys = node.KindCondition, []string{node.ResultKey}
+	equals.Def.Params = []node.Param{{Name: "left", Type: node.TypeString}}
 	r, err := node.NewRegistry(
 		[]node.Service{{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}},
 		[]node.Node{opened, nodetest.Reaction("send"), equals},
@@ -136,6 +139,97 @@ func TestValidateRefusesEachBrokenRule(t *testing.T) {
 		},
 	}
 	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := full()
+			c.change(&d)
+			got := workflows.Validate(d, r)
+			if len(got) != 1 || got[0].Step != c.want.Step || got[0].Param != c.want.Param ||
+				!strings.Contains(got[0].Message, c.want.Message) {
+				t.Fatalf("Validate() = %+v, want one problem like %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestValidateReferences(t *testing.T) {
+	r := registry(t)
+	accepted := map[string]func(*workflows.Definition){
+		"a key of the trigger":         func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger.author }}" },
+		"a key of an earlier reaction": func(d *workflows.Definition) { d.Reactions[1].Params["to"] = "{{ node_1.id }}" },
+		"no spaces, inside a sentence": func(d *workflows.Definition) {
+			d.Reactions[0].Params["to"] = "PR by {{trigger.author}} on {{ trigger.subject }}"
+		},
+		"the condition reads the chain":      func(d *workflows.Definition) { d.Condition.Params = map[string]any{"left": "{{ node_2.id }}"} },
+		"a branch reads the condition":       func(d *workflows.Definition) { d.Condition.Then[0].Params["to"] = "{{ node_3.result }}" },
+		"a branch reads an earlier reaction": func(d *workflows.Definition) { d.Condition.Else[0].Params["to"] = "{{ node_2.id }}" },
+		"a reference nested in a list":       func(d *workflows.Definition) { d.Reactions[0].Params["to"] = []any{"{{ trigger.author }}"} },
+		"text that only looks like one":      func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{ trigger.nope } and {{ unclosed" },
+	}
+	for name, change := range accepted {
+		t.Run(name, func(t *testing.T) {
+			d := full()
+			change(&d)
+			if got := workflows.Validate(d, r); got != nil {
+				t.Fatalf("Validate() = %+v, want no problem", got)
+			}
+		})
+	}
+
+	refused := map[string]struct {
+		change func(*workflows.Definition)
+		want   workflows.Problem // Message is a part of the expected message
+	}{
+		"an undeclared key": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger.body }}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: `step "trigger" publishes no key "body"`},
+		},
+		"an undeclared key nested in a list": {
+			func(d *workflows.Definition) {
+				d.Reactions[0].Params["to"] = []any{map[string]any{"k": "{{ trigger.body }}"}}
+			},
+			workflows.Problem{Step: "node_1", Param: "to", Message: `publishes no key "body"`},
+		},
+		"a later step": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ node_2.id }}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: `no step named "node_2" comes before`},
+		},
+		"a step of the other branch": {
+			func(d *workflows.Definition) { d.Condition.Else[0].Params["to"] = "{{ node_4.id }}" },
+			workflows.Problem{Step: "node_5", Param: "to", Message: `no step named "node_4" comes before`},
+		},
+		"a step that does not exist": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ nope.id }}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: `no step named "nope"`},
+		},
+		"the condition reads itself": {
+			func(d *workflows.Definition) { d.Condition.Params = map[string]any{"left": "{{ node_3.result }}"} },
+			workflows.Problem{Step: "node_3", Param: "left", Message: `no step named "node_3" comes before`},
+		},
+		"a reference without key": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger. }}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "{{ trigger. }} is not {{ <step id>.<key> }}"},
+		},
+		"a reference without dot": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger }}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "is not {{ <step id>.<key> }}"},
+		},
+		"a path deeper than a key": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger.author.login }}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "is not {{ <step id>.<key> }}"},
+		},
+		"an empty reference": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{}}" },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "{{}} is not"},
+		},
+		"a step of unknown type is reported once": {
+			func(d *workflows.Definition) {
+				d.Reactions[0].Type = "fake.removed"
+				d.Reactions[1].Params["to"] = "{{ node_1.anything }}"
+			},
+			workflows.Problem{Step: "node_1", Message: "unknown node type"},
+		},
+	}
+	for name, c := range refused {
 		t.Run(name, func(t *testing.T) {
 			d := full()
 			c.change(&d)

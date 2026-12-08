@@ -22,7 +22,17 @@ The other rules are checked:
 
 Two decisions of the team are in this table. **An empty branch is valid**, so "if the pull request targets `main`, mail me; otherwise nothing" can be written; a condition with both branches empty does nothing, so it is refused. **A workflow needs a reaction**, because the subject defines an AREA as an action wired to a reaction.
 
-References between steps (`{{ node_2.subject }}`) are not checked here yet: a reference to an undeclared key, or to a step of the other branch, is not refused.
+## References between steps
+
+A parameter passes data from an earlier step with `{{ <step id>.<key> }}`, for example `{{ trigger.subject }}`, anywhere in a text and in nested values. `workflows.Validate` refuses a reference unless:
+
+| Rule | Refused example |
+|---|---|
+| What is between `{{` and `}}` is a step id, a dot and a key, spaces around allowed | `{{ trigger. }}`, `{{ trigger }}`, `{{ trigger.author.login }}` |
+| The step comes before on the same path: the chain, then the condition, then the reactions before it in its own branch | a reaction reading a later one, a branch reading the other branch, the condition reading itself |
+| The step's node declares the key (`Keys` of its definition; a condition publishes `result`) | `{{ trigger.body }}` when the trigger publishes `author` and `subject` |
+
+A problem names the step, the parameter and the reference. Text with single braces or a `{{` never closed is plain text. A reference to a step whose type is unknown is not reported again: the unknown type already is. Replacing a reference with its value is the engine's job when the workflow runs, not written yet; it must substitute data only and never evaluate code.
 
 No route saves a workflow yet. The routes will answer `422` with these problems.
 
@@ -32,4 +42,4 @@ No route saves a workflow yet. The routes will answer `422` with these problems.
 cd back && go test -run Validate -v ./internal/workflows/
 ```
 
-`TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes fifteen broken workflows, each refused with exactly one problem, which names its step when the rule is about one.
+`TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes fifteen broken workflows, each refused with exactly one problem, which names its step when the rule is about one. `TestValidateReferences` accepts eight workflows with valid references and refuses eleven: ten with one problem naming the step, the parameter and the reference, and a reference to a step of unknown type with the unknown type alone.
