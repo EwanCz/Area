@@ -6,6 +6,16 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
+ * A problem document of RFC 9457.
+ */
+export interface Problem {
+  title: string;
+  status: number;
+  /** What was refused. */
+  detail: string;
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];
