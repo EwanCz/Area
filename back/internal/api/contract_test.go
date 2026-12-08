@@ -1,0 +1,219 @@
+package api
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/gorillamux"
+)
+
+// descriptionPath is back/openapi.yaml seen from this package. The test reads
+// the committed file, the one the clients are generated from, so a handler
+// cannot drift from the contract without a test saying so.
+const descriptionPath = "../../openapi.yaml"
+
+// contractCase is one exchange back/openapi.yaml describes: a request the
+// description allows, and the status the server must answer it with. An error
+// response gets its case too: the description covers it, so the test calls it.
+type contractCase struct {
+	name   string
+	method string
+	// path is the whole path of the request, the basePath prefix of the server
+	// url of the description included.
+	path string
+	// body is the request body, empty for a request without one. It is sent as
+	// application/json, the only media type the description uses; a route that
+	// ever documents another one adds the media type to this case.
+	body string
+	// wantStatus is the status the description documents for this exchange. It
+	// is read from the description, never copied from what the handler returned.
+	wantStatus int
+}
+
+// documentedCases holds one case per response back/openapi.yaml documents.
+// TestContractCoversEveryDocumentedResponse fails when a documented response
+// has none, so a route added to the description cannot stay uncalled.
+var documentedCases = []contractCase{
+	{
+		name:       "health of a process that serves requests",
+		method:     http.MethodGet,
+		path:       basePath + "/health",
+		wantStatus: http.StatusOK,
+	},
+}
+
+// validationOptions makes the validator refuse everything the description does
+// not allow.
+//
+// IncludeResponseStatus is what gives this test its teeth: without it
+// ValidateResponse returns nil for a status the description does not document
+// ("By default, status that is not documented is allowed", in
+// openapi3filter/validate_response.go), so an undocumented 500 would pass.
+// MultiError reports every difference of one response instead of the first.
+// RejectWhenRequestBodyNotSpecified refuses a body sent to a route that
+// describes none.
+var validationOptions = &openapi3filter.Options{
+	IncludeResponseStatus:             true,
+	MultiError:                        true,
+	RejectWhenRequestBodyNotSpecified: true,
+	// This test checks the shape of the exchanges, not authorization: a case
+	// sends what its route requires, and the routes that refuse a missing or
+	// wrong credential are tested where that rule lives. Without this function
+	// every case of a route carrying a security requirement fails as
+	// unauthenticated, whatever it sent.
+	AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
+}
+
+// TestContract calls every case of documentedCases on the handler the server
+// really serves, and checks the request and the response against
+// back/openapi.yaml. A response the description does not allow fails the test,
+// naming the route and the difference.
+func TestContract(t *testing.T) {
+	router := newContractRouter(t, loadDescription(t))
+	// One handler for every case, as the running server serves one for every
+	// request it receives.
+	handler := NewHandler(&Server{})
+
+	for _, tt := range documentedCases {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newContractRequest(tt)
+
+			route, pathParams, err := router.FindRoute(req)
+			if err != nil {
+				t.Fatalf("%s %s: openapi.yaml describes no such route: %v", tt.method, tt.path, err)
+			}
+			requestInput := &openapi3filter.RequestValidationInput{
+				Request:    req,
+				PathParams: pathParams,
+				Route:      route,
+				Options:    validationOptions,
+			}
+			// ValidateRequest reads the body and puts it back through
+			// req.GetBody, so the handler below still receives it.
+			if err := openapi3filter.ValidateRequest(t.Context(), requestInput); err != nil {
+				t.Fatalf("%s %s: the request does not match openapi.yaml: %v", tt.method, tt.path, err)
+			}
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("%s %s: status = %d, want %d; body: %s",
+					tt.method, tt.path, rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			// Checked against the status the handler really answered, not
+			// against wantStatus, so an undocumented status is reported as
+			// such instead of as a body that does not match another response.
+			err = openapi3filter.ValidateResponse(t.Context(), &openapi3filter.ResponseValidationInput{
+				RequestValidationInput: requestInput,
+				Status:                 rec.Code,
+				Header:                 rec.Header(),
+				Body:                   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
+				Options:                validationOptions,
+			})
+			if err != nil {
+				t.Errorf("%s %s: the %d response does not match openapi.yaml: %v",
+					tt.method, tt.path, rec.Code, err)
+			}
+		})
+	}
+}
+
+// TestContractCoversEveryDocumentedResponse checks that documentedCases calls
+// every response back/openapi.yaml documents. Without it, a route or a status
+// added to the description would leave TestContract green while checking
+// nothing about it, and "a test fails when the implementation and the
+// description disagree" would quietly stop holding for that route.
+func TestContractCoversEveryDocumentedResponse(t *testing.T) {
+	doc := loadDescription(t)
+	router := newContractRouter(t, doc)
+
+	called := make(map[string]bool, len(documentedCases))
+	for _, c := range documentedCases {
+		// The matched route carries the templated path of the description
+		// (/workflows/{id}), which the concrete path of the case cannot give.
+		route, _, err := router.FindRoute(newContractRequest(c))
+		if err != nil {
+			t.Errorf("case %q: openapi.yaml describes no %s %s: %v", c.name, c.method, c.path, err)
+			continue
+		}
+		called[responseKey(route.Method, route.Path, c.wantStatus)] = true
+	}
+
+	var missing []string
+	for path, item := range doc.Paths.Map() {
+		for method, operation := range item.Operations() {
+			for status := range operation.Responses.Map() {
+				code, err := strconv.Atoi(status)
+				if err != nil {
+					// "default", "4XX" and the like name no single status a
+					// case could ask for: a route documents explicit codes.
+					t.Errorf("%s %s: openapi.yaml answers %q; document each status with its own code",
+						method, path, status)
+					continue
+				}
+				if !called[responseKey(method, path, code)] {
+					missing = append(missing, fmt.Sprintf("%s %s -> %d", method, path, code))
+				}
+			}
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		t.Errorf("no case of documentedCases calls these responses of openapi.yaml:\n\t%s",
+			strings.Join(missing, "\n\t"))
+	}
+}
+
+func responseKey(method, path string, status int) string {
+	return fmt.Sprintf("%s %s %d", method, path, status)
+}
+
+func newContractRequest(c contractCase) *http.Request {
+	if c.body == "" {
+		return httptest.NewRequest(c.method, c.path, nil)
+	}
+	req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+// loadDescription reads back/openapi.yaml and checks it is a valid OpenAPI
+// description. It fails when the file describes no path: the loader returns no
+// error for a file it read as empty, and an empty description would make every
+// check against it pass while checking nothing.
+func loadDescription(t *testing.T) *openapi3.T {
+	t.Helper()
+	doc, err := openapi3.NewLoader().LoadFromFile(descriptionPath)
+	if err != nil {
+		t.Fatalf("loading %s: %v", descriptionPath, err)
+	}
+	if err := doc.Validate(t.Context()); err != nil {
+		t.Fatalf("%s is not a valid OpenAPI description: %v", descriptionPath, err)
+	}
+	if doc.Paths.Len() == 0 {
+		t.Fatalf("%s describes no path", descriptionPath)
+	}
+	return doc
+}
+
+// newContractRouter matches a request against the paths of the description,
+// under the server url it declares.
+func newContractRouter(t *testing.T, doc *openapi3.T) routers.Router {
+	t.Helper()
+	router, err := gorillamux.NewRouter(doc)
+	if err != nil {
+		t.Fatalf("routing the paths of %s: %v", descriptionPath, err)
+	}
+	return router
+}
