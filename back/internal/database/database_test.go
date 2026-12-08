@@ -7,6 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/EwanCz/Area/back/internal/dbtest"
 )
 
 // unreachableURL points at a port nothing listens on: the connection is
@@ -110,5 +114,19 @@ func TestOpenConnectsToARunningDatabase(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := sqlDB.PingContext(context.Background()); err != nil {
 		t.Fatalf("the returned handle does not answer: %v", err)
+	}
+}
+
+func TestOpenLogsQueriesWithoutTheirValues(t *testing.T) {
+	db := connect(t, dbtest.BaseURL(t))
+
+	// GORM asks this filter for the values to print with a failed or slow query.
+	filter, ok := db.Logger.(gorm.ParamsFilter)
+	if !ok {
+		t.Fatalf("the logger %T cannot filter the values of a query", db.Logger)
+	}
+	sql, vars := filter.ParamsFilter(context.Background(), "INSERT INTO users (password_hash) VALUES ($1)", "$argon2id$secret")
+	if sql != "INSERT INTO users (password_hash) VALUES ($1)" || vars != nil {
+		t.Errorf("ParamsFilter() = %q, %v; want the statement alone, without its values", sql, vars)
 	}
 }
