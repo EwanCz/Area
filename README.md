@@ -46,12 +46,19 @@ Why it works this way, and how to observe each case: [docs/decisions/0004-apply-
 
 GitHub pushes events to `POST /api/webhooks/github`. The API answers `404` there until `GITHUB_WEBHOOK_SECRET` is set in `.env`. A GitHub App has one webhook URL, so each developer registers their own.
 
+GitHub cannot call `localhost`, so in development it reaches your machine through a tunnel. We use [ngrok](https://ngrok.com), for development only:
+
+- its free plan gives each account one domain that [stays the same](https://ngrok.com/docs/pricing-limits/free-plan-limits), so the URL of your App is set once;
+- it is a tunnel, so the signature must be checked against the bytes GitHub sent. [smee.io](https://smee.io), which GitHub's documentation proposes, was set aside because its client decodes the JSON and writes it again before forwarding it (`JSON.stringify` in `smee-client` 5.0.0).
+
+It needs an account, and while it runs, everything the API serves is reachable from the internet: stop it when you are done.
+
 To receive real deliveries on your machine (**not yet tried** with a real App):
 
-1. Create a channel on [smee.io](https://smee.io), which gives a public URL and forwards what it receives to your machine. It is for development only.
-2. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to the channel, set a webhook secret (`openssl rand -hex 32`), give the repository permission *Pull requests: Read-only* and subscribe to the *Pull request* event.
-3. Put the same secret in `GITHUB_WEBHOOK_SECRET`, then `docker compose up -d --wait`.
-4. Forward the channel, with [`smee-client`](https://docs.github.com/en/webhooks/using-webhooks/handling-webhook-deliveries): `smee --url <channel> --path /api/webhooks/github --port 8080`.
+1. Create an ngrok account, install the agent, then `ngrok config add-authtoken <your token>`.
+2. Start the tunnel to the port of the API (`API_PORT`): `ngrok http 8080`. It prints your domain.
+3. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to `https://<your domain>/api/webhooks/github`, set a webhook secret (`openssl rand -hex 32`), give the repository permission *Pull requests: Read-only* and subscribe to the *Pull request* event.
+4. Put the same secret in `GITHUB_WEBHOOK_SECRET`, then `docker compose up -d --build --wait`.
 5. Install the App on a test repository and open a pull request. `docker compose logs api` shows `webhook received`.
 
 GitHub does not send a failed delivery again by itself. You can redeliver one of the past 3 days in the App's settings, *Advanced → Recent deliveries*.
