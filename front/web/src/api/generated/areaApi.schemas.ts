@@ -6,6 +6,74 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
+ * Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
+ */
+export type ProblemType = typeof ProblemType[keyof typeof ProblemType];
+
+
+export const ProblemType = {
+  ProblemMalformedRequest: 'urn:area:problem:malformed-request',
+  ProblemInternal: 'urn:area:problem:internal',
+  ProblemInvalidField: 'urn:area:problem:invalid-field',
+  ProblemUsernameTaken: 'urn:area:problem:username-taken',
+  ProblemEmailTaken: 'urn:area:problem:email-taken',
+} as const;
+
+/**
+ * The problem in a short form, which a client maps to a translated message.
+ */
+export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
+
+
+export const ProblemCode = {
+  CodeMalformedRequest: 'malformed_request',
+  CodeInternal: 'internal',
+  CodeInvalidField: 'invalid_field',
+  CodeUsernameTaken: 'username_taken',
+  CodeEmailTaken: 'email_taken',
+} as const;
+
+/**
+ * An error, as a problem document of RFC 9457, with the extension `code`.
+ */
+export interface Problem {
+  /** Identifies the problem, as RFC 9457 asks; `code` says the same in a short form. */
+  type: ProblemType;
+  /** The problem in a short form, which a client maps to a translated message. */
+  code: ProblemCode;
+  /** A short English summary of the problem type. */
+  title: string;
+  /** The HTTP status of the answer. */
+  status: number;
+  /** What was refused, in English. */
+  detail?: string;
+  /** The request field a `urn:area:problem:invalid-field` is about. */
+  field?: string;
+}
+
+export interface SignUp {
+  /** Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`. Unique whatever its case. */
+  username: string;
+  /** Where the confirmation is sent. Spaces around it are removed; what remains is one address of at most 254 characters, with no display name. Unique whatever its case. */
+  email: string;
+  /**
+     * 8 to 64 characters, kept as sent (spaces included). No other rule.
+     * @minLength 8
+     * @maxLength 64
+     */
+  password: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  /** False until the user confirms the account. */
+  confirmed: boolean;
+  createdAt: string;
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];
@@ -19,4 +87,19 @@ export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
 }
+
+/**
+ * A field breaks its rule (`type` is `urn:area:problem:invalid-field`); `field` names it and `detail` states the rule.
+ */
+export type InvalidFieldResponse = Problem;
+
+/**
+ * The body is not the JSON the operation expects (`type` is `urn:area:problem:malformed-request`).
+ */
+export type MalformedRequestResponse = Problem;
+
+/**
+ * The server failed; `detail` gives no internal reason (`type` is `urn:area:problem:internal`).
+ */
+export type InternalErrorResponse = Problem;
 
