@@ -6,6 +6,53 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
+ * Always `about:blank`; `code` says what went wrong.
+ */
+export type ProblemType = typeof ProblemType[keyof typeof ProblemType];
+
+
+export const ProblemType = {
+  'about:blank': 'about:blank',
+} as const;
+
+/**
+ * One field refused, located by the step of the workflow and its parameter when they apply.
+ */
+export interface ProblemField {
+  /** The id of the workflow step the field belongs to. */
+  step?: string;
+  /** The parameter refused. */
+  param?: string;
+  /** Why it was refused, in English. */
+  detail: string;
+}
+
+/**
+ * Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+ * Clients choose what to show from `code`, never from `title` or `detail`.
+ * An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+ */
+export interface Problem {
+  /** Always `about:blank`; `code` says what went wrong. */
+  type: ProblemType;
+  /** The phrase of the HTTP status, e.g. `Not Found`. */
+  title: string;
+  /** The HTTP status of the response. */
+  status: number;
+  /**
+     * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+     * Codes in use: `request.malformed` and `request.invalid_parameter` (400), `route.not_found` (404),
+     * `method.not_allowed` (405), `server.internal` (500).
+     * @pattern ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
+     */
+  code: string;
+  /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
+  detail: string;
+  /** One entry per field refused, sent with a 422. */
+  errors?: ProblemField[];
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];
@@ -19,4 +66,9 @@ export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
 }
+
+/**
+ * The server failed; the cause is logged, never sent.
+ */
+export type InternalErrorResponse = Problem;
 

@@ -29,6 +29,21 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProblemType.
+const (
+	AboutBlank ProblemType = "about:blank"
+)
+
+// Valid indicates whether the value is a known member of the ProblemType enum.
+func (e ProblemType) Valid() bool {
+	switch e {
+	case AboutBlank:
+		return true
+	default:
+		return false
+	}
+}
+
 // Health defines model for Health.
 type Health struct {
 	// Status Overall status of the API process.
@@ -37,6 +52,66 @@ type Health struct {
 
 // HealthStatus Overall status of the API process.
 type HealthStatus string
+
+// Problem Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type Problem struct {
+	// Code Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+	// Codes in use: `request.malformed` and `request.invalid_parameter` (400), `route.not_found` (404),
+	// `method.not_allowed` (405), `server.internal` (500).
+	//
+	//
+	// Example: route.not_found
+	Code string `json:"code"`
+
+	// Detail What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
+	//
+	// Example: No route GET /api/nope.
+	Detail string `json:"detail"`
+
+	// Errors One entry per field refused, sent with a 422.
+	Errors *[]ProblemField `json:"errors,omitempty"`
+
+	// Status The HTTP status of the response.
+	//
+	// Example: 404
+	Status int `json:"status"`
+
+	// Title The phrase of the HTTP status, e.g. `Not Found`.
+	//
+	// Example: Not Found
+	Title string `json:"title"`
+
+	// Type Always `about:blank`; `code` says what went wrong.
+	Type ProblemType `json:"type"`
+}
+
+// ProblemType Always `about:blank`; `code` says what went wrong.
+type ProblemType string
+
+// ProblemField One field refused, located by the step of the workflow and its parameter when they apply.
+type ProblemField struct {
+	// Detail Why it was refused, in English.
+	//
+	// Example: is required
+	Detail string `json:"detail"`
+
+	// Param The parameter refused.
+	//
+	// Example: to
+	Param *string `json:"param,omitempty"`
+
+	// Step The id of the workflow step the field belongs to.
+	//
+	// Example: node_1
+	Step *string `json:"step,omitempty"`
+}
+
+// InternalError Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type InternalError = Problem
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -193,6 +268,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
+type InternalErrorApplicationProblemPlusJSONResponse Problem
+
 type GetHealthRequestObject struct {
 }
 
@@ -210,6 +287,22 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHealth500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetHealth500ApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }
