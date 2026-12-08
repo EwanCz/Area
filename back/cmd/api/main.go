@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EwanCz/Area/back/internal/api"
+	api "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 )
