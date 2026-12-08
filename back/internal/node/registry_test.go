@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,6 +30,29 @@ func TestEmptyRegistryAnswersNothing(t *testing.T) {
 	}
 	if _, err := r.Node("fake.send"); !errors.Is(err, node.ErrUnknownType) {
 		t.Errorf("Node() error = %v, want ErrUnknownType", err)
+	}
+	if s := r.Services(); len(s) != 0 {
+		t.Errorf("Services() = %v, want none", s)
+	}
+	if s, ok := r.Service("fake"); ok {
+		t.Errorf("Service(fake) = %v, want none", s)
+	}
+}
+
+func TestRegistryKeepsTheServices(t *testing.T) {
+	other := node.Service{ID: "other", Name: "Other", Description: "Another test service.", Auth: node.AuthOAuth2}
+	r, err := node.NewRegistry([]node.Service{other, fakeService}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Services(), []node.Service{fakeService, other}; !slices.Equal(got, want) {
+		t.Errorf("Services() = %v, want %v (sorted by id)", got, want)
+	}
+	if got, ok := r.Service("other"); !ok || got != other {
+		t.Errorf("Service(other) = %v, %v; want %v", got, ok, other)
+	}
+	if got, ok := r.Service("nope"); ok {
+		t.Errorf("Service(nope) = %v, want none", got)
 	}
 }
 

@@ -23,12 +23,12 @@ What we want to learn: how to design an interface that stays stable while what i
 
 ## Acceptance criteria
 
-None is implemented yet. "How to observe it" is the planned demonstration.
+The interface and the registry exist; no real node is registered yet, so the last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
 
 | Acceptance criterion | How to observe it | Proof |
 |---|---|---|
-| Node implementations respect a common, documented interface covering validation and execution. | Not yet implemented. Planned: the interface in the back end, described in `HOWTOCONTRIBUTE.md`, and a conformance test every node passes. | Not yet |
-| Node types register at start up, isolated from workflow execution logic, with no dynamic loading of third party code. | Not yet implemented. Planned: one registration file listing every node type; the engine only asks the registry. | Not yet |
+| Node implementations respect a common, documented interface covering validation and execution. | `node.Node` (`back/internal/node/node.go`) has `Definition`, `Validate` and `Execute`; `HOWTOCONTRIBUTE.md`, "Adding a workflow node", describes it. `cd back && go test -v -run KeepsTheContract ./internal/node/ ./internal/connectors/` passes the conformance test on the test node and on every registered node. | `TestFakeReactionKeepsTheContract`, `TestEveryRegisteredNodeKeepsTheContract` |
+| Node types register at start up, isolated from workflow execution logic, with no dynamic loading of third party code. | `back/internal/connectors/connectors.go` is the only file that lists services and node types; `back/bin/api` and `back/bin/worker` build the registry from it when they start and exit 1, logging `node registry`, on a duplicate id or a broken node. The registry keeps each service with its name, description and auth mode. `git grep -E 'plugin\.Open' -- back` finds nothing. The engine, not written yet, must only ask the registry, as the save-time validation already does. | `TestNewRegistryRefusesToStart`, `TestRegistryFindsAndListsTheNodes`, `TestRegistryKeepsTheServices` |
 | Adding the last node type did not change the engine: its commit touches only the new node and its registration. | Not yet implemented. Planned: `git show --stat` on that commit, referenced from this page. | Not yet |
 | HOWTOCONTRIBUTE.md contains a reproducible procedure, and a trivial node type is added from it during the defense. | Not yet implemented. Planned: the procedure with a worked example, rehearsed by a member who did not write the engine. | Not yet |
 | A new Action or REAction appears in about.json without a second hard coded catalogue nor a change to the payload shape. | Not yet implemented. Planned: add a node, restart, see it in `about.json` and in both clients with no client change. | Not yet |

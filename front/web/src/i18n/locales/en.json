@@ -1,0 +1,15 @@
+{
+  "pages": {
+    "login": { "title": "Log in" },
+    "signup": { "title": "Sign up" },
+    "services": { "title": "Services" },
+    "workflows": { "title": "Workflows" },
+    "notFound": { "title": "Page not found" }
+  },
+  "errors": {
+    "network": "The server cannot be reached. Check your connection and try again.",
+    "status": "The server could not complete the request (error {{status}}). Try again later.",
+    "unexpected": "Something went wrong. Try again later.",
+    "codes": {}
+  }
+}
