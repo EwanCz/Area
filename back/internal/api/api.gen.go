@@ -10,8 +10,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for HealthStatus.
@@ -29,6 +31,60 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProblemCode.
+const (
+	CodeEmailTaken       ProblemCode = "email_taken"
+	CodeInternal         ProblemCode = "internal"
+	CodeInvalidField     ProblemCode = "invalid_field"
+	CodeMalformedRequest ProblemCode = "malformed_request"
+	CodeUsernameTaken    ProblemCode = "username_taken"
+)
+
+// Valid indicates whether the value is a known member of the ProblemCode enum.
+func (e ProblemCode) Valid() bool {
+	switch e {
+	case CodeEmailTaken:
+		return true
+	case CodeInternal:
+		return true
+	case CodeInvalidField:
+		return true
+	case CodeMalformedRequest:
+		return true
+	case CodeUsernameTaken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProblemType.
+const (
+	ProblemEmailTaken       ProblemType = "urn:area:problem:email-taken"
+	ProblemInternal         ProblemType = "urn:area:problem:internal"
+	ProblemInvalidField     ProblemType = "urn:area:problem:invalid-field"
+	ProblemMalformedRequest ProblemType = "urn:area:problem:malformed-request"
+	ProblemUsernameTaken    ProblemType = "urn:area:problem:username-taken"
+)
+
+// Valid indicates whether the value is a known member of the ProblemType enum.
+func (e ProblemType) Valid() bool {
+	switch e {
+	case ProblemEmailTaken:
+		return true
+	case ProblemInternal:
+		return true
+	case ProblemInvalidField:
+		return true
+	case ProblemMalformedRequest:
+		return true
+	case ProblemUsernameTaken:
+		return true
+	default:
+		return false
+	}
+}
+
 // Health defines model for Health.
 type Health struct {
 	// Status Overall status of the API process.
@@ -38,11 +94,79 @@ type Health struct {
 // HealthStatus Overall status of the API process.
 type HealthStatus string
 
+// Problem An error, as a problem document of RFC 9457, with the extension `code`.
+type Problem struct {
+	// Code The problem in a short form, which a client maps to a translated message.
+	Code ProblemCode `json:"code"`
+
+	// Detail What was refused, in English.
+	Detail *string `json:"detail,omitempty"`
+
+	// Field The request field a `urn:area:problem:invalid-field` is about.
+	Field *string `json:"field,omitempty"`
+
+	// Status The HTTP status of the answer.
+	Status int `json:"status"`
+
+	// Title A short English summary of the problem type.
+	Title string `json:"title"`
+
+	// Type Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
+	Type ProblemType `json:"type"`
+}
+
+// ProblemCode The problem in a short form, which a client maps to a translated message.
+type ProblemCode string
+
+// ProblemType Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
+type ProblemType string
+
+// SignUp defines model for SignUp.
+type SignUp struct {
+	// Email Where the confirmation is sent. Spaces around it are removed; what remains is one address of at most 254 characters, with no display name. Unique whatever its case.
+	//
+	// Example: tristan@example.com
+	Email string `json:"email"`
+
+	// Password 8 to 64 characters, kept as sent (spaces included). No other rule.
+	Password string `json:"password,omitempty"`
+
+	// Username Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`. Unique whatever its case.
+	//
+	// Example: tristan
+	Username string `json:"username"`
+}
+
+// User defines model for User.
+type User struct {
+	// Confirmed False until the user confirms the account.
+	Confirmed bool               `json:"confirmed"`
+	CreatedAt time.Time          `json:"createdAt"`
+	Email     string             `json:"email"`
+	Id        openapi_types.UUID `json:"id"`
+	Username  string             `json:"username"`
+}
+
+// InternalError An error, as a problem document of RFC 9457, with the extension `code`.
+type InternalError = Problem
+
+// InvalidField An error, as a problem document of RFC 9457, with the extension `code`.
+type InvalidField = Problem
+
+// MalformedRequest An error, as a problem document of RFC 9457, with the extension `code`.
+type MalformedRequest = Problem
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = SignUp
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// CreateUser Sign up with a username, an email and a password
+	// (POST /users)
+	CreateUser(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -59,6 +183,20 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUser(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -189,9 +327,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 
 	return m
 }
+
+type InternalErrorApplicationProblemPlusJSONResponse Problem
+
+type InvalidFieldApplicationProblemPlusJSONResponse Problem
+
+type MalformedRequestApplicationProblemPlusJSONResponse Problem
 
 type GetHealthRequestObject struct {
 }
@@ -214,11 +359,114 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type CreateUserRequestObject struct {
+	Body *CreateUserJSONRequestBody
+}
+
+type CreateUserResponseObject interface {
+	VisitCreateUserResponse(w http.ResponseWriter) error
+}
+
+type CreateUser201ResponseHeaders struct {
+	Location *string
+}
+
+type CreateUser201JSONResponse struct {
+	Body    User
+	Headers CreateUser201ResponseHeaders
+}
+
+func (response CreateUser201JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser400ApplicationProblemPlusJSONResponse struct {
+	MalformedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUser400ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MalformedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUser409ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser422ApplicationProblemPlusJSONResponse struct {
+	InvalidFieldApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUser422ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InvalidFieldApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUser500ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// CreateUser Sign up with a username, an email and a password
+	// (POST /users)
+	CreateUser(ctx context.Context, request CreateUserRequestObject) (CreateUserResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -280,6 +528,37 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUser operation middleware
+func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	var request CreateUserRequestObject
+
+	var body CreateUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateUser(ctx, request.(CreateUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUserResponseObject); ok {
+		if err := validResponse.VisitCreateUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

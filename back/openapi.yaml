@@ -9,6 +9,8 @@ servers:
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: users
+    description: Local accounts.
 paths:
   /health:
     get:
@@ -24,8 +26,149 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /users:
+    post:
+      operationId: createUser
+      summary: Sign up with a username, an email and a password
+      description: >-
+        Creates a local account, unconfirmed until its user confirms it. The password is stored
+        only as an argon2id hash and never appears in an answer.
+      tags: [users]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignUp"
+      responses:
+        "201":
+          description: The account was created, unconfirmed.
+          headers:
+            Location:
+              description: Where the account is read once its user is logged in.
+              schema:
+                type: string
+                enum: [/api/users/me]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "409":
+          description: >-
+            The username or the email is already used by another account, whatever its case.
+            `type` says which: `urn:area:problem:username-taken` or `urn:area:problem:email-taken`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          $ref: "#/components/responses/InvalidField"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
+  responses:
+    InvalidField:
+      description: >-
+        A field breaks its rule (`type` is `urn:area:problem:invalid-field`); `field` names it and
+        `detail` states the rule.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MalformedRequest:
+      description: The body is not the JSON the operation expects (`type` is `urn:area:problem:malformed-request`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: The server failed; `detail` gives no internal reason (`type` is `urn:area:problem:internal`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   schemas:
+    Problem:
+      type: object
+      description: An error, as a problem document of RFC 9457, with the extension `code`.
+      required: [type, code, title, status]
+      properties:
+        type:
+          type: string
+          description: Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
+          enum:
+            - urn:area:problem:malformed-request
+            - urn:area:problem:internal
+            - urn:area:problem:invalid-field
+            - urn:area:problem:username-taken
+            - urn:area:problem:email-taken
+          x-enum-varnames:
+            - ProblemMalformedRequest
+            - ProblemInternal
+            - ProblemInvalidField
+            - ProblemUsernameTaken
+            - ProblemEmailTaken
+        code:
+          type: string
+          description: The problem in a short form, which a client maps to a translated message.
+          enum: [malformed_request, internal, invalid_field, username_taken, email_taken]
+          x-enum-varnames: [CodeMalformedRequest, CodeInternal, CodeInvalidField, CodeUsernameTaken, CodeEmailTaken]
+        title:
+          type: string
+          description: A short English summary of the problem type.
+        status:
+          type: integer
+          description: The HTTP status of the answer.
+        detail:
+          type: string
+          description: What was refused, in English.
+        field:
+          type: string
+          description: The request field a `urn:area:problem:invalid-field` is about.
+    SignUp:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          description: >-
+            Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`,
+            `0-9`, `_`, `.` and `-`. Unique whatever its case.
+          example: tristan
+        email:
+          type: string
+          description: >-
+            Where the confirmation is sent. Spaces around it are removed; what remains is one
+            address of at most 254 characters, with no display name. Unique whatever its case.
+          example: tristan@example.com
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+          minLength: 8
+          maxLength: 64
+          description: 8 to 64 characters, kept as sent (spaces included). No other rule.
+    User:
+      type: object
+      required: [id, username, email, confirmed, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        confirmed:
+          type: boolean
+          description: False until the user confirms the account.
+        createdAt:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status]
