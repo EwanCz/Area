@@ -17,7 +17,14 @@ A plan applied step by step leaves traces of the path taken: a helper used once,
 5. **`/simplify` hunts quality, not bugs.** It does not replace the review of `core/code-review.md`.
 6. **Commits stay atomic**: the simplifications go in the commit of the step they simplify, or in a separate `refactor` commit when they cut across steps.
 
+### Code with no caller yet is kept when the issue asks for it
+
+1. **Before removing a field, a method or a stored value because "nothing reads it"**, reread the issue the plan delivers: what it asks the code to keep or answer stays, even when its first reader comes with a later issue.
+2. **Remove it only with the user's yes**, saying which line of the issue it answers.
+
 ## Example
 
 - ❌ **Before (wrong)**: the last step of the plan is done, tests are green, "plan applied" is announced; a helper called from one place and a copied loop remain.
 - ✅ **After (right)**: last step done → `/simplify` → the copied loop is merged into the existing helper → the build, the tests and the linters run on the simplified code → the answer lists what `/simplify` changed.
+- ❌ **Before (wrong)**: `/simplify` removed the services kept by the node registry since nothing read them; the issue said "services are registered: name, description, auth mode", and `about.json` needs them.
+- ✅ **After (right)**: the issue is reread, the services stay, and `Services()` returns them.
