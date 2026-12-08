@@ -110,6 +110,7 @@ Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is 
 
 - Business rules belong to the application server, never to a client.
 - Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler.
+- An error answer is a problem document of RFC 9457 (`application/problem+json`, the `Problem` schema of `back/openapi.yaml`). Its `code` (one of the values `Problem.code` lists, such as `username_taken`) is what a client maps to a translated message, `type` says the same as a `urn:area:problem:<name>`, and `field` names the field a `urn:area:problem:invalid-field` refuses. `detail` is English for developers: a client must not show it as is. A `500` gives no internal reason: the server logs it.
 - Code comments are in English.
 - Every user-facing text of a client is translated in at least two languages, and both clients target WCAG AA.
 - Never commit secrets, `.env` files or build output.

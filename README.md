@@ -16,6 +16,9 @@ You need Docker with Compose. From the root of the repository:
 cp .env.example .env              # then change POSTGRES_PASSWORD
 docker compose up --build -d --wait
 curl http://localhost:8080/api/health   # {"status":"pass"}
+curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/json' \
+  -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'
+                                  # 201 Created, the account with "confirmed":false
 docker compose down               # add -v to also delete the database
 ```
 
