@@ -3,20 +3,75 @@ package about
 import (
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
+	"github.com/EwanCz/Area/back/internal/node"
 )
 
 func GetVersion() string {
 	return "1.0"
 }
 
+// GenerateServices returns every service of the build with its nodes, in the
+// order the registry sorts them, or the problem that stops the registry from
+// being built.
 func GenerateServices() ([]api.AboutService, error) {
-	var json []api.AboutService
-
 	registry, err := connectors.Registry()
-
 	if err != nil {
-		return json, err
+		return nil, err
 	}
 
-	return json, nil
+	registered := registry.Services()
+	services := make([]api.AboutService, 0, len(registered))
+	for _, s := range registered {
+		services = append(services, api.AboutService{
+			Id:          s.ID,
+			Name:        s.Name,
+			Description: s.Description,
+			Auth:        api.AboutServiceAuth(s.Auth),
+			Nodes:       serviceNodes(registry, s.ID),
+		})
+	}
+
+	return services, nil
+}
+
+// serviceNodes describes the nodes of the service serviceID, in the order the
+// registry sorts them.
+func serviceNodes(registry *node.Registry, serviceID string) []api.AboutNode {
+	nodes := registry.ServiceNodes(serviceID)
+	described := make([]api.AboutNode, 0, len(nodes))
+	for _, n := range nodes {
+		described = append(described, describe(n.Definition()))
+	}
+
+	return described
+}
+
+// describe returns the node type d as the document describes it.
+func describe(d node.Definition) api.AboutNode {
+	described := api.AboutNode{
+		Type:        d.Type,
+		Kind:        api.AboutNodeKind(d.Kind),
+		Name:        d.Name,
+		Description: d.Description,
+		Params:      make([]api.AboutParam, 0, len(d.Params)),
+		Keys:        append(make([]string, 0, len(d.Keys)), d.Keys...),
+	}
+	for _, p := range d.Params {
+		described.Params = append(described.Params, api.AboutParam{
+			Name:        p.Name,
+			Type:        api.AboutParamType(p.Type),
+			Required:    p.Required,
+			Secret:      p.Secret,
+			Description: p.Description,
+		})
+	}
+	// Only a trigger announces how it learns that its event happened; the
+	// contract makes the member absent for the other kinds, and the registry
+	// refuses to build a node that declares one it should not have.
+	if d.Kind == node.KindAction {
+		detection := api.AboutNodeDetection(d.Detection)
+		described.Detection = &detection
+	}
+
+	return described
 }

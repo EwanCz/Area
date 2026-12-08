@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/EwanCz/Area/back/cmd/api/internal/about"
 	"github.com/EwanCz/Area/back/internal/api"
 )
 
@@ -28,6 +29,13 @@ func (s *Server) GetHealth(context.Context, api.GetHealthRequestObject) (api.Get
 }
 
 func (s *Server) GetAbout(context.Context, api.GetAboutRequestObject) (api.GetAboutResponseObject, error) {
+	services, err := about.GenerateServices()
+	response := api.GetAbout200JSONResponse{Version: about.GetVersion()}
 
-	return api.GetAbout200JSONResponse{}, nil
+	if err != nil {
+		return response, err
+	}
+	response.Services = services
+
+	return response, nil
 }
