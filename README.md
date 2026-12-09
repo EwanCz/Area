@@ -22,6 +22,17 @@ curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/js
 docker compose down               # add -v to also delete the database
 ```
 
+To log in, the account must be confirmed. Confirmation by email does not exist yet, so confirm it in the database, then keep the session cookie in a file with `-c` and send it back with `-b`:
+
+```bash
+docker compose exec db psql -U area -d area -c "UPDATE users SET confirmed_at = now() WHERE username = 'tristan'"
+curl -c cookies -X POST http://localhost:8080/api/sessions -H 'Content-Type: application/json' \
+  -d '{"username":"tristan","password":"correct horse"}'   # 201, Set-Cookie: area_session=…
+curl -b cookies http://localhost:8080/api/users/me          # 200, the account
+curl -b cookies -c cookies -X DELETE http://localhost:8080/api/sessions/current   # 204
+curl -b cookies http://localhost:8080/api/users/me          # 401: the session is over
+```
+
 | Service | What it is | Reachable at |
 |---|---|---|
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | `http://localhost:8080`, from this machine only; `API_PORT` in `.env` changes the port |
