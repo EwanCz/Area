@@ -38,7 +38,7 @@ describe('SignUpPage', () => {
     expect(requestsOf(server)).toEqual(['GET /api/users/me'])
   })
 
-  it('sends exactly the three fields, trimmed, and says the account must be confirmed', async () => {
+  it('sends exactly the three fields, trimmed, and says the account is ready', async () => {
     const server = fakeServer({
       'GET /api/users/me': anonymous,
       'POST /api/users': () => json(201, { ...user, confirmed: false }),
@@ -49,7 +49,7 @@ describe('SignUpPage', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Account created' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/signup/done')
-    expect(screen.getByText('The account tristan@example.com must be confirmed before you can log in.')).toBeInTheDocument()
+    expect(screen.getByText('The account tristan@example.com is created. You can log in with it now.')).toBeInTheDocument()
     expect(bodyOf(server, 1)).toEqual({
       username: 'tristan',
       email: 'tristan@example.com',

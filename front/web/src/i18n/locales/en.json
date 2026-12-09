@@ -60,7 +60,6 @@
     },
     "submit": "Log in",
     "submitting": "Logging in…",
-    "unconfirmedHelp": "How to confirm it",
     "noAccount": "No account yet?",
     "signUpLink": "Sign up"
   },
@@ -89,8 +88,8 @@
   },
   "signupDone": {
     "title": "Account created",
-    "mustConfirm": "The account {{email}} must be confirmed before you can log in.",
-    "mustConfirmAnonymous": "Your account must be confirmed before you can log in.",
+    "ready": "The account {{email}} is created. You can log in with it now.",
+    "readyAnonymous": "Your account is created. You can log in with it now.",
     "noEmailYet": "Confirmation emails are not sent yet: the link will come in a later version."
   },
   "confirm": {

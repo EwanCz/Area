@@ -49,10 +49,9 @@ describe('LoginPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong username or password.')
     expect(router.state.location.pathname).toBe('/login')
-    expect(screen.queryByRole('link', { name: 'How to confirm it' })).not.toBeInTheDocument()
   })
 
-  it('tells an unconfirmed account to confirm it first', async () => {
+  it('tells an unconfirmed account to confirm it first, on a server that requires it', async () => {
     fakeServer({
       'GET /api/users/me': anonymous,
       'POST /api/sessions': () => problem(403, 'auth.account_unconfirmed'),
@@ -62,7 +61,6 @@ describe('LoginPage', () => {
     await logIn()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your account before logging in.')
-    expect(screen.getByRole('link', { name: 'How to confirm it' })).toHaveAttribute('href', '/signup/done')
   })
 
   it('asks for both fields before sending', async () => {

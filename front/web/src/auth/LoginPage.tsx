@@ -3,17 +3,12 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { ProblemCode } from '../api/generated/areaApi.schemas'
 import { createSession } from '../api/generated/sessions/sessions'
-import { ApiError } from '../api/problem'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { FormField } from '../components/FormField'
 import { Button } from '../components/ui/button'
 import { useSessionChange } from '../session/session'
 import { logInSchema, type LogInValues } from './schemas'
-
-const isUnconfirmed = (error: unknown) =>
-  error instanceof ApiError && error.problem.code === ProblemCode.CodeAuthAccountUnconfirmed
 
 export function LoginPage() {
   const { t } = useTranslation()
@@ -43,13 +38,8 @@ export function LoginPage() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{t('login.title')}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{t('login.subtitle')}</p>
-      <div className="mt-5 space-y-2 empty:hidden">
+      <div className="mt-5 empty:hidden">
         <ErrorMessage error={failure} />
-        {isUnconfirmed(failure) && (
-          <Link className="text-sm font-medium underline underline-offset-4" to="/signup/done">
-            {t('login.unconfirmedHelp')}
-          </Link>
-        )}
       </div>
       <form className="mt-5 space-y-4" noValidate onSubmit={(event) => void onSubmit(event)}>
         <FormField

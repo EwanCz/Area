@@ -12,7 +12,7 @@ export function SignUpDonePage() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{t('signupDone.title')}</h1>
       <p className="mt-3 text-sm">
-        {typeof email === 'string' ? t('signupDone.mustConfirm', { email }) : t('signupDone.mustConfirmAnonymous')}
+        {typeof email === 'string' ? t('signupDone.ready', { email }) : t('signupDone.readyAnonymous')}
       </p>
       <p className="mt-3 text-sm">{t('signupDone.noEmailYet')}</p>
       <Button asChild variant="outline" className="mt-6 w-full">

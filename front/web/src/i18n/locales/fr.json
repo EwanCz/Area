@@ -60,7 +60,6 @@
     },
     "submit": "Se connecter",
     "submitting": "Connexion…",
-    "unconfirmedHelp": "Comment le confirmer",
     "noAccount": "Pas encore de compte ?",
     "signUpLink": "S'inscrire"
   },
@@ -89,8 +88,8 @@
   },
   "signupDone": {
     "title": "Compte créé",
-    "mustConfirm": "Le compte {{email}} doit être confirmé avant que vous puissiez vous connecter.",
-    "mustConfirmAnonymous": "Votre compte doit être confirmé avant que vous puissiez vous connecter.",
+    "ready": "Le compte {{email}} est créé. Vous pouvez vous y connecter dès maintenant.",
+    "readyAnonymous": "Votre compte est créé. Vous pouvez vous y connecter dès maintenant.",
     "noEmailYet": "Les emails de confirmation ne sont pas encore envoyés : le lien arrivera dans une prochaine version."
   },
   "confirm": {
