@@ -53,13 +53,13 @@ GitHub cannot call `localhost`, so in development it reaches your machine throug
 
 It needs an account, and while it runs, everything the API serves is reachable from the internet: stop it when you are done.
 
-To receive real deliveries on your machine (**not yet tried** with a real App):
+To receive real deliveries on your machine (tried on 2026-12-09 with a real App: opening a pull request answered `200` and stored one event):
 
 1. Create an ngrok account, install the agent, then `ngrok config add-authtoken <your token>`.
-2. Start the tunnel to the port of the API (`API_PORT`): `ngrok http 8080`. It prints your domain.
+2. Start the tunnel to the port of the API (`API_PORT`, 8080 by default): `ngrok http 8080`. It prints your domain.
 3. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to `https://<your domain>/api/webhooks/github`, set a webhook secret (`openssl rand -hex 32`), give the repository permission *Pull requests: Read-only* and subscribe to the *Pull request* event.
 4. Put the same secret in `GITHUB_WEBHOOK_SECRET`, then `docker compose up -d --build --wait`.
-5. Install the App on a test repository and open a pull request. `docker compose logs api` shows `webhook received`.
+5. Install the App on a test repository and open a pull request. `docker compose logs api` shows `webhook received service=github delivery=<id> type=github.pull_request_opened duplicate=false`, and `docker compose exec db psql -U area -d area -c 'select service, type from events;'` (user and database from `.env.example`) lists one `github` row of type `github.pull_request_opened`.
 
 GitHub does not send a failed delivery again by itself. You can redeliver one of the past 3 days in the App's settings, *Advanced → Recent deliveries*.
 
