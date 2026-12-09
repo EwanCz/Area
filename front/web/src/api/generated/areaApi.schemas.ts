@@ -6,23 +6,29 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
- * Always `about:blank`; `code` says what went wrong.
+ * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+ * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+ * `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
  */
-export type ProblemType = typeof ProblemType[keyof typeof ProblemType];
+export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
 
-export const ProblemType = {
-  'about:blank': 'about:blank',
+export const ProblemCode = {
+  CodeRequestMalformed: 'request.malformed',
+  CodeRequestInvalidParameter: 'request.invalid_parameter',
+  CodeRouteNotFound: 'route.not_found',
+  CodeMethodNotAllowed: 'method.not_allowed',
+  CodeServerInternal: 'server.internal',
 } as const;
 
 /**
- * One field refused, located by the step of the workflow and its parameter when they apply.
+ * One field refused, located by its name and, in a workflow, by the step it belongs to.
  */
 export interface ProblemField {
-  /** The id of the workflow step the field belongs to. */
+  /** The field refused, a member of the request body or a parameter of a workflow step. */
+  field?: string;
+  /** The id of the workflow step the field belongs to, when the request is a workflow. */
   step?: string;
-  /** The parameter refused. */
-  param?: string;
   /** Why it was refused, in English. */
   detail: string;
 }
@@ -33,19 +39,21 @@ export interface ProblemField {
  * An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
  */
 export interface Problem {
-  /** Always `about:blank`; `code` says what went wrong. */
-  type: ProblemType;
+  /**
+     * Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+     * @pattern ^urn:area:problem:
+     */
+  type: string;
   /** The phrase of the HTTP status, e.g. `Not Found`. */
   title: string;
   /** The HTTP status of the response. */
   status: number;
   /**
      * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
-     * Codes in use: `request.malformed` and `request.invalid_parameter` (400), `route.not_found` (404),
-     * `method.not_allowed` (405), `server.internal` (500).
-     * @pattern ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
+     * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+     * `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
      */
-  code: string;
+  code: ProblemCode;
   /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
   detail: string;
   /** One entry per field refused, sent with a 422. */

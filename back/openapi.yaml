@@ -45,8 +45,9 @@ components:
       properties:
         type:
           type: string
-          enum: ["about:blank"]
-          description: Always `about:blank`; `code` says what went wrong.
+          pattern: '^urn:area:problem:'
+          description: Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+          example: urn:area:problem:route.not_found
         title:
           type: string
           description: The phrase of the HTTP status, e.g. `Not Found`.
@@ -57,11 +58,22 @@ components:
           example: 404
         code:
           type: string
-          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'
           description: |
             Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
-            Codes in use: `request.malformed` and `request.invalid_parameter` (400), `route.not_found` (404),
-            `method.not_allowed` (405), `server.internal` (500).
+            `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+            `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+          enum:
+            - request.malformed
+            - request.invalid_parameter
+            - route.not_found
+            - method.not_allowed
+            - server.internal
+          x-enum-varnames:
+            - CodeRequestMalformed
+            - CodeRequestInvalidParameter
+            - CodeRouteNotFound
+            - CodeMethodNotAllowed
+            - CodeServerInternal
           example: route.not_found
         detail:
           type: string
@@ -74,17 +86,17 @@ components:
             $ref: "#/components/schemas/ProblemField"
     ProblemField:
       type: object
-      description: One field refused, located by the step of the workflow and its parameter when they apply.
+      description: One field refused, located by its name and, in a workflow, by the step it belongs to.
       required: [detail]
       properties:
+        field:
+          type: string
+          description: The field refused, a member of the request body or a parameter of a workflow step.
+          example: to
         step:
           type: string
-          description: The id of the workflow step the field belongs to.
+          description: The id of the workflow step the field belongs to, when the request is a workflow.
           example: node_1
-        param:
-          type: string
-          description: The parameter refused.
-          example: to
         detail:
           type: string
           description: Why it was refused, in English.

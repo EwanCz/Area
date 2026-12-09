@@ -29,15 +29,27 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
-// Defines values for ProblemType.
+// Defines values for ProblemCode.
 const (
-	AboutBlank ProblemType = "about:blank"
+	CodeMethodNotAllowed        ProblemCode = "method.not_allowed"
+	CodeRequestInvalidParameter ProblemCode = "request.invalid_parameter"
+	CodeRequestMalformed        ProblemCode = "request.malformed"
+	CodeRouteNotFound           ProblemCode = "route.not_found"
+	CodeServerInternal          ProblemCode = "server.internal"
 )
 
-// Valid indicates whether the value is a known member of the ProblemType enum.
-func (e ProblemType) Valid() bool {
+// Valid indicates whether the value is a known member of the ProblemCode enum.
+func (e ProblemCode) Valid() bool {
 	switch e {
-	case AboutBlank:
+	case CodeMethodNotAllowed:
+		return true
+	case CodeRequestInvalidParameter:
+		return true
+	case CodeRequestMalformed:
+		return true
+	case CodeRouteNotFound:
+		return true
+	case CodeServerInternal:
 		return true
 	default:
 		return false
@@ -58,12 +70,12 @@ type HealthStatus string
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type Problem struct {
 	// Code Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
-	// Codes in use: `request.malformed` and `request.invalid_parameter` (400), `route.not_found` (404),
-	// `method.not_allowed` (405), `server.internal` (500).
+	// `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+	// `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
 	//
 	//
 	// Example: route.not_found
-	Code string `json:"code"`
+	Code ProblemCode `json:"code"`
 
 	// Detail What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
 	//
@@ -83,26 +95,32 @@ type Problem struct {
 	// Example: Not Found
 	Title string `json:"title"`
 
-	// Type Always `about:blank`; `code` says what went wrong.
-	Type ProblemType `json:"type"`
+	// Type Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+	//
+	// Example: urn:area:problem:route.not_found
+	Type string `json:"type"`
 }
 
-// ProblemType Always `about:blank`; `code` says what went wrong.
-type ProblemType string
+// ProblemCode Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+// `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+// `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+//
+// Example: route.not_found
+type ProblemCode string
 
-// ProblemField One field refused, located by the step of the workflow and its parameter when they apply.
+// ProblemField One field refused, located by its name and, in a workflow, by the step it belongs to.
 type ProblemField struct {
 	// Detail Why it was refused, in English.
 	//
 	// Example: is required
 	Detail string `json:"detail"`
 
-	// Param The parameter refused.
+	// Field The field refused, a member of the request body or a parameter of a workflow step.
 	//
 	// Example: to
-	Param *string `json:"param,omitempty"`
+	Field *string `json:"field,omitempty"`
 
-	// Step The id of the workflow step the field belongs to.
+	// Step The id of the workflow step the field belongs to, when the request is a workflow.
 	//
 	// Example: node_1
 	Step *string `json:"step,omitempty"`

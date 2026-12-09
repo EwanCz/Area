@@ -21,7 +21,7 @@ func NewHandler(s *Server) http.Handler {
 	mux := http.NewServeMux()
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeProblem(w, r, NewError(http.StatusBadRequest, codeMalformed, err.Error()))
+			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestMalformed, err.Error()))
 		},
 		ResponseErrorHandlerFunc: writeProblem,
 	})
@@ -29,7 +29,7 @@ func NewHandler(s *Server) http.Handler {
 		BaseURL:    basePath,
 		BaseRouter: mux,
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeProblem(w, r, NewError(http.StatusBadRequest, codeInvalidParameter, err.Error()))
+			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestInvalidParameter, err.Error()))
 		},
 	})
 	return answerUnmatched(mux)
