@@ -137,6 +137,20 @@ func TestWebhookAnswers(t *testing.T) {
 	}
 }
 
+// The reason a payload cannot be read goes to the log; the answer must not carry
+// what the JSON decoder says, which names the Go types of the server.
+func TestAnUnreadablePayloadIsRefusedWithoutTheDecoderError(t *testing.T) {
+	body := strings.Replace(opened, `"number":7`, `"number":"7"`, 1)
+	rec := deliver(handler(&fakeStore{}), "github", "pull_request", sign(body), strings.NewReader(body))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d (%s), want 400", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "pullRequestEvent") {
+		t.Fatalf("the answer carries the decoder error: %s", rec.Body)
+	}
+}
+
 func TestWithoutASecretTheWebhookIsNotFound(t *testing.T) {
 	h := api.NewHandler(&api.Server{Receivers: connectors.Receivers(func(string) string { return "" })})
 	if rec := deliver(h, "github", "ping", sign(`{}`), strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {

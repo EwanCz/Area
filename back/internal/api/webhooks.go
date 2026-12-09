@@ -71,7 +71,7 @@ func (s *Server) ReceiveWebhook(ctx context.Context, request ReceiveWebhookReque
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "webhook unreadable", "service", request.Service, "err", err)
-		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, err.Error())), nil
+		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "the payload cannot be read; the server log tells why")), nil
 	}
 
 	// Checked here for every service: left to the database, it would answer 503
