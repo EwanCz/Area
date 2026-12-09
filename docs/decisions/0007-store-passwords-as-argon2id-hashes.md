@@ -32,7 +32,7 @@ A password is **8 to 64 characters**, counted as characters, not bytes. It is ke
 ## Consequences
 
 - Every sign-up costs 19 MiB for the length of one hash. Five sign-ups in a row through the API took 21 to 24 ms each, hash included (Intel i7-1355U, a Docker container, 2026-12-08). The sign-up rate limit of SEC-AUTH must bound how many can run at once.
-- The login must parse the PHC string and compare the keys in constant time (`crypto/subtle`). The parameters must be read from the string, never from the current constants.
+- The login parses the PHC string with `users.VerifyPassword` and compares the keys in constant time (`crypto/subtle`). The parameters are read from the string, never from the current constants.
 - The clients show the rule as "8 to 64 characters", and the server alone decides: `openapi.yaml` gives the bounds as `minLength` and `maxLength` of `SignUp.password`.
 - GORM's logger prints the statement of a failed or slow query without its values (`ParameterizedQueries`), so a hash or an email never reaches the logs through it.
 
@@ -44,6 +44,7 @@ A password is **8 to 64 characters**, counted as characters, not bytes. It is ke
 | Two hashes of one password differ | `cd back && go test -run TestHashPasswordSaltsEachHash -v ./internal/users/` | `PASS` |
 | 7 and 65 characters are refused; 8, 64 and 64 two-byte characters are accepted | `cd back && go test -run TestValidateSignUpBounds -v ./internal/users/` | `PASS` |
 | Only the hash is stored | `TEST_DATABASE_URL=… go test -run TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash -v ./internal/users/`, from `back/` | `PASS` |
+| A hash stored with other parameters still verifies | `cd back && go test -run TestVerifyPasswordReadsTheParametersFromTheHash -v ./internal/users/` | `PASS` |
 | Query values never reach the logs | `TEST_DATABASE_URL=… go test -run TestOpenLogsQueriesWithoutTheirValues -v ./internal/database/`, from `back/` | `PASS` |
 
 ## Revisions
