@@ -82,3 +82,17 @@ func TestCheckParams(t *testing.T) {
 func TestFakeReactionKeepsTheContract(t *testing.T) {
 	nodetest.Conformance(t, nodetest.Reaction("send"))
 }
+
+func TestCheckAcceptsEachParameterType(t *testing.T) {
+	// "any" is written as a literal so the test fails on the old code by its
+	// behavior (the type is refused), not by a compile error.
+	for _, typ := range []node.ParamType{"string", "number", "boolean", "any"} {
+		t.Run(string(typ), func(t *testing.T) {
+			d := nodetest.Reaction("send").Def
+			d.Params[0].Type = typ
+			if err := node.Check(d); err != nil {
+				t.Fatalf("Check() = %v, want nil", err)
+			}
+		})
+	}
+}

@@ -41,7 +41,7 @@ func Check(d Definition) error {
 	names := make([]string, len(d.Params))
 	for i, p := range d.Params {
 		names[i] = p.Name
-		if p.Type != TypeString && p.Type != TypeNumber && p.Type != TypeBoolean {
+		if !slices.Contains([]ParamType{TypeString, TypeNumber, TypeBoolean, TypeAny}, p.Type) {
 			errs = append(errs, fmt.Errorf("parameter %q has the unknown type %q", p.Name, p.Type))
 		}
 	}

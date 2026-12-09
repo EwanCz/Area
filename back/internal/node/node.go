@@ -33,6 +33,9 @@ const (
 	TypeString  ParamType = "string"
 	TypeNumber  ParamType = "number"
 	TypeBoolean ParamType = "boolean"
+	// TypeAny accepts a string, a number or a boolean: the operands of a
+	// condition, whose type depends on what the user compares.
+	TypeAny ParamType = "any"
 )
 
 // Param declares one parameter the user fills in the builder.
