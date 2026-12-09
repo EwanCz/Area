@@ -16,7 +16,6 @@ import type {
 
 import type {
   InternalErrorResponse,
-  InvalidFieldResponse,
   MalformedRequestResponse,
   Problem,
   SignUp,
@@ -89,7 +88,7 @@ export type CreateUserMutationResult = NonNullable<Awaited<ReturnType<typeof cre
 /**
  * @summary Sign up with a username, an email and a password
  */
-export const useCreateUser = <TError = MalformedRequestResponse | Problem | InvalidFieldResponse | InternalErrorResponse>(
+export const useCreateUser = <TError = MalformedRequestResponse | Problem | InternalErrorResponse>(
    options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof createUser>>, TError, Key, SignUp, Awaited<ReturnType<typeof createUser>>> & { swrKey?: string }, request?: SecondParameter<typeof apiFetch>}
 ) => {
 

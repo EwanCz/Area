@@ -6,49 +6,63 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
- * Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
- */
-export type ProblemType = typeof ProblemType[keyof typeof ProblemType];
-
-
-export const ProblemType = {
-  ProblemMalformedRequest: 'urn:area:problem:malformed-request',
-  ProblemInternal: 'urn:area:problem:internal',
-  ProblemInvalidField: 'urn:area:problem:invalid-field',
-  ProblemUsernameTaken: 'urn:area:problem:username-taken',
-  ProblemEmailTaken: 'urn:area:problem:email-taken',
-} as const;
-
-/**
- * The problem in a short form, which a client maps to a translated message.
+ * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+ * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+ * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+ * `server.internal` 500. A new code is added to this list before a handler answers it.
  */
 export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
 
 export const ProblemCode = {
-  CodeMalformedRequest: 'malformed_request',
-  CodeInternal: 'internal',
-  CodeInvalidField: 'invalid_field',
-  CodeUsernameTaken: 'username_taken',
-  CodeEmailTaken: 'email_taken',
+  CodeRequestMalformed: 'request.malformed',
+  CodeRequestInvalidParameter: 'request.invalid_parameter',
+  CodeRouteNotFound: 'route.not_found',
+  CodeMethodNotAllowed: 'method.not_allowed',
+  CodeUserUsernameTaken: 'user.username_taken',
+  CodeUserEmailTaken: 'user.email_taken',
+  CodeUserInvalid: 'user.invalid',
+  CodeServerInternal: 'server.internal',
 } as const;
 
 /**
- * An error, as a problem document of RFC 9457, with the extension `code`.
+ * One field refused, located by its name and, in a workflow, by the step it belongs to.
+ */
+export interface ProblemField {
+  /** The field refused, a member of the request body or a parameter of a workflow step. */
+  field?: string;
+  /** The id of the workflow step the field belongs to, when the request is a workflow. */
+  step?: string;
+  /** Why it was refused, in English. */
+  detail: string;
+}
+
+/**
+ * Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+ * Clients choose what to show from `code`, never from `title` or `detail`.
+ * An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
  */
 export interface Problem {
-  /** Identifies the problem, as RFC 9457 asks; `code` says the same in a short form. */
-  type: ProblemType;
-  /** The problem in a short form, which a client maps to a translated message. */
-  code: ProblemCode;
-  /** A short English summary of the problem type. */
+  /**
+     * Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+     * @pattern ^urn:area:problem:
+     */
+  type: string;
+  /** The phrase of the HTTP status, e.g. `Not Found`. */
   title: string;
-  /** The HTTP status of the answer. */
+  /** The HTTP status of the response. */
   status: number;
-  /** What was refused, in English. */
-  detail?: string;
-  /** The request field a `urn:area:problem:invalid-field` is about. */
-  field?: string;
+  /**
+     * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+     * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+     * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+     * `server.internal` 500. A new code is added to this list before a handler answers it.
+     */
+  code: ProblemCode;
+  /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
+  detail: string;
+  /** One entry per field refused, sent with a 422. */
+  errors?: ProblemField[];
 }
 
 export interface SignUp {
@@ -89,17 +103,12 @@ export interface Health {
 }
 
 /**
- * A field breaks its rule (`type` is `urn:area:problem:invalid-field`); `field` names it and `detail` states the rule.
- */
-export type InvalidFieldResponse = Problem;
-
-/**
- * The body is not the JSON the operation expects (`type` is `urn:area:problem:malformed-request`).
+ * The body is not the JSON the operation expects (`code` is `request.malformed`).
  */
 export type MalformedRequestResponse = Problem;
 
 /**
- * The server failed; `detail` gives no internal reason (`type` is `urn:area:problem:internal`).
+ * The server failed (`code` is `server.internal`); `detail` gives no internal reason.
  */
 export type InternalErrorResponse = Problem;
 

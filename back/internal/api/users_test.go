@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,8 +40,9 @@ func postUsers(t *testing.T, h http.Handler, body string) *httptest.ResponseReco
 // problem is decoded with plain types, so the expected values come from
 // openapi.yaml and not from the generated code under test.
 type problem struct {
-	Type, Code, Title, Detail, Field string
-	Status                           int
+	Type, Code, Title, Detail string
+	Status                    int
+	Errors                    []struct{ Field, Detail string }
 }
 
 func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) problem {
@@ -96,8 +98,8 @@ func TestCreateUserAnswers409ForATakenUsernameOrEmail(t *testing.T) {
 		t.Fatalf("first sign-up: status = %d; body %s", rec.Code, rec.Body)
 	}
 	cases := []struct{ name, body, wantType, wantCode string }{
-		{"username", `{"username":"Bob","email":"other@example.com","password":"password1"}`, "urn:area:problem:username-taken", "username_taken"},
-		{"email", `{"username":"alice","email":"BOB@example.com","password":"password1"}`, "urn:area:problem:email-taken", "email_taken"},
+		{"username", `{"username":"Bob","email":"other@example.com","password":"password1"}`, "urn:area:problem:user.username_taken", "user.username_taken"},
+		{"email", `{"username":"alice","email":"BOB@example.com","password":"password1"}`, "urn:area:problem:user.email_taken", "user.email_taken"},
 	}
 	for _, c := range cases {
 		p := decodeProblem(t, postUsers(t, h, c.body), http.StatusConflict)
@@ -118,11 +120,12 @@ func TestCreateUserAnswers422NamingTheFieldWithoutItsValue(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := decodeProblem(t, postUsers(t, h, c.body), http.StatusUnprocessableEntity)
-		if p.Type != "urn:area:problem:invalid-field" || p.Code != "invalid_field" || p.Field != c.wantField || p.Detail == "" {
-			t.Errorf("%s: problem = %+v, want invalid-field on %s with a detail", c.name, p, c.wantField)
+		if p.Type != "urn:area:problem:user.invalid" || p.Code != "user.invalid" ||
+			len(p.Errors) != 1 || p.Errors[0].Field != c.wantField || p.Errors[0].Detail == "" {
+			t.Errorf("%s: problem = %+v, want user.invalid with one error on %s with a detail", c.name, p, c.wantField)
 		}
-		if c.secret != "" && strings.Contains(p.Detail, c.secret) {
-			t.Errorf("%s: detail %q repeats the password", c.name, p.Detail)
+		if c.secret != "" && strings.Contains(fmt.Sprint(p), c.secret) {
+			t.Errorf("%s: problem %+v repeats the password", c.name, p)
 		}
 	}
 }
@@ -139,8 +142,8 @@ func TestCreateUserAnswers400ForABodyThatIsNotTheExpectedJSON(t *testing.T) {
 	}
 	for name, body := range cases {
 		p := decodeProblem(t, postUsers(t, h, body), http.StatusBadRequest)
-		if p.Type != "urn:area:problem:malformed-request" || p.Code != "malformed_request" {
-			t.Errorf("%s: type %q, code %q; want urn:area:problem:malformed-request, malformed_request", name, p.Type, p.Code)
+		if p.Type != "urn:area:problem:request.malformed" || p.Code != "request.malformed" {
+			t.Errorf("%s: type %q, code %q; want urn:area:problem:request.malformed, request.malformed", name, p.Type, p.Code)
 		}
 	}
 }
@@ -164,7 +167,7 @@ func TestCreateUserAnswers500WithoutTheInternalReason(t *testing.T) {
 	rec := postUsers(t, h, `{"username":"bob","email":"bob@example.com","password":"password1"}`)
 	raw := rec.Body.Bytes()
 	p := decodeProblem(t, rec, http.StatusInternalServerError)
-	if p.Type != "urn:area:problem:internal" || p.Code != "internal" || bytes.Contains(raw, []byte("sql")) {
+	if p.Type != "urn:area:problem:server.internal" || p.Code != "server.internal" || bytes.Contains(raw, []byte("sql")) {
 		t.Errorf("body %s, want the internal problem without the database error", raw)
 	}
 }
