@@ -23,6 +23,8 @@ var publicOperations = map[string]bool{
 	"CreateUser":    true,
 	"CreateSession": true,
 	"DeleteSession": true,
+	// A service calls it, authenticated by the signature of its body.
+	"ReceiveWebhook": true,
 }
 
 type callerKey struct{}

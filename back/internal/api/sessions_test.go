@@ -17,11 +17,13 @@ import (
 const logInBody = `{"username":"bob","password":"password1"}`
 
 // newSignedUpHandler serves a database holding bob, unconfirmed, signed up
-// with signUpBody.
-func newSignedUpHandler(t *testing.T) (http.Handler, *gorm.DB) {
+// with signUpBody, from a server that requires confirmation or not.
+func newSignedUpHandler(t *testing.T, requireConfirmation bool) (http.Handler, *gorm.DB) {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	h := NewHandler(&Server{Users: users.NewStore(db)})
+	accounts := users.NewStore(db)
+	accounts.RequireConfirmation = requireConfirmation
+	h := NewHandler(&Server{Users: accounts})
 	if rec := postUsers(t, h, signUpBody); rec.Code != http.StatusCreated {
 		t.Fatalf("sign-up: status = %d; body %s", rec.Code, rec.Body)
 	}
@@ -32,7 +34,7 @@ func newSignedUpHandler(t *testing.T) (http.Handler, *gorm.DB) {
 // answer to bob's login.
 func newLoggedInHandler(t *testing.T) (http.Handler, *httptest.ResponseRecorder) {
 	t.Helper()
-	h, db := newSignedUpHandler(t)
+	h, db := newSignedUpHandler(t, true)
 	// The confirmation route belongs to another issue: the test sets the
 	// column it will set.
 	if err := db.Exec("UPDATE users SET confirmed_at = now()").Error; err != nil {
@@ -135,14 +137,32 @@ func TestCreateSessionAnswersTheSame401ForAnUnknownUsernameAndAWrongPassword(t *
 	}
 }
 
-func TestCreateSessionAnswers403ForAnUnconfirmedAccount(t *testing.T) {
+func TestCreateSessionAnswers403ForAnUnconfirmedAccountWhenConfirmationIsRequired(t *testing.T) {
 	t.Parallel()
-	h, _ := newSignedUpHandler(t)
+	h, _ := newSignedUpHandler(t, true)
 
 	p := decodeProblem(t, send(t, h, http.MethodPost, "/api/sessions", logInBody, nil), http.StatusForbidden)
 	if p.Type != "urn:area:problem:auth.account_unconfirmed" || p.Code != "auth.account_unconfirmed" {
 		t.Errorf("problem = %+v, want auth.account_unconfirmed", p)
 	}
+}
+
+func TestCreateSessionLetsAnUnconfirmedAccountInWhenConfirmationIsNotRequired(t *testing.T) {
+	t.Parallel()
+	h, _ := newSignedUpHandler(t, false)
+
+	rec := send(t, h, http.MethodPost, "/api/sessions", logInBody, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body %s", rec.Code, http.StatusCreated, rec.Body)
+	}
+	var s Session
+	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.User.Username != "bob" || s.User.Confirmed {
+		t.Errorf("session user = %+v, want bob, unconfirmed", s.User)
+	}
+	sessionCookieOf(t, rec)
 }
 
 func TestGetMeAnswersTheAccountOfTheSession(t *testing.T) {

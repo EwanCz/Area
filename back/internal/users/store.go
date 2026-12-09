@@ -23,8 +23,13 @@ var (
 // refuses a row.
 const uniqueViolation = "23505"
 
-// Store reads and writes the table users.
-type Store struct{ db *gorm.DB }
+// Store reads and writes the tables users and sessions.
+type Store struct {
+	db *gorm.DB
+	// RequireConfirmation makes LogIn refuse an account its user has not
+	// confirmed. It is off until a user can confirm an account by email.
+	RequireConfirmation bool
+}
 
 // NewStore returns a Store on db, a database the migrations were applied to.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }

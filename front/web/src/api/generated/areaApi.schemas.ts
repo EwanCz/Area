@@ -10,7 +10,8 @@
  * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
  * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
  * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
- * `server.internal` 500. A new code is added to this list before a handler answers it.
+ * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+ * `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
  */
 export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
@@ -26,6 +27,11 @@ export const ProblemCode = {
   CodeUserUsernameTaken: 'user.username_taken',
   CodeUserEmailTaken: 'user.email_taken',
   CodeUserInvalid: 'user.invalid',
+  CodeWebhookSignatureInvalid: 'webhook.signature_invalid',
+  CodeWebhookNotConfigured: 'webhook.not_configured',
+  CodeWebhookBodyTooLarge: 'webhook.body_too_large',
+  CodeWebhookUnreadable: 'webhook.unreadable',
+  CodeWebhookUnavailable: 'webhook.unavailable',
   CodeServerInternal: 'server.internal',
 } as const;
 
@@ -61,7 +67,8 @@ export interface Problem {
      * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
      * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
      * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
-     * `server.internal` 500. A new code is added to this list before a handler answers it.
+     * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+     * `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
      */
   code: ProblemCode;
   /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */

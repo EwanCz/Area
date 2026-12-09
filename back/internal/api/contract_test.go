@@ -2,6 +2,12 @@ package api
 
 import (
 	"bytes"
+	"cmp"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +21,9 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+
+	"github.com/EwanCz/Area/back/internal/connectors"
+	"github.com/EwanCz/Area/back/internal/events"
 )
 
 // descriptionPath is back/openapi.yaml seen from this package. The test reads
@@ -32,9 +41,11 @@ type contractCase struct {
 	// url of the description included.
 	path string
 	// body is the request body, empty for a request without one. It is sent as
-	// application/json, the only media type the description uses; a route that
-	// ever documents another one adds the media type to this case.
-	body string
+	// contentType, application/json when that is empty.
+	body        string
+	contentType string
+	// header holds the headers the route reads, such as the signature of a webhook.
+	header http.Header
 	// refusedByDescription marks a request the description does not allow,
 	// sent on purpose to call the response that answers such a request (a
 	// malformed body and its 400). The test checks the description refuses it,
@@ -85,7 +96,7 @@ var documentedCases = []contractCase{
 		path:   basePath + "/users",
 		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newSignedUpHandler(t)
+			h, _ := newSignedUpHandler(t, true)
 			return h
 		},
 		wantStatus: http.StatusConflict,
@@ -142,7 +153,7 @@ var documentedCases = []contractCase{
 		path:   basePath + "/sessions",
 		body:   logInBody,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newSignedUpHandler(t)
+			h, _ := newSignedUpHandler(t, true)
 			return h
 		},
 		wantStatus: http.StatusForbidden,
@@ -197,6 +208,52 @@ var documentedCases = []contractCase{
 		},
 		wantStatus: http.StatusInternalServerError,
 	},
+	webhookCase("a signed event", "github", "ping", `{}`, signature(`{}`), http.StatusOK, nil),
+	webhookCase("a signed body that is not JSON", "github", "ping", "payload=x", signature("payload=x"), http.StatusBadRequest, nil),
+	webhookCase("a wrong signature", "github", "ping", `{}`, signature("other"), http.StatusUnauthorized, nil),
+	webhookCase("a service with no webhook", "gitlab", "ping", `{}`, signature(`{}`), http.StatusNotFound, nil),
+	webhookCase("a body one byte over 5 MiB", "github", "ping", strings.Repeat("a", 5*1024*1024+1),
+		signature(strings.Repeat("a", 5*1024*1024+1)), http.StatusRequestEntityTooLarge, nil),
+	webhookCase("an event that cannot be stored", "github", "pull_request", pullRequestOpened, signature(pullRequestOpened),
+		http.StatusServiceUnavailable, errors.New("the database is down")),
+}
+
+const (
+	contractSecret    = "contract secret"
+	pullRequestOpened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
+		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+)
+
+// signature is X-Hub-Signature-256 for body, signed with contractSecret.
+func signature(body string) string {
+	mac := hmac.New(sha256.New, []byte(contractSecret))
+	mac.Write([]byte(body))
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// storeResult is an EventStore that stores nothing and answers err.
+type storeResult struct{ err error }
+
+func (s storeResult) Save(context.Context, *events.Event) (bool, error) { return s.err == nil, s.err }
+
+// webhookCase is a delivery of body to POST /webhooks/{service}, the way GitHub
+// sends it: the description declares the payload as bytes.
+func webhookCase(name, service, event, body, signature string, status int, storeErr error) contractCase {
+	return contractCase{
+		name:        "webhook: " + name,
+		method:      http.MethodPost,
+		path:        basePath + "/webhooks/" + service,
+		body:        body,
+		contentType: "application/octet-stream",
+		header:      http.Header{"X-Hub-Signature-256": {signature}, "X-GitHub-Event": {event}},
+		handler: func(*testing.T) http.Handler {
+			return NewHandler(&Server{
+				Receivers: connectors.Receivers(func(string) string { return contractSecret }),
+				Events:    storeResult{err: storeErr},
+			})
+		},
+		wantStatus: status,
+	}
 }
 
 // validationOptions makes the validator refuse everything the description does
@@ -338,11 +395,18 @@ func responseKey(method, path string, status int) string {
 }
 
 func newContractRequest(c contractCase) *http.Request {
+	var req *http.Request
 	if c.body == "" {
-		return httptest.NewRequest(c.method, c.path, nil)
+		req = httptest.NewRequest(c.method, c.path, nil)
+	} else {
+		req = httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		req.Header.Set("Content-Type", cmp.Or(c.contentType, "application/json"))
 	}
-	req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
-	req.Header.Set("Content-Type", "application/json")
+	for name, values := range c.header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	return req
 }
 

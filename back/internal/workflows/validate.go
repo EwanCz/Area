@@ -5,7 +5,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -95,7 +94,7 @@ func (v *validator) step(s Step, want node.Kind, before scope) {
 	}
 	v.ids[s.ID] = true
 	for _, name := range slices.Sorted(maps.Keys(s.Params)) {
-		if hasNUL(name) || hasNUL(s.Params[name]) {
+		if node.HasNUL(name) || node.HasNUL(s.Params[name]) {
 			v.add(s.ID, name, "holds the character U+0000, which cannot be stored")
 		}
 		eachString(s.Params[name], func(text string) { v.references(s.ID, name, text, before) })
@@ -147,24 +146,6 @@ func (v *validator) references(stepID, param, text string, before scope) {
 			v.add(stepID, param, fmt.Sprintf("%s: step %q publishes no key %q", m[0], parts[1], parts[2]))
 		}
 	}
-}
-
-// hasNUL reports whether v, a value as encoding/json decodes it, holds the
-// character U+0000 in a string or a key.
-func hasNUL(v any) bool {
-	switch v := v.(type) {
-	case string:
-		return strings.ContainsRune(v, 0)
-	case map[string]any:
-		for k, e := range v {
-			if strings.ContainsRune(k, 0) || hasNUL(e) {
-				return true
-			}
-		}
-	case []any:
-		return slices.ContainsFunc(v, hasNUL)
-	}
-	return false
 }
 
 // eachString calls f on every string of v, a value as encoding/json decodes it,

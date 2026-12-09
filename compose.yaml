@@ -32,6 +32,8 @@ services:
     environment:
       <<: *database-env
       API_ADDR: ":8080"
+      REQUIRE_ACCOUNT_CONFIRMATION: ${REQUIRE_ACCOUNT_CONFIRMATION:-false}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
