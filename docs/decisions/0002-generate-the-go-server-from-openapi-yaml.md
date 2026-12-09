@@ -18,6 +18,10 @@ Two established ways keep a Go server and its OpenAPI description in agreement:
 
 This record compares one tool of each kind: `oapi-codegen` (spec first) and `huma` (code first). The facts below come from their documentation at the versions read, `oapi-codegen` v2.8.1 (README) and `huma` v2.39.1 (docs).
 
+## Why this deserved a record
+
+It decides who owns the API contract and in which form, and every route, every handler and both generated clients follow from it. Reversing it means rewriting every handler for another tool and moving the source of truth from `back/openapi.yaml` to the Go code. It affects every member: the back end writes a route in the description before its handler, and the web and mobile members generate their types from it.
+
 ## Options considered
 
 ### Option A – Spec first with `oapi-codegen`
@@ -118,3 +122,4 @@ What the team must now respect:
 - 2026-11-30 – Context and decision reworded as the product's requirements; no change to the decision.
 - 2026-12-01 – Renumbered from 0004 to 0002, so the records are numbered without gaps; no change to the decision.
 - 2026-12-01 – The back-end skeleton pins `oapi-codegen` v2.9.0, which requires Go 1.26 or later to build and for the generated code (this record was written from v2.8.1, which required 1.25); no change to the decision.
+- 2026-12-09 – Added why it deserved a record; no change to the decision.

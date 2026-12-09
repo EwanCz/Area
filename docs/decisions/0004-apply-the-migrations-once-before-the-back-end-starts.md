@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-02
 - **Defended by:** Noah
-- **Linear:** ARE-XX
+- **Linear:** ARE-145
 
 ## Context
 
@@ -16,6 +16,10 @@ Three facts force the answer:
 - **The subject asks for a product "reproducibly buildable and runnable with Docker Compose"**: after `docker compose up`, no manual step.
 
 A server that serves on a half-migrated schema fails in ways nobody can trace, so a failed migration must stop the start-up.
+
+## Why this deserved a record
+
+It decides when the schema changes and which process may change it, for every feature that stores data, under Compose, in the CI and under Kubernetes. A wrong answer leaves a server running on a half-migrated schema, and reversing it changes how every back-end process starts. Every member who adds a table follows it.
 
 ## Options considered
 
@@ -69,3 +73,4 @@ The tests that need a database create one of their own next to the one named by 
 ## Revisions
 
 - 2026-12-02 – First version.
+- 2026-12-09 – Added why it deserved a record, and its Linear issue; no change to the decision.
