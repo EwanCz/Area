@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/node"
@@ -13,13 +13,13 @@ import (
 
 // spy counts its calls and records what its last call received.
 type spy struct {
-	def      node.Definition
-	out      node.Values
-	err      error // returned together with out
-	calls    int
-	params   node.Values
-	hadToken bool
-	token    func(ctx context.Context) (string, error)
+	def    node.Definition
+	out    node.Values
+	err    error // returned together with out
+	calls  int
+	params node.Values
+	token  func(ctx context.Context) (string, error)
+	onCall func() // runs inside Execute, e.g. to cancel the run
 }
 
 func (s *spy) Definition() node.Definition            { return s.def }
@@ -27,8 +27,10 @@ func (s *spy) Validate(node.Values) []node.FieldError { return nil }
 func (s *spy) Execute(ctx context.Context, in node.Input) (node.Values, error) {
 	s.calls++
 	s.params = in.Params
-	s.hadToken = in.Token != nil
 	s.token = in.Token
+	if s.onCall != nil {
+		s.onCall()
+	}
 	return s.out, s.err
 }
 
@@ -83,8 +85,6 @@ func ids(r Result) []string {
 	return out
 }
 
-func equalIDs(got, want []string) bool { return strings.Join(got, ",") == strings.Join(want, ",") }
-
 func TestThenBranchTaken(t *testing.T) {
 	c, a, b := condition(true), reaction("a"), reaction("b")
 	r := registry(t, trigger(), c, a, b)
@@ -100,7 +100,7 @@ func TestThenBranchTaken(t *testing.T) {
 	if a.calls != 1 || b.calls != 0 {
 		t.Fatalf("then calls %d, else calls %d", a.calls, b.calls)
 	}
-	if !equalIDs(ids(res), []string{"trigger", "cond", "n1"}) {
+	if !slices.Equal(ids(res), []string{"trigger", "cond", "n1"}) {
 		t.Fatalf("steps %v", ids(res))
 	}
 }
@@ -130,7 +130,7 @@ func TestBothBranchesNonEmptyRunOnlyChosenInOrder(t *testing.T) {
 			Then: []workflows.Step{step("n1", "fake.a")},
 			Else: []workflows.Step{step("n2", "fake.b"), step("n3", "fake.d")}},
 	}, node.Values{})
-	if !equalIDs(ids(res), []string{"trigger", "cond", "n2", "n3"}) || a.calls != 0 {
+	if !slices.Equal(ids(res), []string{"trigger", "cond", "n2", "n3"}) || a.calls != 0 {
 		t.Fatalf("steps %v, then calls %d", ids(res), a.calls)
 	}
 }
@@ -146,7 +146,7 @@ func TestConditionWithEmptyChosenBranch(t *testing.T) {
 	if res.Status != StatusSucceeded || res.Branch != BranchElse {
 		t.Fatalf("got %+v", res)
 	}
-	if !equalIDs(ids(res), []string{"trigger", "cond"}) || a.calls != 0 {
+	if !slices.Equal(ids(res), []string{"trigger", "cond"}) || a.calls != 0 {
 		t.Fatalf("steps %v", ids(res))
 	}
 }
@@ -162,7 +162,7 @@ func TestSecondNodeFailsThirdNeverRuns(t *testing.T) {
 	if res.Status != StatusFailed || !errors.Is(res.Err, errBoom) {
 		t.Fatalf("got %+v", res)
 	}
-	if c.calls != 0 || !equalIDs(ids(res), []string{"trigger", "n1", "n2"}) {
+	if c.calls != 0 || !slices.Equal(ids(res), []string{"trigger", "n1", "n2"}) {
 		t.Fatalf("steps %v, third calls %d", ids(res), c.calls)
 	}
 	last := res.Steps[len(res.Steps)-1]
@@ -219,7 +219,7 @@ func TestConditionResultMissingOrNotBool(t *testing.T) {
 func TestNoReactionNoCondition(t *testing.T) {
 	e := &Engine{Registry: registry(t, trigger())}
 	res := e.Run(context.Background(), workflows.Definition{Trigger: step("trigger", "fake.trig")}, node.Values{"k": "v"})
-	if res.Status != StatusSucceeded || res.Branch != BranchNone || !equalIDs(ids(res), []string{"trigger"}) {
+	if res.Status != StatusSucceeded || res.Branch != BranchNone || !slices.Equal(ids(res), []string{"trigger"}) {
 		t.Fatalf("got %+v", res)
 	}
 }
@@ -262,23 +262,10 @@ func TestCancelledBeforeFirstStep(t *testing.T) {
 	}
 }
 
-// cancelling is a node that cancels the run while it executes.
-type cancelling struct {
-	def    node.Definition
-	cancel context.CancelFunc
-}
-
-func (c cancelling) Definition() node.Definition { return c.def }
-
-func (c cancelling) Validate(node.Values) []node.FieldError { return nil }
-func (c cancelling) Execute(context.Context, node.Input) (node.Values, error) {
-	c.cancel()
-	return node.Values{}, nil
-}
-
 func TestCancelledBetweenTwoSteps(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	first := cancelling{def: def("fake.first", node.KindReaction), cancel: cancel}
+	first := reaction("first")
+	first.onCall = cancel
 	second := reaction("second")
 	e := &Engine{Registry: registry(t, trigger(), first, second)}
 	res := e.Run(ctx, workflows.Definition{
@@ -288,7 +275,7 @@ func TestCancelledBetweenTwoSteps(t *testing.T) {
 	if res.Status != StatusFailed || !errors.Is(res.Err, context.Canceled) || second.calls != 0 {
 		t.Fatalf("got %+v", res)
 	}
-	if !equalIDs(ids(res), []string{"trigger", "n1"}) {
+	if !slices.Equal(ids(res), []string{"trigger", "n1"}) {
 		t.Fatalf("steps %v", ids(res))
 	}
 }
@@ -330,8 +317,8 @@ func TestTokenByAuthMode(t *testing.T) {
 	if res.Status != StatusSucceeded {
 		t.Fatalf("got %+v", res)
 	}
-	if plain.hadToken || !secure.hadToken {
-		t.Fatalf("token: none-auth %v, oauth2 %v", plain.hadToken, secure.hadToken)
+	if plain.token != nil || secure.token == nil {
+		t.Fatalf("token: none-auth %v, oauth2 %v", plain.token != nil, secure.token != nil)
 	}
 	tok, err := secure.token(context.Background())
 	if err != nil || tok != "tok" || asked != "secure" {
@@ -346,7 +333,7 @@ func TestTokenWithoutSourceErrors(t *testing.T) {
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "secure.send")},
 	}, node.Values{})
-	if !secure.hadToken {
+	if secure.token == nil {
 		t.Fatal("oauth2 node got no Token func")
 	}
 	if _, err := secure.token(context.Background()); err == nil {

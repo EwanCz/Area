@@ -124,26 +124,33 @@ func (e *Engine) Run(ctx context.Context, def workflows.Definition, trigger node
 		return r.fail()
 	}
 	if c := def.Condition; c != nil {
-		keys, ok := r.step(ctx, c.Step)
-		if !ok {
-			return r.fail()
-		}
-		result, isBool := keys[node.ResultKey].(bool)
-		if !isBool {
-			r.res.Err = fmt.Errorf("step %q: %w", c.ID, ErrConditionResult)
-			return r.fail()
-		}
-		branch, chosen := BranchElse, c.Else
-		if result {
-			branch, chosen = BranchThen, c.Then
-		}
-		r.res.Branch = branch
-		if !r.steps(ctx, chosen) {
+		chosen, ok := r.branch(ctx, c)
+		if !ok || !r.steps(ctx, chosen) {
 			return r.fail()
 		}
 	}
 	r.res.Status = StatusSucceeded
 	return r.res
+}
+
+// branch runs the condition and returns the steps of the side it chose, which
+// it records in the result even when that side is empty.
+func (r *run) branch(ctx context.Context, c *workflows.Condition) ([]workflows.Step, bool) {
+	keys, ok := r.step(ctx, c.Step)
+	if !ok {
+		return nil, false
+	}
+	result, isBool := keys[node.ResultKey].(bool)
+	if !isBool {
+		r.res.Err = fmt.Errorf("step %q: %w", c.ID, ErrConditionResult)
+		return nil, false
+	}
+	if result {
+		r.res.Branch = BranchThen
+		return c.Then, true
+	}
+	r.res.Branch = BranchElse
+	return c.Else, true
 }
 
 func (r *run) fail() Result {
@@ -171,12 +178,14 @@ func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
 	}
 	keys, err := r.execute(ctx, s)
 	if err != nil {
-		r.res.Steps = append(r.res.Steps, StepResult{ID: s.ID, Type: s.Type, Err: err})
+		keys = nil // a failing node publishes nothing, whatever it returned
+	}
+	r.res.Steps = append(r.res.Steps, StepResult{ID: s.ID, Type: s.Type, Keys: keys, Err: err})
+	if err != nil {
 		r.res.Err = fmt.Errorf("step %q: %w", s.ID, err)
 		return nil, false
 	}
 	r.published[s.ID] = keys
-	r.res.Steps = append(r.res.Steps, StepResult{ID: s.ID, Type: s.Type, Keys: keys})
 	return keys, true
 }
 
@@ -194,11 +203,7 @@ func (r *run) execute(ctx context.Context, s workflows.Step) (node.Values, error
 	if svc.Auth == node.AuthOAuth2 {
 		in.Token = r.tokenFor(service)
 	}
-	keys, err := n.Execute(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	return keys, nil
+	return n.Execute(ctx, in)
 }
 
 // tokenFor binds the service name, which the node does not know it needs.

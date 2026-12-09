@@ -38,6 +38,30 @@ const (
 	TypeAny ParamType = "any"
 )
 
+// Valid reports whether t is one of the declared parameter types.
+func (t ParamType) Valid() bool {
+	switch t {
+	case TypeString, TypeNumber, TypeBoolean, TypeAny:
+		return true
+	}
+	return false
+}
+
+// TypeOf returns the type of a value in the encoding/json types Values holds,
+// and false for any other Go type or nil. It never returns TypeAny, which
+// describes a parameter, not a value.
+func TypeOf(v any) (ParamType, bool) {
+	switch v.(type) {
+	case string:
+		return TypeString, true
+	case float64:
+		return TypeNumber, true
+	case bool:
+		return TypeBoolean, true
+	}
+	return "", false
+}
+
 // Param declares one parameter the user fills in the builder.
 type Param struct {
 	Name        string

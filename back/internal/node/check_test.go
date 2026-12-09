@@ -107,3 +107,27 @@ func TestMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestTypeOf(t *testing.T) {
+	cases := map[string]struct {
+		v    any
+		want node.ParamType
+		ok   bool
+	}{
+		"string":  {"a", node.TypeString, true},
+		"empty":   {"", node.TypeString, true},
+		"number":  {0.0, node.TypeNumber, true},
+		"boolean": {false, node.TypeBoolean, true},
+		"int":     {1, "", false},
+		"nil":     {nil, "", false},
+		"list":    {[]any{}, "", false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, ok := node.TypeOf(c.v)
+			if got != c.want || ok != c.ok {
+				t.Fatalf("TypeOf(%v) = %q, %v; want %q, %v", c.v, got, ok, c.want, c.ok)
+			}
+		})
+	}
+}

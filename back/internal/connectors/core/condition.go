@@ -47,13 +47,6 @@ const (
 	paramRight    = "right"
 )
 
-// The names of the three value types in messages, as the builder shows them.
-const (
-	typeString  = "string"
-	typeNumber  = "number"
-	typeBoolean = "boolean"
-)
-
 var conditionDefinition = node.Definition{
 	Type:        ServiceID + ".condition",
 	Kind:        node.KindCondition,
@@ -128,28 +121,24 @@ func (Condition) Execute(_ context.Context, in node.Input) (node.Values, error) 
 func result(b bool) node.Values { return node.Values{node.ResultKey: b} }
 
 // operand returns the value of param, refusing an absent one and a Go type the
-// engine never produces (an int would silently never equal a float64).
+// engine never produces (an int would silently never equal a float64). It does
+// not use node.Missing: an empty string is a real operand here, for is_empty
+// and equals.
 func operand(params node.Values, param string) (any, error) {
 	v, ok := params[param]
 	if !ok || v == nil {
 		return nil, fmt.Errorf("%s is missing", param)
 	}
-	switch v.(type) {
-	case string, float64, bool:
-		return v, nil
+	if _, ok := node.TypeOf(v); !ok {
+		return nil, fmt.Errorf("%s has the unsupported type %T", param, v)
 	}
-	return nil, fmt.Errorf("%s has the unsupported type %T", param, v)
+	return v, nil
 }
 
+// typeName names the type of an operand already checked by operand.
 func typeName(v any) string {
-	switch v.(type) {
-	case string:
-		return typeString
-	case float64:
-		return typeNumber
-	default:
-		return typeBoolean
-	}
+	t, _ := node.TypeOf(v)
+	return string(t)
 }
 
 // compare applies op to two operands already known to be string, float64 or
