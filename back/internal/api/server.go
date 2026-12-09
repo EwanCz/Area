@@ -26,7 +26,7 @@ type Server struct {
 // NewHandler returns the HTTP handler that routes every operation of
 // back/openapi.yaml, under basePath, to s.
 func NewHandler(s *Server) http.Handler {
-	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
+	strict := NewStrictHandlerWithOptions(s, []StrictMiddlewareFunc{s.requireSession}, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  malformedRequest,
 		ResponseErrorHandlerFunc: internalError,
 	})

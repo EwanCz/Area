@@ -23,17 +23,13 @@ func newUsersHandler(t *testing.T) http.Handler {
 
 // noDatabaseHandler serves a request that must be refused before the store
 // touches the database: one that reaches it panics on the nil connection.
-func noDatabaseHandler() http.Handler {
+func noDatabaseHandler(*testing.T) http.Handler {
 	return NewHandler(&Server{Users: users.NewStore(nil)})
 }
 
 func postUsers(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/users", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	h.ServeHTTP(rec, req)
-	return rec
+	return send(t, h, http.MethodPost, "/api/users", body, nil)
 }
 
 // problem is decoded with plain types, so the expected values come from
@@ -109,7 +105,7 @@ func TestCreateUserAnswers409ForATakenUsernameOrEmail(t *testing.T) {
 
 func TestCreateUserAnswers422NamingTheFieldWithoutItsValue(t *testing.T) {
 	t.Parallel()
-	h := noDatabaseHandler()
+	h := noDatabaseHandler(t)
 	cases := []struct{ name, body, wantField, secret string }{
 		{"password too short", `{"username":"bob","email":"bob@example.com","password":"seven77"}`, "password", "seven77"},
 		{"password missing", `{"username":"bob","email":"bob@example.com"}`, "password", ""},
@@ -129,7 +125,7 @@ func TestCreateUserAnswers422NamingTheFieldWithoutItsValue(t *testing.T) {
 
 func TestCreateUserAnswers400ForABodyThatIsNotTheExpectedJSON(t *testing.T) {
 	t.Parallel()
-	h := noDatabaseHandler()
+	h := noDatabaseHandler(t)
 	padding := strings.Repeat("a", maxBodyBytes)
 	cases := map[string]string{
 		"empty body":          ``,

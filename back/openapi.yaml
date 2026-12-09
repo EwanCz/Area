@@ -6,11 +6,15 @@ info:
 servers:
   - url: /api
     description: Relative to the address that serves this document, so the same contract holds locally, under Docker Compose and behind the Ingress.
+security:
+  - session: []
 tags:
   - name: health
     description: Whether the API process is up.
   - name: users
     description: Local accounts.
+  - name: sessions
+    description: Logging in and out.
 paths:
   /health:
     get:
@@ -68,8 +72,121 @@ paths:
           $ref: "#/components/responses/InvalidField"
         "500":
           $ref: "#/components/responses/InternalError"
+  /users/me:
+    get:
+      operationId: getMe
+      summary: Read the account of the session
+      tags: [users]
+      responses:
+        "200":
+          description: The account of the session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sessions:
+    post:
+      operationId: createSession
+      summary: Log in with a username and a password
+      description: >-
+        Opens a session of 7 days, whatever the activity, for a confirmed account. The session
+        token is sent only in the `area_session` cookie, which scripts cannot read.
+      tags: [sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogIn"
+      responses:
+        "201":
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: >-
+                `area_session=<token>; Path=/api; Max-Age=604800; HttpOnly; Secure; SameSite=Lax`.
+              required: true
+              schema:
+                type: string
+            Location:
+              description: The session, which `DELETE` ends.
+              schema:
+                type: string
+                enum: [/api/sessions/current]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          description: >-
+            The username is unknown or the password is wrong; the answer is the same for both,
+            so it does not tell which accounts exist (`type` is
+            `urn:area:problem:invalid-credentials`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: >-
+            The password is right but the account is not confirmed yet (`type` is
+            `urn:area:problem:account-unconfirmed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sessions/current:
+    delete:
+      operationId: deleteSession
+      summary: Log out
+      description: >-
+        Ends the session of the `area_session` cookie, if any, and asks the client to drop the
+        cookie. Without a live session it succeeds too: there is nothing left to end.
+      tags: [sessions]
+      security: []
+      parameters:
+        - name: area_session
+          in: cookie
+          required: false
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No session is left; the cookie is dropped.
+          headers:
+            Set-Cookie:
+              description: "`area_session=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Lax`."
+              required: true
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: area_session
+      description: >-
+        The session token `POST /sessions` sets. An operation without `security: []` answers 401
+        without a live session.
   responses:
+    Unauthenticated:
+      description: >-
+        No live session: the cookie is missing, unknown, expired or ended by a logout (`type` is
+        `urn:area:problem:unauthenticated`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     InvalidField:
       description: >-
         A field breaks its rule (`type` is `urn:area:problem:invalid-field`); `field` names it and
@@ -105,17 +222,39 @@ components:
             - urn:area:problem:invalid-field
             - urn:area:problem:username-taken
             - urn:area:problem:email-taken
+            - urn:area:problem:unauthenticated
+            - urn:area:problem:invalid-credentials
+            - urn:area:problem:account-unconfirmed
           x-enum-varnames:
             - ProblemMalformedRequest
             - ProblemInternal
             - ProblemInvalidField
             - ProblemUsernameTaken
             - ProblemEmailTaken
+            - ProblemUnauthenticated
+            - ProblemInvalidCredentials
+            - ProblemAccountUnconfirmed
         code:
           type: string
           description: The problem in a short form, which a client maps to a translated message.
-          enum: [malformed_request, internal, invalid_field, username_taken, email_taken]
-          x-enum-varnames: [CodeMalformedRequest, CodeInternal, CodeInvalidField, CodeUsernameTaken, CodeEmailTaken]
+          enum:
+            - malformed_request
+            - internal
+            - invalid_field
+            - username_taken
+            - email_taken
+            - unauthenticated
+            - invalid_credentials
+            - account_unconfirmed
+          x-enum-varnames:
+            - CodeMalformedRequest
+            - CodeInternal
+            - CodeInvalidField
+            - CodeUsernameTaken
+            - CodeEmailTaken
+            - CodeUnauthenticated
+            - CodeInvalidCredentials
+            - CodeAccountUnconfirmed
         title:
           type: string
           description: A short English summary of the problem type.
@@ -152,6 +291,29 @@ components:
           minLength: 8
           maxLength: 64
           description: 8 to 64 characters, kept as sent (spaces included). No other rule.
+    LogIn:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: Spaces around it are removed; matched whatever its case.
+          example: tristan
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+    Session:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the session ends, 7 days after the login.
     User:
       type: object
       required: [id, username, email, confirmed, createdAt]
