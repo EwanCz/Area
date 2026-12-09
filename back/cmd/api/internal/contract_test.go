@@ -20,7 +20,7 @@ import (
 // descriptionPath is back/openapi.yaml seen from this package. The test reads
 // the committed file, the one the clients are generated from, so a handler
 // cannot drift from the contract without a test saying so.
-const descriptionPath = "../../openapi.yaml"
+const descriptionPath = "../../../openapi.yaml"
 
 // contractCase is one exchange back/openapi.yaml describes: a request the
 // description allows, and the status the server must answer it with. An error
@@ -48,6 +48,12 @@ var documentedCases = []contractCase{
 		name:       "health of a process that serves requests",
 		method:     http.MethodGet,
 		path:       basePath + "/health",
+		wantStatus: http.StatusOK,
+	},
+	{
+		name:       "the catalogue of services this build registers",
+		method:     http.MethodGet,
+		path:       basePath + "/about.json",
 		wantStatus: http.StatusOK,
 	},
 }

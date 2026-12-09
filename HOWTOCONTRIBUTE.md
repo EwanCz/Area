@@ -109,7 +109,7 @@ Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is 
 ### Code
 
 - Business rules belong to the application server, never to a client.
-- Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler, and every response it documents gets a case in `documentedCases` (`back/internal/api/contract_test.go`).
+- Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler, and every response it documents gets a case in `documentedCases` (`back/cmd/api/internal/contract_test.go`).
 - Code comments are in English.
 - Every user-facing text of a client is translated in at least two languages, and both clients target WCAG AA.
 - Never commit secrets, `.env` files or build output.
@@ -138,25 +138,25 @@ docker stop area-test-db
 
 ### The API contract
 
-`back/openapi.yaml` is the contract between the server and the clients, so a test fails when the two disagree. A handler that does not match the generated interface does not compile; `TestContract` (`back/internal/api/contract_test.go`) covers what compiling does not. It calls every exchange the description documents on the handler the server really serves, and checks the request and the response against `back/openapi.yaml` with `kin-openapi`, naming the route and the difference.
+`back/openapi.yaml` is the contract between the server and the clients, so a test fails when the two disagree. A handler that does not match the generated interface does not compile; `TestContract` (`back/cmd/api/internal/contract_test.go`) covers what compiling does not. It calls every exchange the description documents on the handler the server really serves, and checks the request and the response against `back/openapi.yaml` with `kin-openapi`, naming the route and the difference.
 
 `TestContractCoversEveryDocumentedResponse` keeps that coverage complete: it fails when a route or a status of `back/openapi.yaml` has no case in `documentedCases`. Adding a route therefore means adding one case per response it documents, errors included; without it the contract test would stay green while checking nothing about that route.
 
 Observe them:
 
 ```bash
-cd back && go test -run TestContract ./internal/api/
+cd back && go test -run TestContract ./cmd/api/internal/
 ```
 
-→ `ok  github.com/EwanCz/Area/back/internal/api`. Both run inside `make tests` and inside the `back end` job of the CI, on every pull request.
+→ `ok  github.com/EwanCz/Area/back/cmd/api/internal`. Both run inside `make tests` and inside the `back end` job of the CI, on every pull request.
 
 To see them refuse a disagreement, break one on purpose in a scratch checkout:
 
 | Change | Failure |
 |---|---|
-| `GetHealth` (`back/internal/api/server.go`) answers a body without `status` | `GET /api/health: the 200 response does not match openapi.yaml: response body doesn't match schema #/components/schemas/Health: Error at "/status": property "status" is missing` |
-| `GetHealth` answers `503` instead of `200` | `GET /api/health: the 503 response does not match openapi.yaml: status is not supported` |
-| a route is added to `back/openapi.yaml` with no case | `no case of documentedCases calls these responses of openapi.yaml: GET /about.json -> 200` |
+| `GetHealth` (`back/cmd/api/internal/server.go`) answers `api.GetHealth200JSONResponse{}`, leaving `status` empty | `GET /api/health: the 200 response does not match openapi.yaml: response body doesn't match schema #/components/schemas/Health: Error at "/status": value is not one of the allowed values ["pass"]` |
+| `GetHealth` returns an error, so the strict handler answers an undocumented `500` | `GET /api/health: the 500 response does not match openapi.yaml: status is not supported` |
+| a route is added to `back/openapi.yaml` with no case, here `GET /services` | `no case of documentedCases calls these responses of openapi.yaml: GET /services -> 200` |
 
 Every pull request and every push to `main` run the `Checks` workflow (`.github/workflows/checks.yaml`); its last job, `all checks passed`, fails when any check fails. Run the same checks locally before pushing:
 
