@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/webhook"
 )
@@ -57,6 +55,7 @@ type pullRequestEvent struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
 	PullRequest struct {
+		ID    int64  `json:"id"`
 		Title string `json:"title"`
 		User  struct {
 			Login string `json:"login"`
@@ -69,7 +68,9 @@ type pullRequestEvent struct {
 
 // Parse turns an opened pull request into a delivery and ignores every other
 // event. X-GitHub-Event and X-GitHub-Delivery are not covered by the signature,
-// so the body must hold what the event announces.
+// so the body must hold what the event announces, and the id of the occurrence
+// is read from it: pull_request.id is the same in a redelivery, and cannot be
+// changed by someone replaying a signed body.
 func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, error) {
 	// Checked for every event, so that a webhook set to
 	// application/x-www-form-urlencoded fails on its first ping.
@@ -91,18 +92,13 @@ func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, err
 	if e.Action != "opened" {
 		return webhook.Delivery{}, webhook.ErrIgnored
 	}
-	// The id goes into the database as received: GitHub sends a GUID.
-	id, err := uuid.Parse(header.Get("X-GitHub-Delivery"))
-	if err != nil {
-		return webhook.Delivery{}, errors.New("X-GitHub-Delivery is missing or is not a GUID")
-	}
 	pr := e.PullRequest
-	if e.Installation.ID <= 0 || e.Number <= 0 || e.Repository.FullName == "" || pr.User.Login == "" || pr.Base.Ref == "" {
-		return webhook.Delivery{}, errors.New("the pull_request payload lacks installation.id, number, repository.full_name, pull_request.user.login or pull_request.base.ref")
+	if pr.ID <= 0 || e.Installation.ID <= 0 || e.Number <= 0 || e.Repository.FullName == "" || pr.User.Login == "" || pr.Base.Ref == "" {
+		return webhook.Delivery{}, errors.New("the pull_request payload lacks pull_request.id, installation.id, number, repository.full_name, pull_request.user.login or pull_request.base.ref")
 	}
 	return webhook.Delivery{
 		Subscription: strconv.FormatInt(e.Installation.ID, 10),
-		ID:           id.String(),
+		ID:           strconv.FormatInt(pr.ID, 10),
 		Type:         "github.pull_request_opened",
 		Data: node.Values{
 			"repository":  e.Repository.FullName,

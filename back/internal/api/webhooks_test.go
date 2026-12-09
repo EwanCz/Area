@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/dbtest"
@@ -23,9 +25,8 @@ import (
 
 const (
 	secret = "test secret"
-	guid   = "72d3162e-cc78-11e3-81ab-4c9367dc0958"
 	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
 	// 5 MiB, the limit openapi.yaml states.
 	limit = 5242880
 )
@@ -62,7 +63,7 @@ func deliver(h http.Handler, service, event, signature string, body io.Reader) *
 	req := httptest.NewRequest(http.MethodPost, "/api/webhooks/"+service, body)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-GitHub-Event", event)
-	req.Header.Set("X-GitHub-Delivery", guid)
+	req.Header.Set("X-GitHub-Delivery", uuid.NewString())
 	req.Header.Set("X-Hub-Signature-256", signature)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -77,7 +78,7 @@ func TestAValidDeliveryIsStored(t *testing.T) {
 		t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body)
 	}
 	want := []events.Event{{
-		Service: "github", Subscription: "42", ProviderID: guid, Type: "github.pull_request_opened",
+		Service: "github", Subscription: "42", ProviderID: "1001", Type: "github.pull_request_opened",
 		Data: node.Values{"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main"},
 	}}
 	if !reflect.DeepEqual(store.saved, want) {
@@ -143,6 +144,8 @@ func TestWithoutASecretTheWebhookIsNotFound(t *testing.T) {
 	}
 }
 
+// deliver sends a new X-GitHub-Delivery each time, which GitHub does not sign: the
+// second request is a replay of the signed body, and must not be a new event.
 func TestADeliveryReceivedTwiceIsStoredAndQueuedOnce(t *testing.T) {
 	db := dbtest.Open(t)
 	store, err := events.NewStore(db)

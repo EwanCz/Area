@@ -50,26 +50,24 @@ func TestVerifyRefusesAWrongSignature(t *testing.T) {
 }
 
 const (
-	guid   = "72d3162e-cc78-11e3-81ab-4c9367dc0958"
 	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
 )
 
-func headers(event, delivery string) http.Header {
+func headers(event string) http.Header {
 	header := http.Header{}
 	header.Set("X-GitHub-Event", event)
-	header.Set("X-GitHub-Delivery", delivery)
 	return header
 }
 
 func TestParseReadsAnOpenedPullRequest(t *testing.T) {
-	got, err := NewReceiver("s").Parse(headers("pull_request", guid), []byte(opened))
+	got, err := NewReceiver("s").Parse(headers("pull_request"), []byte(opened))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := webhook.Delivery{
 		Subscription: "42",
-		ID:           guid,
+		ID:           "1001",
 		Type:         "github.pull_request_opened",
 		Data: node.Values{
 			"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main",
@@ -88,7 +86,7 @@ func TestParseIgnoresWhatFiresNoTrigger(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewReceiver("s").Parse(headers(tt.event, guid), []byte(tt.body)); !errors.Is(err, webhook.ErrIgnored) {
+			if _, err := NewReceiver("s").Parse(headers(tt.event), []byte(tt.body)); !errors.Is(err, webhook.ErrIgnored) {
 				t.Fatalf("error = %v, want ErrIgnored", err)
 			}
 		})
@@ -96,23 +94,40 @@ func TestParseIgnoresWhatFiresNoTrigger(t *testing.T) {
 }
 
 func TestParseRefusesWhatItCannotRead(t *testing.T) {
-	tests := map[string]struct{ event, delivery, body string }{
-		"form encoded ping":    {"ping", guid, "payload=%7B%7D"},
-		"empty body":           {"pull_request", guid, ""},
-		"no event header":      {"", guid, opened},
-		"no delivery header":   {"pull_request", "", opened},
-		"delivery not a GUID":  {"pull_request", "abc\xff", opened},
-		"wrong type of member": {"pull_request", guid, strings.Replace(opened, `"number":7`, `"number":"7"`, 1)},
-		"an issue sent as a pull request": {"pull_request", guid,
+	tests := map[string]struct{ event, body string }{
+		"form encoded ping":    {"ping", "payload=%7B%7D"},
+		"empty body":           {"pull_request", ""},
+		"no event header":      {"", opened},
+		"no pull request id":   {"pull_request", strings.Replace(opened, `"id":1001,`, "", 1)},
+		"wrong type of member": {"pull_request", strings.Replace(opened, `"number":7`, `"number":"7"`, 1)},
+		"an issue sent as a pull request": {"pull_request",
 			`{"action":"opened","installation":{"id":42},"repository":{"full_name":"a/b"},"issue":{"number":1}}`},
-		"no installation": {"pull_request", guid, strings.Replace(opened, `"installation":{"id":42},`, "", 1)},
+		"no installation": {"pull_request", strings.Replace(opened, `"installation":{"id":42},`, "", 1)},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := NewReceiver("s").Parse(headers(tt.event, tt.delivery), []byte(tt.body))
+			_, err := NewReceiver("s").Parse(headers(tt.event), []byte(tt.body))
 			if err == nil || errors.Is(err, webhook.ErrIgnored) {
 				t.Fatalf("error = %v, want a refusal", err)
 			}
 		})
+	}
+}
+
+// GitHub does not sign X-GitHub-Delivery: an occurrence is identified by what the
+// signed body says, so the header can be anything.
+func TestParseGivesTheSameIDWhateverTheDeliveryHeader(t *testing.T) {
+	var ids []string
+	for _, delivery := range []string{"72d3162e-cc78-11e3-81ab-4c9367dc0958", "another", ""} {
+		header := headers("pull_request")
+		header.Set("X-GitHub-Delivery", delivery)
+		got, err := NewReceiver("s").Parse(header, []byte(opened))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, got.ID)
+	}
+	if ids[0] != "1001" || ids[1] != ids[0] || ids[2] != ids[0] {
+		t.Fatalf("ids = %v, want 1001 every time", ids)
 	}
 }
