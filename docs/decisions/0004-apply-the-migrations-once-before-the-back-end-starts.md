@@ -68,7 +68,7 @@ Run on 2026-12-02 on this branch. Setup: `cp .env.example .env`, then `docker co
 | The check refuses a missing or half-applied migration, and accepts a database that is ahead | `TEST_DATABASE_URL=postgres://… go test ./internal/database/` from `back/` | `TestCheckSchemaNamesOnlyTheMissingMigrations`, `TestCheckSchemaRefusesAMigrationThatStoppedHalfway` and `TestCheckSchemaAcceptsADatabaseThatIsAhead` pass |
 | The API and the worker start only on a migrated database | `TEST_DATABASE_URL=postgres://… go test ./cmd/...` from `back/` | `TestAPIRefusesADatabaseThatWasNeverMigrated` and `TestWorkerRefusesADatabaseThatWasNeverMigrated` pass |
 
-The tests that need a database create one of their own next to the one named by `TEST_DATABASE_URL` (the user needs the `CREATEDB` right) and drop it afterwards; without the variable they are skipped. The CI does not set it yet, so it skips them.
+The tests that need a database create one of their own next to the one named by `TEST_DATABASE_URL` (the user needs the `CREATEDB` right) and drop it afterwards; without the variable they are skipped. The CI sets it, with a PostgreSQL service.
 
 ## Revisions
 

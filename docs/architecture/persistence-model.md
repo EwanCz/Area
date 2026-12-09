@@ -2,6 +2,46 @@
 
 The back end stores its data in one PostgreSQL database ([persistence choice](../technology/persistence.md)). Tables are created only by the migrations of `back/migrations/`, applied by the `migrate` service before the back end starts ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). Each module owns its tables ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md)).
 
+## `users`
+
+Owned by `back/internal/users`. One row per local account, created by `POST /api/users` ([`openapi.yaml`](../../back/openapi.yaml)).
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `username` | `text` | 3 to 32 characters (`CHECK`), unique whatever its case (unique index on `lower(username)`) |
+| `email` | `text` | 3 to 254 characters (`CHECK`), unique whatever its case (unique index on `lower(email)`) |
+| `password_hash` | `text` | the argon2id hash of the password as a PHC string, never the password ([ADR 0007](../decisions/0007-store-passwords-as-argon2id-hashes.md)) |
+| `confirmed_at` | `timestamptz` | `NULL` until the user confirms the account; a new account is unconfirmed |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM when `Store.SignUp` inserts the row |
+
+`Store.SignUp` removes the spaces around the username and the email, then checks the three fields before it inserts anything. A username is letters `A-Z` and `a-z`, digits and `_ . -`; an email is one bare address. The unique indexes, not a read before the insert, decide that a username or an email is taken, so two sign-ups racing for the same name cannot both pass: the second gets `ErrUsernameTaken` or `ErrEmailTaken`, which the API answers `409`.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d users'` lists the seven columns and the two unique indexes `users_username_key` and `users_email_key`.
+- After `curl -X POST localhost:8080/api/users -H 'Content-Type: application/json' -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'` (answer `201`), `docker compose exec db psql -U area -d area -c 'SELECT username, left(password_hash, 31), confirmed_at FROM users'` shows `tristan | $argon2id$v=19$m=19456,t=2,p=1$ |` with an empty `confirmed_at`.
+- `TEST_DATABASE_URL=… go test -v ./internal/users/` (from `back/`): a new account is unconfirmed and stores only the hash (`TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash`); `BOB` after `bob`, and an email in another case, are refused (`TestSignUpRefusesATakenUsernameOrEmailWhateverItsCase`); an invalid field stores nothing (`TestSignUpRefusesAnInvalidFieldBeforeStoringAnything`).
+
+## `sessions`
+
+Owned by `back/internal/users`. One row per open session, created by `POST /api/sessions` and deleted by `DELETE /api/sessions/current` ([`openapi.yaml`](../../back/openapi.yaml)). Why the sessions live here and not in a signed token: [ADR 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md).
+
+| Column | Type | Holds |
+|---|---|---|
+| `token_hash` | `bytea` | primary key, the SHA-256 of the session token; the token itself is only in the client's `area_session` cookie |
+| `user_id` | `uuid` | the user, a foreign key to [`users`](#users); deleting a user deletes their sessions (`ON DELETE CASCADE`) |
+| `created_at` | `timestamptz` | when the user logged in |
+| `expires_at` | `timestamptz` | `created_at` plus `users.SessionLifetime` (7 days), whatever the activity |
+
+`Store.Authenticate` reads the user of a token whose session has not expired, so an expired session is refused even before it is deleted. Each login deletes every expired session (index on `expires_at`), so the table holds about the live sessions without a job of its own. An index on `user_id` serves the cascade.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d sessions'` lists the four columns, the foreign key and the two indexes.
+- After a login (README), `docker compose exec db psql -U area -d area -c "SELECT encode(token_hash, 'hex'), expires_at - created_at FROM sessions"` shows 64 hexadecimal characters and `7 days`, while the cookie holds a 26-character token.
+- `TEST_DATABASE_URL=… go test -v -run 'LogIn|Authenticate|DeletingAUser' ./internal/users/` (from `back/`): only the hash is stored (`TestLogInOpensASessionOfSevenDaysStoringOnlyTheTokenHash`); an unknown, expired or ended session is refused (`TestAuthenticateRefusesAnUnknownAnExpiredOrAnEndedSession`); a login deletes only the expired sessions (`TestLogInRemovesTheExpiredSessionsOnly`); deleting a user ends their sessions (`TestDeletingAUserEndsItsSessions`).
+
 ## `workflows`
 
 Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON column, as n8n keeps a workflow ([n8n database structure](https://docs.n8n.io/hosting/databases/structure)).
@@ -9,7 +49,7 @@ Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON 
 | Column | Type | Holds |
 |---|---|---|
 | `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
-| `user_id` | `uuid` | the owner; **not yet a foreign key**: the migration that creates the users table must add it |
+| `user_id` | `uuid` | the owner, a foreign key to [`users`](#users); deleting a user deletes their workflows (`ON DELETE CASCADE`) |
 | `name` | `text` | 1 to 100 characters, refused by the table otherwise (`CHECK`) |
 | `enabled` | `boolean` | `false` for a new workflow, until its user enables it |
 | `definition` | `jsonb` | the shape of the workflow, below |
@@ -41,4 +81,25 @@ The node types in this example are planned, not yet registered. The references b
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d workflows'` lists the seven columns above.
-- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), and names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`).
+- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`).
+
+## `events`
+
+Owned by `back/internal/events`. One row per occurrence a service reported.
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `service` | `text` | the service id, e.g. `github` |
+| `subscription` | `text` | where the service reports from; for GitHub, the id of the App installation, read in the signed body |
+| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
+| `type` | `text` | the type of the trigger it fires |
+| `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch` |
+| `received_at` | `timestamptz` | set by the database at insert |
+
+`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. Events are not deleted yet; [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) plans 30 days.
+
+### Observe it
+
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the seven columns above and the unique constraint.
+- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.

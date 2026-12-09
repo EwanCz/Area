@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"testing"
@@ -99,5 +100,37 @@ func TestServeLetsRequestInFlightFinish(t *testing.T) {
 	if got := <-status; got != http.StatusOK {
 		t.Fatalf("request in flight got status %d, want %d", got, http.StatusOK)
 	}
+	waitServe(t, done)
+}
+
+func TestServeGivesUpOnABodyThatNeverEnds(t *testing.T) {
+	previous := readTimeout
+	readTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { readTimeout = previous })
+	read := make(chan error, 1)
+	addr, stop, done := startServe(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, err := io.ReadAll(r.Body)
+		read <- err
+	}))
+
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	// One byte of the ten announced, then nothing.
+	if _, err := io.WriteString(conn, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\na"); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-read:
+		if err == nil {
+			t.Fatal("the body was read without an error, want a timeout")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server still waits for the body")
+	}
+	stop()
 	waitServe(t, done)
 }

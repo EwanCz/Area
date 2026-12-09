@@ -1,12 +1,18 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/EwanCz/Area/back/internal/dbtest"
 )
 
 // unreachableURL points at a port nothing listens on: the connection is
@@ -110,5 +116,43 @@ func TestOpenConnectsToARunningDatabase(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := sqlDB.PingContext(context.Background()); err != nil {
 		t.Fatalf("the returned handle does not answer: %v", err)
+	}
+}
+
+func TestOpenLogsQueriesWithoutTheirValues(t *testing.T) {
+	db := connect(t, dbtest.BaseURL(t))
+
+	// GORM asks this filter for the values to print with a failed or slow query.
+	filter, ok := db.Logger.(gorm.ParamsFilter)
+	if !ok {
+		t.Fatalf("the logger %T cannot filter the values of a query", db.Logger)
+	}
+	sql, vars := filter.ParamsFilter(context.Background(), "INSERT INTO users (password_hash) VALUES ($1)", "$argon2id$secret")
+	if sql != "INSERT INTO users (password_hash) VALUES ($1)" || vars != nil {
+		t.Errorf("ParamsFilter() = %q, %v; want the statement alone, without its values", sql, vars)
+	}
+}
+
+func TestOpenLogsAFailedQueryButNotAMissingRow(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	db := connect(t, dbtest.BaseURL(t))
+
+	var row struct{ Relname string }
+	err := db.Table("pg_class").Where("relname = ?", "no_such_relation").Take(&row).Error
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("Take() error = %v, want gorm.ErrRecordNotFound", err)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("a read that found no row logged %q", logs.String())
+	}
+
+	if err := db.Exec("SELECT * FROM no_such_table").Error; err == nil {
+		t.Fatal("a query on a missing table succeeded")
+	}
+	if !strings.Contains(logs.String(), "no_such_table") {
+		t.Errorf("a failed query logged %q, want its statement", logs.String())
 	}
 }

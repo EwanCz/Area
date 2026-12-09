@@ -6,9 +6,17 @@ info:
 servers:
   - url: /api
     description: Relative to the address that serves this document, so the same contract holds locally, under Docker Compose and behind the Ingress.
+security:
+  - session: []
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: users
+    description: Local accounts.
+  - name: sessions
+    description: Logging in and out.
+  - name: webhooks
+    description: Events the services push to the product.
 paths:
   /health:
     get:
@@ -24,7 +32,240 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /users:
+    post:
+      operationId: createUser
+      summary: Sign up with a username, an email and a password
+      description: >-
+        Creates a local account, unconfirmed until its user confirms it. The password is stored
+        only as an argon2id hash and never appears in an answer.
+      tags: [users]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignUp"
+      responses:
+        "201":
+          description: The account was created, unconfirmed.
+          headers:
+            Location:
+              description: Where the account is read once its user is logged in.
+              schema:
+                type: string
+                enum: [/api/users/me]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "409":
+          description: >-
+            The username or the email is already used by another account, whatever its case.
+            `code` says which: `user.username_taken` or `user.email_taken`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: >-
+            A field breaks its rule (`code` is `user.invalid`); the one entry of `errors` names it
+            in `field` and states the rule in `detail`, never the value sent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /users/me:
+    get:
+      operationId: getMe
+      summary: Read the account of the session
+      tags: [users]
+      responses:
+        "200":
+          description: The account of the session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sessions:
+    post:
+      operationId: createSession
+      summary: Log in with a username and a password
+      description: >-
+        Opens a session of 7 days, whatever the activity, for a confirmed account. The session
+        token is sent only in the `area_session` cookie, which scripts cannot read.
+      tags: [sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogIn"
+      responses:
+        "201":
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: >-
+                `area_session=<token>; Path=/api; Max-Age=604800; HttpOnly; Secure; SameSite=Lax`.
+              required: true
+              schema:
+                type: string
+            Location:
+              description: The session, which `DELETE` ends.
+              schema:
+                type: string
+                enum: [/api/sessions/current]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          description: >-
+            The username is unknown or the password is wrong; the answer is the same for both,
+            so it does not tell which accounts exist (`code` is `auth.invalid_credentials`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: >-
+            The password is right but the account is not confirmed yet (`code` is
+            `auth.account_unconfirmed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sessions/current:
+    delete:
+      operationId: deleteSession
+      summary: Log out
+      description: >-
+        Ends the session of the `area_session` cookie, if any, and asks the client to drop the
+        cookie. Without a live session it succeeds too: there is nothing left to end.
+      tags: [sessions]
+      security: []
+      parameters:
+        - name: area_session
+          in: cookie
+          required: false
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No session is left; the cookie is dropped.
+          headers:
+            Set-Cookie:
+              description: "`area_session=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Lax`."
+              required: true
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /webhooks/{service}:
+    post:
+      operationId: receiveWebhook
+      summary: Receive an event a service pushes
+      description: >-
+        Called by the service, never by a client. The signature of the body is the authentication: for github,
+        X-Hub-Signature-256, the HMAC-SHA256 of the body with the webhook secret of the GitHub App. An event that
+        fires a trigger is stored once and queued; the workflows run later, outside this request.
+      tags: [webhooks]
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service that sends the event.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: >-
+          The payload exactly as the service sends it, at most 5 MiB (5242880 bytes). GitHub sends JSON; it is
+          declared as bytes because the signature covers them as received.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The event was received. It was stored, or it was already stored, or it fires no trigger.
+        "400":
+          description: The body is signed but cannot be read, or holds the character U+0000, which cannot be stored (`code` is `webhook.unreadable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The signature is missing or does not match the body. Nothing is stored (`code` is `webhook.signature_invalid`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: No webhook is configured for this service (`code` is `webhook.not_configured`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: The body is larger than 5 MiB (`code` is `webhook.body_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: The event could not be stored. Nothing was stored; the delivery can be sent again (`code` is `webhook.unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: area_session
+      description: >-
+        The session token `POST /sessions` sets. An operation without `security: []` answers 401
+        without a live session.
+  responses:
+    Unauthenticated:
+      description: >-
+        No live session: the cookie is missing, unknown, expired or ended by a logout (`code` is
+        `auth.session_required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MalformedRequest:
+      description: The body is not the JSON the operation expects (`code` is `request.malformed`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: The server failed (`code` is `server.internal`); `detail` gives no internal reason.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   schemas:
     Problem:
       type: object
@@ -51,19 +292,44 @@ components:
           type: string
           description: |
             Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
-            `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
-            `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+            `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+            `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+            `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+            `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+            `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
+            - auth.session_required
+            - auth.invalid_credentials
+            - auth.account_unconfirmed
             - route.not_found
             - method.not_allowed
+            - user.username_taken
+            - user.email_taken
+            - user.invalid
+            - webhook.signature_invalid
+            - webhook.not_configured
+            - webhook.body_too_large
+            - webhook.unreadable
+            - webhook.unavailable
             - server.internal
           x-enum-varnames:
             - CodeRequestMalformed
             - CodeRequestInvalidParameter
+            - CodeAuthSessionRequired
+            - CodeAuthInvalidCredentials
+            - CodeAuthAccountUnconfirmed
             - CodeRouteNotFound
             - CodeMethodNotAllowed
+            - CodeUserUsernameTaken
+            - CodeUserEmailTaken
+            - CodeUserInvalid
+            - CodeWebhookSignatureInvalid
+            - CodeWebhookNotConfigured
+            - CodeWebhookBodyTooLarge
+            - CodeWebhookUnreadable
+            - CodeWebhookUnavailable
             - CodeServerInternal
           example: route.not_found
         detail:
@@ -92,6 +358,70 @@ components:
           type: string
           description: Why it was refused, in English.
           example: is required
+    SignUp:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          description: >-
+            Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`,
+            `0-9`, `_`, `.` and `-`. Unique whatever its case.
+          example: tristan
+        email:
+          type: string
+          description: >-
+            Where the confirmation is sent. Spaces around it are removed; what remains is one
+            address of at most 254 characters, with no display name. Unique whatever its case.
+          example: tristan@example.com
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+          minLength: 8
+          maxLength: 64
+          description: 8 to 64 characters, kept as sent (spaces included). No other rule.
+    LogIn:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: Spaces around it are removed; matched whatever its case.
+          example: tristan
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+    Session:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the session ends, 7 days after the login.
+    User:
+      type: object
+      required: [id, username, email, confirmed, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        confirmed:
+          type: boolean
+          description: False until the user confirms the account.
+        createdAt:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status]
