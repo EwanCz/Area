@@ -118,9 +118,9 @@ ls front/web/dist     # assets  favicon.svg  index.html
 With the stack and `npm run dev` running, open `http://localhost:5173`:
 
 1. A page that needs a session (`/workflows`, or `/`) sends you to **Log in**. Follow **Sign up**.
-2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Account created** says the account must be confirmed first.
+2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Account created** says you can log in with it now.
 3. Sign up again with the same username, in any case: **This username is already taken.** appears under the username field.
-4. Log in: **Confirm your account before logging in.** Confirmation emails are not sent yet, and `/confirm?token=…`, the page the link will open, says so; confirm the account in the database with the `UPDATE` of [Running the stack](#running-the-stack).
+4. Confirmation emails are not sent yet, and `/confirm?token=…`, the page the link will open, says so. An unconfirmed account logs in unless the server sets `REQUIRE_ACCOUNT_CONFIRMATION=true`; then logging in answers **Confirm your account before logging in.** until the account is confirmed in the database, with the `UPDATE` of [Running the stack](#running-the-stack).
 5. Log in with a wrong password, then with an unknown username: both answer **Wrong username or password.**
 6. Log in with the right password: you land on the page step 1 sent you away from, with **Logged in as** and your username in the header. Reloading keeps you logged in, and `document.cookie` in the browser console is empty: the session cookie is `HttpOnly`.
 7. **Log out** brings you back to **Log in**, and `/workflows` asks you to log in again.
