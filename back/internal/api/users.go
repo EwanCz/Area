@@ -28,10 +28,16 @@ func (s *Server) CreateUser(ctx context.Context, req CreateUserRequestObject) (C
 		return nil, err
 	}
 	return CreateUser201JSONResponse{
-		Body: User{
-			Id: u.ID, Username: u.Username, Email: u.Email,
-			Confirmed: u.Confirmed(), CreatedAt: u.CreatedAt,
-		},
+		Body:    userBody(u),
 		Headers: CreateUser201ResponseHeaders{Location: new(meLocation)},
 	}, nil
+}
+
+func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponseObject, error) {
+	return GetMe200JSONResponse(userBody(caller(ctx))), nil
+}
+
+// userBody is u as the API shows it: without its password hash.
+func userBody(u users.User) User {
+	return User{Id: u.ID, Username: u.Username, Email: u.Email, Confirmed: u.Confirmed(), CreatedAt: u.CreatedAt}
 }

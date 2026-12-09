@@ -1,8 +1,10 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -128,5 +130,29 @@ func TestOpenLogsQueriesWithoutTheirValues(t *testing.T) {
 	sql, vars := filter.ParamsFilter(context.Background(), "INSERT INTO users (password_hash) VALUES ($1)", "$argon2id$secret")
 	if sql != "INSERT INTO users (password_hash) VALUES ($1)" || vars != nil {
 		t.Errorf("ParamsFilter() = %q, %v; want the statement alone, without its values", sql, vars)
+	}
+}
+
+func TestOpenLogsAFailedQueryButNotAMissingRow(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	db := connect(t, dbtest.BaseURL(t))
+
+	var row struct{ Relname string }
+	err := db.Table("pg_class").Where("relname = ?", "no_such_relation").Take(&row).Error
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("Take() error = %v, want gorm.ErrRecordNotFound", err)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("a read that found no row logged %q", logs.String())
+	}
+
+	if err := db.Exec("SELECT * FROM no_such_table").Error; err == nil {
+		t.Fatal("a query on a missing table succeeded")
+	}
+	if !strings.Contains(logs.String(), "no_such_table") {
+		t.Errorf("a failed query logged %q, want its statement", logs.String())
 	}
 }

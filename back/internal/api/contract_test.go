@@ -76,7 +76,7 @@ var documentedCases = []contractCase{
 		path:                 basePath + "/users",
 		body:                 `username=bob`,
 		refusedByDescription: true,
-		handler:              func(*testing.T) http.Handler { return noDatabaseHandler() },
+		handler:              noDatabaseHandler,
 		wantStatus:           http.StatusBadRequest,
 	},
 	{
@@ -85,10 +85,7 @@ var documentedCases = []contractCase{
 		path:   basePath + "/users",
 		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
 		handler: func(t *testing.T) http.Handler {
-			h := newUsersHandler(t)
-			if rec := postUsers(t, h, signUpBody); rec.Code != http.StatusCreated {
-				t.Fatalf("first sign-up: status = %d; body %s", rec.Code, rec.Body)
-			}
+			h, _ := newSignedUpHandler(t)
 			return h
 		},
 		wantStatus: http.StatusConflict,
@@ -100,7 +97,7 @@ var documentedCases = []contractCase{
 		method:     http.MethodPost,
 		path:       basePath + "/users",
 		body:       `{"username":"bo b","email":"bob@example.com","password":"password1"}`,
-		handler:    func(*testing.T) http.Handler { return noDatabaseHandler() },
+		handler:    noDatabaseHandler,
 		wantStatus: http.StatusUnprocessableEntity,
 	},
 	{
@@ -109,6 +106,95 @@ var documentedCases = []contractCase{
 		path:       basePath + "/users",
 		body:       signUpBody,
 		handler:    closedDatabaseHandler,
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:   "login of a confirmed account",
+		method: http.MethodPost,
+		path:   basePath + "/sessions",
+		body:   logInBody,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := newLoggedInHandler(t)
+			return h
+		},
+		wantStatus: http.StatusCreated,
+	},
+	{
+		name:                 "login with a body that is not JSON",
+		method:               http.MethodPost,
+		path:                 basePath + "/sessions",
+		body:                 `username=bob`,
+		refusedByDescription: true,
+		handler:              noDatabaseHandler,
+		wantStatus:           http.StatusBadRequest,
+	},
+	{
+		name:       "login of an unknown username",
+		method:     http.MethodPost,
+		path:       basePath + "/sessions",
+		body:       logInBody,
+		handler:    newUsersHandler,
+		wantStatus: http.StatusUnauthorized,
+	},
+	{
+		name:   "login of an unconfirmed account",
+		method: http.MethodPost,
+		path:   basePath + "/sessions",
+		body:   logInBody,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := newSignedUpHandler(t)
+			return h
+		},
+		wantStatus: http.StatusForbidden,
+	},
+	{
+		name:       "login while the database fails",
+		method:     http.MethodPost,
+		path:       basePath + "/sessions",
+		body:       logInBody,
+		handler:    closedDatabaseHandler,
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:   "account of the session",
+		method: http.MethodGet,
+		path:   basePath + "/users/me",
+		handler: func(t *testing.T) http.Handler {
+			h, login := newLoggedInHandler(t)
+			return withSessionCookie(h, sessionCookieOf(t, login).Value)
+		},
+		wantStatus: http.StatusOK,
+	},
+	{
+		name:       "account without a session",
+		method:     http.MethodGet,
+		path:       basePath + "/users/me",
+		handler:    noDatabaseHandler,
+		wantStatus: http.StatusUnauthorized,
+	},
+	{
+		name:   "account while the database fails",
+		method: http.MethodGet,
+		path:   basePath + "/users/me",
+		handler: func(t *testing.T) http.Handler {
+			return withSessionCookie(closedDatabaseHandler(t), "any token")
+		},
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:       "logout without a session",
+		method:     http.MethodDelete,
+		path:       basePath + "/sessions/current",
+		handler:    noDatabaseHandler,
+		wantStatus: http.StatusNoContent,
+	},
+	{
+		name:   "logout while the database fails",
+		method: http.MethodDelete,
+		path:   basePath + "/sessions/current",
+		handler: func(t *testing.T) http.Handler {
+			return withSessionCookie(closedDatabaseHandler(t), "any token")
+		},
 		wantStatus: http.StatusInternalServerError,
 	},
 }

@@ -5,8 +5,10 @@
  * HTTP API of the AREA application server, the contract between the server and the web and mobile clients.
  * OpenAPI spec version: 0.1.0
  */
+import useSwr from 'swr';
 import type {
-  Key
+  Key,
+  SWRConfiguration
 } from 'swr';
 
 import useSWRMutation from 'swr/mutation';
@@ -19,6 +21,7 @@ import type {
   MalformedRequestResponse,
   Problem,
   SignUp,
+  UnauthenticatedResponse,
   User
 } from '../areaApi.schemas';
 
@@ -98,6 +101,54 @@ export const useCreateUser = <TError = MalformedRequestResponse | Problem | Inte
   const swrFn = getCreateUserMutationFetcher(requestOptions);
 
   const query = useSWRMutation(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+export const getGetMeUrl = () => {
+
+
+
+
+  return `/api/users/me`
+}
+
+/**
+ * @summary Read the account of the session
+ */
+export const getMe = async ( options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
+
+  return apiFetch<User>(getGetMeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getGetMeKey = () => [`/api/users/me`] as const;
+
+export type GetMeQueryResult = NonNullable<Awaited<ReturnType<typeof getMe>>>
+
+/**
+ * @summary Read the account of the session
+ */
+export const useGetMe = <TError = UnauthenticatedResponse | InternalErrorResponse>(
+   options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof getMe>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof apiFetch> }
+) => {
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const isEnabled = swrOptions?.enabled !== false
+  const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getGetMeKey() : null);
+  const swrFn = () => getMe(requestOptions)
+
+  const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
 
   return {
     swrKey,
