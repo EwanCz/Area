@@ -17,6 +17,9 @@ export const ProblemType = {
   ProblemInvalidField: 'urn:area:problem:invalid-field',
   ProblemUsernameTaken: 'urn:area:problem:username-taken',
   ProblemEmailTaken: 'urn:area:problem:email-taken',
+  ProblemUnauthenticated: 'urn:area:problem:unauthenticated',
+  ProblemInvalidCredentials: 'urn:area:problem:invalid-credentials',
+  ProblemAccountUnconfirmed: 'urn:area:problem:account-unconfirmed',
 } as const;
 
 /**
@@ -31,6 +34,9 @@ export const ProblemCode = {
   CodeInvalidField: 'invalid_field',
   CodeUsernameTaken: 'username_taken',
   CodeEmailTaken: 'email_taken',
+  CodeUnauthenticated: 'unauthenticated',
+  CodeInvalidCredentials: 'invalid_credentials',
+  CodeAccountUnconfirmed: 'account_unconfirmed',
 } as const;
 
 /**
@@ -64,6 +70,12 @@ export interface SignUp {
   password: string;
 }
 
+export interface LogIn {
+  /** Spaces around it are removed; matched whatever its case. */
+  username: string;
+  password: string;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -71,6 +83,12 @@ export interface User {
   /** False until the user confirms the account. */
   confirmed: boolean;
   createdAt: string;
+}
+
+export interface Session {
+  user: User;
+  /** When the session ends, 7 days after the login. */
+  expiresAt: string;
 }
 
 /**
@@ -87,6 +105,11 @@ export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
 }
+
+/**
+ * No live session: the cookie is missing, unknown, expired or ended by a logout (`type` is `urn:area:problem:unauthenticated`).
+ */
+export type UnauthenticatedResponse = Problem;
 
 /**
  * A field breaks its rule (`type` is `urn:area:problem:invalid-field`); `field` names it and `detail` states the rule.
