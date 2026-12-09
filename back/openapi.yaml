@@ -9,6 +9,8 @@ servers:
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: users
+    description: Local accounts.
 paths:
   /health:
     get:
@@ -24,7 +26,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /users:
+    post:
+      operationId: createUser
+      summary: Sign up with a username, an email and a password
+      description: >-
+        Creates a local account, unconfirmed until its user confirms it. The password is stored
+        only as an argon2id hash and never appears in an answer.
+      tags: [users]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignUp"
+      responses:
+        "201":
+          description: The account was created, unconfirmed.
+          headers:
+            Location:
+              description: Where the account is read once its user is logged in.
+              schema:
+                type: string
+                enum: [/api/users/me]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "409":
+          description: >-
+            The username or the email is already used by another account, whatever its case.
+            `code` says which: `user.username_taken` or `user.email_taken`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: >-
+            A field breaks its rule (`code` is `user.invalid`); the one entry of `errors` names it
+            in `field` and states the rule in `detail`, never the value sent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
+  responses:
+    MalformedRequest:
+      description: The body is not the JSON the operation expects (`code` is `request.malformed`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: The server failed (`code` is `server.internal`); `detail` gives no internal reason.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   schemas:
     Problem:
       type: object
@@ -52,18 +115,25 @@ components:
           description: |
             Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
             `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
-            `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+            `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+            `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
             - route.not_found
             - method.not_allowed
+            - user.username_taken
+            - user.email_taken
+            - user.invalid
             - server.internal
           x-enum-varnames:
             - CodeRequestMalformed
             - CodeRequestInvalidParameter
             - CodeRouteNotFound
             - CodeMethodNotAllowed
+            - CodeUserUsernameTaken
+            - CodeUserEmailTaken
+            - CodeUserInvalid
             - CodeServerInternal
           example: route.not_found
         detail:
@@ -92,6 +162,47 @@ components:
           type: string
           description: Why it was refused, in English.
           example: is required
+    SignUp:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          description: >-
+            Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`,
+            `0-9`, `_`, `.` and `-`. Unique whatever its case.
+          example: tristan
+        email:
+          type: string
+          description: >-
+            Where the confirmation is sent. Spaces around it are removed; what remains is one
+            address of at most 254 characters, with no display name. Unique whatever its case.
+          example: tristan@example.com
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+          minLength: 8
+          maxLength: 64
+          description: 8 to 64 characters, kept as sent (spaces included). No other rule.
+    User:
+      type: object
+      required: [id, username, email, confirmed, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        confirmed:
+          type: boolean
+          description: False until the user confirms the account.
+        createdAt:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status]

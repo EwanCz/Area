@@ -8,7 +8,8 @@
 /**
  * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
  * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
- * `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+ * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+ * `server.internal` 500. A new code is added to this list before a handler answers it.
  */
 export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
@@ -18,6 +19,9 @@ export const ProblemCode = {
   CodeRequestInvalidParameter: 'request.invalid_parameter',
   CodeRouteNotFound: 'route.not_found',
   CodeMethodNotAllowed: 'method.not_allowed',
+  CodeUserUsernameTaken: 'user.username_taken',
+  CodeUserEmailTaken: 'user.email_taken',
+  CodeUserInvalid: 'user.invalid',
   CodeServerInternal: 'server.internal',
 } as const;
 
@@ -51,13 +55,36 @@ export interface Problem {
   /**
      * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
      * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
-     * `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+     * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+     * `server.internal` 500. A new code is added to this list before a handler answers it.
      */
   code: ProblemCode;
   /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
   detail: string;
   /** One entry per field refused, sent with a 422. */
   errors?: ProblemField[];
+}
+
+export interface SignUp {
+  /** Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`. Unique whatever its case. */
+  username: string;
+  /** Where the confirmation is sent. Spaces around it are removed; what remains is one address of at most 254 characters, with no display name. Unique whatever its case. */
+  email: string;
+  /**
+     * 8 to 64 characters, kept as sent (spaces included). No other rule.
+     * @minLength 8
+     * @maxLength 64
+     */
+  password: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  /** False until the user confirms the account. */
+  confirmed: boolean;
+  createdAt: string;
 }
 
 /**
@@ -74,4 +101,14 @@ export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
 }
+
+/**
+ * The body is not the JSON the operation expects (`code` is `request.malformed`).
+ */
+export type MalformedRequestResponse = Problem;
+
+/**
+ * The server failed (`code` is `server.internal`); `detail` gives no internal reason.
+ */
+export type InternalErrorResponse = Problem;
 

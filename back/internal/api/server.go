@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+
+	"github.com/EwanCz/Area/back/internal/users"
 )
 
 // basePath prefixes every route of back/openapi.yaml, as its server URL
@@ -10,8 +12,14 @@ import (
 // the API and everything else to the web client.
 const basePath = "/api"
 
+// maxBodyBytes bounds a request body, so a client cannot make the server read
+// and decode an unbounded one. A longer body fails to decode and answers 400.
+const maxBodyBytes = 64 << 10
+
 // Server implements the operations of back/openapi.yaml.
-type Server struct{}
+type Server struct {
+	Users *users.Store
+}
 
 // NewHandler returns the HTTP handler that routes every operation of
 // back/openapi.yaml, under basePath, to s. Every error it answers is a problem
@@ -32,7 +40,7 @@ func NewHandler(s *Server) http.Handler {
 			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestInvalidParameter, err.Error()))
 		},
 	})
-	return answerUnmatched(mux)
+	return http.MaxBytesHandler(answerUnmatched(mux), maxBodyBytes)
 }
 
 // GetHealth answers as soon as the API process serves requests. It checks no

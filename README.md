@@ -34,6 +34,9 @@ From the root of the repository:
 ```bash
 docker compose up --build -d --wait     # exits 0 once db and api are healthy
 curl http://localhost:8080/api/health   # {"status":"pass"}
+curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/json' \
+  -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'
+                                  # 201 Created, the account with "confirmed":false
 docker compose down                     # add -v to also delete the database
 ```
 
