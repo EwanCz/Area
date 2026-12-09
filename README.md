@@ -23,6 +23,7 @@ Then set `POSTGRES_PASSWORD` in `.env`, with **letters, digits and `-` only** ([
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
 | `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true`: an unconfirmed account cannot log in (`403`). `false` or unset (default): it can, until confirmation emails exist. Any other value stops the API at start-up; its log says `account confirmation required=false` or `required=true` |
+| `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
 
 ### Services and their OAuth apps
 

@@ -15,12 +15,12 @@ What we want to learn: how a durable job queue hands work between processes with
 
 ## Acceptance criteria
 
-None is implemented yet. "How to observe it" is the planned demonstration.
+None is fully met yet. For a row not yet implemented, "How to observe it" is the planned demonstration.
 
 | Acceptance criterion | How to observe it | Proof |
 |---|---|---|
-| Workflow execution continues outside the request that triggered it, which answers before the work is finished. | Not yet implemented. Planned: triggering a run answers `202` with a run id at once; the run then moves from queued to running to done. | Not yet |
-| An existing broker or job queue carries pending work, and the choice is justified. | Not yet implemented. Planned: the queue service in Docker Compose, and the record that compares the options. | Not yet |
+| Workflow execution continues outside the request that triggered it, which answers before the work is finished. | Partly: a webhook is answered `200` once its event and job are stored, and nothing else runs in the request. Not yet: the worker that runs the workflow. | `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce`, [overview](../architecture/overview.md#receiving-a-webhook) |
+| An existing broker or job queue carries pending work, and the choice is justified. | Partly: River keeps the jobs in the `db` service, and `docker compose exec db psql -U area -d area -c 'select kind, state from river_job'` shows them. The record is still proposed. | [ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md) |
 | A worker separate from the application server can be stopped, work queued, then restarted without losing that work. | Not yet implemented. Planned: `docker compose stop worker`, trigger runs, see them queued, `docker compose start worker`, see every run finish. | Not yet |
 | Third party waits are bounded by documented timeouts. | Not yet implemented. Planned: a timeout table in the docs, and a test against a fake API that never answers. | Not yet |
 | Worker capacity can be changed through configuration rather than source modification. | Not yet implemented. Planned: change the worker concurrency variable, or `docker compose up --scale worker=3`, with no code change. | Not yet |
