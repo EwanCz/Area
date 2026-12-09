@@ -12,8 +12,7 @@ import type {
 } from 'swr';
 
 import type {
-  Health,
-  InternalErrorResponse
+  Health
 } from '../areaApi.schemas';
 
 import { apiFetch } from '../../fetcher';
@@ -57,7 +56,7 @@ export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHeal
 /**
  * @summary Tell whether the API process is up
  */
-export const useGetHealth = <TError = InternalErrorResponse>(
+export const useGetHealth = <TError = unknown>(
    options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof getHealth>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof apiFetch> }
 ) => {
   const {swr: swrOptions, request: requestOptions} = options ?? {}

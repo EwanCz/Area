@@ -126,11 +126,6 @@ type ProblemField struct {
 	Step *string `json:"step,omitempty"`
 }
 
-// InternalError Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
-// Clients choose what to show from `code`, never from `title` or `detail`.
-// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
-type InternalError = Problem
-
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetHealth Tell whether the API process is up
@@ -286,8 +281,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
-type InternalErrorApplicationProblemPlusJSONResponse Problem
-
 type GetHealthRequestObject struct {
 }
 
@@ -305,22 +298,6 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetHealth500ApplicationProblemPlusJSONResponse struct {
-	InternalErrorApplicationProblemPlusJSONResponse
-}
-
-func (response GetHealth500ApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }

@@ -24,16 +24,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
-        "500":
-          $ref: "#/components/responses/InternalError"
 components:
-  responses:
-    InternalError:
-      description: The server failed; the cause is logged, never sent.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
   schemas:
     Problem:
       type: object

@@ -75,8 +75,3 @@ export interface Health {
   status: HealthStatus;
 }
 
-/**
- * The server failed; the cause is logged, never sent.
- */
-export type InternalErrorResponse = Problem;
-

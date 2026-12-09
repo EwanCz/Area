@@ -5,3 +5,7 @@ generate:
   models: true
   std-http-server: true
   strict-server: true
+output-options:
+  # Keep the Problem schema while no operation references it yet: every error
+  # the API answers is written from its generated types.
+  skip-prune: true
