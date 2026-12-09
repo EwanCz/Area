@@ -32,6 +32,7 @@ services:
     environment:
       <<: *database-env
       API_ADDR: ":8080"
+      REQUIRE_ACCOUNT_CONFIRMATION: ${REQUIRE_ACCOUNT_CONFIRMATION:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully

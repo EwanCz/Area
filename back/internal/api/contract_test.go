@@ -85,7 +85,7 @@ var documentedCases = []contractCase{
 		path:   basePath + "/users",
 		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newSignedUpHandler(t)
+			h, _ := newSignedUpHandler(t, true)
 			return h
 		},
 		wantStatus: http.StatusConflict,
@@ -142,7 +142,7 @@ var documentedCases = []contractCase{
 		path:   basePath + "/sessions",
 		body:   logInBody,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newSignedUpHandler(t)
+			h, _ := newSignedUpHandler(t, true)
 			return h
 		},
 		wantStatus: http.StatusForbidden,

@@ -90,6 +90,7 @@ func TestLogInAnswersTheSameForAnUnknownUsernameAndAWrongPassword(t *testing.T) 
 func TestLogInRefusesAnUnconfirmedAccountOnlyAfterTheRightPassword(t *testing.T) {
 	t.Parallel()
 	store, db := newStore(t)
+	store.RequireConfirmation = true
 	signUp(t, store, db, false)
 
 	if _, err := store.LogIn(t.Context(), "bob", "correct horse"); !errors.Is(err, users.ErrUnconfirmed) {
@@ -101,6 +102,24 @@ func TestLogInRefusesAnUnconfirmedAccountOnlyAfterTheRightPassword(t *testing.T)
 	var n int64
 	if err := db.Table("sessions").Count(&n).Error; err != nil || n != 0 {
 		t.Errorf("sessions = %d, %v; want none", n, err)
+	}
+}
+
+// Until accounts can be confirmed by email, a Store lets them in unconfirmed.
+func TestLogInOpensASessionForAnUnconfirmedAccountUnlessConfirmationIsRequired(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	u := signUp(t, store, db, false)
+
+	login, err := store.LogIn(t.Context(), "bob", "correct horse")
+	if err != nil {
+		t.Fatalf("LogIn() error = %v, want a session", err)
+	}
+	if login.User.ID != u.ID || login.User.Confirmed() {
+		t.Errorf("LogIn() user = %+v, want bob, still unconfirmed", login.User)
+	}
+	if _, err := store.Authenticate(t.Context(), login.Token); err != nil {
+		t.Errorf("Authenticate() error = %v, want bob's session", err)
 	}
 }
 

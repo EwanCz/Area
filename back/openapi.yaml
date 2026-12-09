@@ -99,8 +99,9 @@ paths:
       operationId: createSession
       summary: Log in with a username and a password
       description: >-
-        Opens a session of 7 days, whatever the activity, for a confirmed account. The session
-        token is sent only in the `area_session` cookie, which scripts cannot read.
+        Opens a session of 7 days, whatever the activity. An unconfirmed account is let in unless
+        the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION`, off by default). The
+        session token is sent only in the `area_session` cookie, which scripts cannot read.
       tags: [sessions]
       security: []
       requestBody:
@@ -140,8 +141,8 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "403":
           description: >-
-            The password is right but the account is not confirmed yet (`code` is
-            `auth.account_unconfirmed`).
+            The password is right but the account is not confirmed yet, and the server requires
+            confirmation (`code` is `auth.account_unconfirmed`).
           content:
             application/problem+json:
               schema:

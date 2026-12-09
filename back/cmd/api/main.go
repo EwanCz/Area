@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -29,6 +30,12 @@ const readHeaderTimeout = 5 * time.Second
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	requireConfirmation, err := boolEnv("REQUIRE_ACCOUNT_CONFIRMATION")
+	if err != nil {
+		slog.Error("REQUIRE_ACCOUNT_CONFIRMATION", "err", err)
+		os.Exit(1)
+	}
 
 	// The port is opened only once the database answers and is migrated.
 	db, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL"))
@@ -53,11 +60,24 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("api listening", "addr", ln.Addr().String())
-	if err := serve(ctx, ln, api.NewHandler(&api.Server{Users: users.NewStore(db)})); err != nil {
+	accounts := users.NewStore(db)
+	accounts.RequireConfirmation = requireConfirmation
+	slog.Info("account confirmation", "required", accounts.RequireConfirmation)
+	if err := serve(ctx, ln, api.NewHandler(&api.Server{Users: accounts})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
 	}
 	slog.Info("api stopped")
+}
+
+// boolEnv reads the variable name as a boolean: unset or empty is false, and
+// a value strconv.ParseBool does not know is an error rather than false.
+func boolEnv(name string) (bool, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return false, nil
+	}
+	return strconv.ParseBool(value)
 }
 
 // serve answers requests on ln until ctx is done, then lets the requests in
