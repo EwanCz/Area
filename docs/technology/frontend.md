@@ -331,3 +331,4 @@ Only the linter (§16) was measured, on a throwaway benchmark; every other cell 
 
 - 2026-11-25 – First draft: options compared from documentation, proofs of concept still to build.
 - 2026-12-02 – Linter added (§16): ESLint, Biome and Oxlint benchmarked on 20 seeded defects and 1,250 files.
+- 2026-12-09 – Forms, validation and components in use on the sign-up and login screens: React Hook Form 7.93.0 with Zod 4.6.7, imported from `zod/mini` (the production bundle is 495 kB instead of 559 kB with the full `zod`), and the shadcn/ui `Button`, `Input` and `Label` on its neutral theme. Two values of that theme failed WCAG AA 1.4.11 against white and are darkened in `front/web/src/index.css`: the outline of an input (1.26:1, now 3.36:1) and the focus ring (1.54:1, now 3.71:1).
