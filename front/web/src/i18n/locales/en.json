@@ -1,11 +1,5 @@
 {
   "pages": {
-    "login": {
-      "title": "Log in"
-    },
-    "signup": {
-      "title": "Sign up"
-    },
     "services": {
       "title": "Services"
     },
@@ -45,5 +39,72 @@
         "internal": "The server failed. Try again later."
       }
     }
+  },
+  "auth": {
+    "pitch": {
+      "title": "When something happens in one service, act in another.",
+      "body": "Connect your services and chain an action to its reactions."
+    },
+    "toLogin": "Go to the login page"
+  },
+  "login": {
+    "title": "Log in",
+    "subtitle": "Welcome back.",
+    "username": {
+      "label": "Username",
+      "required": "Enter your username."
+    },
+    "password": {
+      "label": "Password",
+      "required": "Enter your password."
+    },
+    "submit": "Log in",
+    "submitting": "Logging in…",
+    "unconfirmedHelp": "How to confirm it",
+    "noAccount": "No account yet?",
+    "signUpLink": "Sign up"
+  },
+  "signup": {
+    "title": "Sign up",
+    "subtitle": "Create your account to build workflows.",
+    "username": {
+      "label": "Username",
+      "hint": "3 to 32 characters: letters, digits, _ . -",
+      "rule": "Use 3 to 32 characters among letters, digits, _ . and -."
+    },
+    "email": {
+      "label": "Email",
+      "hint": "One address, at most 254 characters.",
+      "rule": "Enter one email address of at most 254 characters."
+    },
+    "password": {
+      "label": "Password",
+      "hint": "8 to 64 characters.",
+      "rule": "Use 8 to 64 characters."
+    },
+    "submit": "Create the account",
+    "submitting": "Creating the account…",
+    "haveAccount": "Already have an account?",
+    "logInLink": "Log in"
+  },
+  "signupDone": {
+    "title": "Account created",
+    "mustConfirm": "The account {{email}} must be confirmed before you can log in.",
+    "mustConfirmAnonymous": "Your account must be confirmed before you can log in.",
+    "noEmailYet": "Confirmation emails are not sent yet: the link will come in a later version."
+  },
+  "confirm": {
+    "title": "Confirm your account",
+    "unavailable": "Confirming an account through its link is not available yet.",
+    "incomplete": "This confirmation link is incomplete. Open the whole link from the email."
+  },
+  "shell": {
+    "loggedInAs": "Logged in as {{username}}",
+    "logOut": "Log out",
+    "loggingOut": "Logging out…"
+  },
+  "session": {
+    "loading": "Loading…",
+    "retry": "Try again"
   }
 }

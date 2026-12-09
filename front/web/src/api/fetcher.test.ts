@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { apiFetch } from './fetcher'
 import { getHealth } from './generated/health/health'
 import { ApiError, readProblem } from './problem'
@@ -100,10 +100,6 @@ describe('readProblem', () => {
 })
 
 describe('apiFetch and generated client', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it('calls GET /api/health through the generated client and returns the typed body', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')

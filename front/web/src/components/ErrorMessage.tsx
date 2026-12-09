@@ -27,5 +27,12 @@ export function ErrorMessage({ error }: { error: unknown }) {
   if (error === undefined || error === null) {
     return null
   }
-  return <p role="alert">{describe(error, t, (key) => i18n.exists(key))}</p>
+  return (
+    <p
+      role="alert"
+      className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm"
+    >
+      {describe(error, t, (key) => i18n.exists(key))}
+    </p>
+  )
 }

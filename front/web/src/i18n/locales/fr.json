@@ -1,11 +1,5 @@
 {
   "pages": {
-    "login": {
-      "title": "Connexion"
-    },
-    "signup": {
-      "title": "Inscription"
-    },
     "services": {
       "title": "Services"
     },
@@ -45,5 +39,72 @@
         "internal": "Le serveur a échoué. Réessayez plus tard."
       }
     }
+  },
+  "auth": {
+    "pitch": {
+      "title": "Quand quelque chose arrive dans un service, agissez dans un autre.",
+      "body": "Connectez vos services et enchaînez une action à ses réactions."
+    },
+    "toLogin": "Aller à la connexion"
+  },
+  "login": {
+    "title": "Connexion",
+    "subtitle": "Content de vous revoir.",
+    "username": {
+      "label": "Nom d'utilisateur",
+      "required": "Saisissez votre nom d'utilisateur."
+    },
+    "password": {
+      "label": "Mot de passe",
+      "required": "Saisissez votre mot de passe."
+    },
+    "submit": "Se connecter",
+    "submitting": "Connexion…",
+    "unconfirmedHelp": "Comment le confirmer",
+    "noAccount": "Pas encore de compte ?",
+    "signUpLink": "S'inscrire"
+  },
+  "signup": {
+    "title": "Inscription",
+    "subtitle": "Créez votre compte pour construire des workflows.",
+    "username": {
+      "label": "Nom d'utilisateur",
+      "hint": "3 à 32 caractères : lettres, chiffres, _ . -",
+      "rule": "Utilisez 3 à 32 caractères parmi les lettres, les chiffres, _ . et -."
+    },
+    "email": {
+      "label": "Email",
+      "hint": "Une adresse, 254 caractères au plus.",
+      "rule": "Saisissez une adresse email de 254 caractères au plus."
+    },
+    "password": {
+      "label": "Mot de passe",
+      "hint": "8 à 64 caractères.",
+      "rule": "Utilisez 8 à 64 caractères."
+    },
+    "submit": "Créer le compte",
+    "submitting": "Création du compte…",
+    "haveAccount": "Déjà un compte ?",
+    "logInLink": "Se connecter"
+  },
+  "signupDone": {
+    "title": "Compte créé",
+    "mustConfirm": "Le compte {{email}} doit être confirmé avant que vous puissiez vous connecter.",
+    "mustConfirmAnonymous": "Votre compte doit être confirmé avant que vous puissiez vous connecter.",
+    "noEmailYet": "Les emails de confirmation ne sont pas encore envoyés : le lien arrivera dans une prochaine version."
+  },
+  "confirm": {
+    "title": "Confirmer votre compte",
+    "unavailable": "La confirmation d'un compte par son lien n'est pas encore disponible.",
+    "incomplete": "Ce lien de confirmation est incomplet. Ouvrez le lien entier depuis l'email."
+  },
+  "shell": {
+    "loggedInAs": "Connecté en tant que {{username}}",
+    "logOut": "Se déconnecter",
+    "loggingOut": "Déconnexion…"
+  },
+  "session": {
+    "loading": "Chargement…",
+    "retry": "Réessayer"
   }
 }
