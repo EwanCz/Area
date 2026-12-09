@@ -14,9 +14,25 @@ const basePath = "/api"
 type Server struct{}
 
 // NewHandler returns the HTTP handler that routes every operation of
-// back/openapi.yaml, under basePath, to s.
+// back/openapi.yaml, under basePath, to s. Every error it answers is a problem
+// document: an unknown route or method, a body or a parameter it cannot read,
+// and the error a handler returns.
 func NewHandler(s *Server) http.Handler {
-	return HandlerWithOptions(NewStrictHandler(s, nil), StdHTTPServerOptions{BaseURL: basePath})
+	mux := http.NewServeMux()
+	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestMalformed, err.Error()))
+		},
+		ResponseErrorHandlerFunc: writeProblem,
+	})
+	HandlerWithOptions(strict, StdHTTPServerOptions{
+		BaseURL:    basePath,
+		BaseRouter: mux,
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestInvalidParameter, err.Error()))
+		},
+	})
+	return answerUnmatched(mux)
 }
 
 // GetHealth answers as soon as the API process serves requests. It checks no

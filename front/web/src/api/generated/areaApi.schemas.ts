@@ -6,6 +6,61 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
+ * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+ * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+ * `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+ */
+export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
+
+
+export const ProblemCode = {
+  CodeRequestMalformed: 'request.malformed',
+  CodeRequestInvalidParameter: 'request.invalid_parameter',
+  CodeRouteNotFound: 'route.not_found',
+  CodeMethodNotAllowed: 'method.not_allowed',
+  CodeServerInternal: 'server.internal',
+} as const;
+
+/**
+ * One field refused, located by its name and, in a workflow, by the step it belongs to.
+ */
+export interface ProblemField {
+  /** The field refused, a member of the request body or a parameter of a workflow step. */
+  field?: string;
+  /** The id of the workflow step the field belongs to, when the request is a workflow. */
+  step?: string;
+  /** Why it was refused, in English. */
+  detail: string;
+}
+
+/**
+ * Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+ * Clients choose what to show from `code`, never from `title` or `detail`.
+ * An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+ */
+export interface Problem {
+  /**
+     * Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+     * @pattern ^urn:area:problem:
+     */
+  type: string;
+  /** The phrase of the HTTP status, e.g. `Not Found`. */
+  title: string;
+  /** The HTTP status of the response. */
+  status: number;
+  /**
+     * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+     * `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+     * `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+     */
+  code: ProblemCode;
+  /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
+  detail: string;
+  /** One entry per field refused, sent with a 422. */
+  errors?: ProblemField[];
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];

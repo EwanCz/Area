@@ -26,6 +26,72 @@ paths:
                 $ref: "#/components/schemas/Health"
 components:
   schemas:
+    Problem:
+      type: object
+      description: |
+        Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+        Clients choose what to show from `code`, never from `title` or `detail`.
+        An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+      required: [type, title, status, code, detail]
+      properties:
+        type:
+          type: string
+          pattern: '^urn:area:problem:'
+          description: Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+          example: urn:area:problem:route.not_found
+        title:
+          type: string
+          description: The phrase of the HTTP status, e.g. `Not Found`.
+          example: Not Found
+        status:
+          type: integer
+          description: The HTTP status of the response.
+          example: 404
+        code:
+          type: string
+          description: |
+            Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+            `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+            `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+          enum:
+            - request.malformed
+            - request.invalid_parameter
+            - route.not_found
+            - method.not_allowed
+            - server.internal
+          x-enum-varnames:
+            - CodeRequestMalformed
+            - CodeRequestInvalidParameter
+            - CodeRouteNotFound
+            - CodeMethodNotAllowed
+            - CodeServerInternal
+          example: route.not_found
+        detail:
+          type: string
+          description: What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
+          example: No route GET /api/nope.
+        errors:
+          type: array
+          description: One entry per field refused, sent with a 422.
+          items:
+            $ref: "#/components/schemas/ProblemField"
+    ProblemField:
+      type: object
+      description: One field refused, located by its name and, in a workflow, by the step it belongs to.
+      required: [detail]
+      properties:
+        field:
+          type: string
+          description: The field refused, a member of the request body or a parameter of a workflow step.
+          example: to
+        step:
+          type: string
+          description: The id of the workflow step the field belongs to, when the request is a workflow.
+          example: node_1
+        detail:
+          type: string
+          description: Why it was refused, in English.
+          example: is required
     Health:
       type: object
       required: [status]

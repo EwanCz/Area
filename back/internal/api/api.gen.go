@@ -29,6 +29,33 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProblemCode.
+const (
+	CodeMethodNotAllowed        ProblemCode = "method.not_allowed"
+	CodeRequestInvalidParameter ProblemCode = "request.invalid_parameter"
+	CodeRequestMalformed        ProblemCode = "request.malformed"
+	CodeRouteNotFound           ProblemCode = "route.not_found"
+	CodeServerInternal          ProblemCode = "server.internal"
+)
+
+// Valid indicates whether the value is a known member of the ProblemCode enum.
+func (e ProblemCode) Valid() bool {
+	switch e {
+	case CodeMethodNotAllowed:
+		return true
+	case CodeRequestInvalidParameter:
+		return true
+	case CodeRequestMalformed:
+		return true
+	case CodeRouteNotFound:
+		return true
+	case CodeServerInternal:
+		return true
+	default:
+		return false
+	}
+}
+
 // Health defines model for Health.
 type Health struct {
 	// Status Overall status of the API process.
@@ -37,6 +64,67 @@ type Health struct {
 
 // HealthStatus Overall status of the API process.
 type HealthStatus string
+
+// Problem Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type Problem struct {
+	// Code Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+	// `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+	// `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+	//
+	//
+	// Example: route.not_found
+	Code ProblemCode `json:"code"`
+
+	// Detail What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
+	//
+	// Example: No route GET /api/nope.
+	Detail string `json:"detail"`
+
+	// Errors One entry per field refused, sent with a 422.
+	Errors *[]ProblemField `json:"errors,omitempty"`
+
+	// Status The HTTP status of the response.
+	//
+	// Example: 404
+	Status int `json:"status"`
+
+	// Title The phrase of the HTTP status, e.g. `Not Found`.
+	//
+	// Example: Not Found
+	Title string `json:"title"`
+
+	// Type Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+	//
+	// Example: urn:area:problem:route.not_found
+	Type string `json:"type"`
+}
+
+// ProblemCode Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+// `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+// `method.not_allowed` 405, `server.internal` 500. A new code is added to this list before a handler answers it.
+//
+// Example: route.not_found
+type ProblemCode string
+
+// ProblemField One field refused, located by its name and, in a workflow, by the step it belongs to.
+type ProblemField struct {
+	// Detail Why it was refused, in English.
+	//
+	// Example: is required
+	Detail string `json:"detail"`
+
+	// Field The field refused, a member of the request body or a parameter of a workflow step.
+	//
+	// Example: to
+	Field *string `json:"field,omitempty"`
+
+	// Step The id of the workflow step the field belongs to, when the request is a workflow.
+	//
+	// Example: node_1
+	Step *string `json:"step,omitempty"`
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
