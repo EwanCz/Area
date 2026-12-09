@@ -219,3 +219,22 @@ func TestValidateReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateNameIsOneToOneHundredCharacters(t *testing.T) {
+	cases := map[string]struct {
+		name string
+		ok   bool
+	}{
+		"empty":                   {"", false},
+		"one character":           {"a", true},
+		"100 two-byte characters": {strings.Repeat("é", 100), true},
+		"101 characters":          {strings.Repeat("a", 101), false},
+		"the character U+0000":    {"a\x00b", false},
+	}
+	for label, c := range cases {
+		problems := workflows.ValidateName(c.name)
+		if (len(problems) == 0) != c.ok || (!c.ok && problems[0].Param != "name") {
+			t.Errorf("%s: ValidateName() = %+v, want accepted = %v", label, problems, c.ok)
+		}
+	}
+}

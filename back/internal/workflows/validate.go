@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -68,6 +69,23 @@ func Validate(d Definition, r *node.Registry) []Problem {
 		v.add("", "", "a workflow needs at least one reaction")
 	}
 	return v.problems
+}
+
+// MaxNameLength is the longest name of a workflow, in characters; the table
+// refuses a longer one too.
+const MaxNameLength = 100
+
+// ValidateName returns the rule name breaks, or nil: a name is 1 to
+// MaxNameLength characters, without the character U+0000, which PostgreSQL
+// refuses.
+func ValidateName(name string) []Problem {
+	switch n := utf8.RuneCountInString(name); {
+	case n == 0 || n > MaxNameLength:
+		return []Problem{{Param: "name", Message: fmt.Sprintf("a name is 1 to %d characters", MaxNameLength)}}
+	case node.HasNUL(name):
+		return []Problem{{Param: "name", Message: "holds the character U+0000, which cannot be stored"}}
+	}
+	return nil
 }
 
 type validator struct {
