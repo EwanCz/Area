@@ -96,3 +96,14 @@ func TestCheckAcceptsEachParameterType(t *testing.T) {
 		})
 	}
 }
+
+func TestMissing(t *testing.T) {
+	params := node.Values{"empty": "", "null": nil, "zero": 0.0, "false": false, "text": "x"}
+	for name, want := range map[string]bool{
+		"absent": true, "empty": true, "null": true, "zero": false, "false": false, "text": false,
+	} {
+		if got := node.Missing(params, name); got != want {
+			t.Errorf("Missing(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
