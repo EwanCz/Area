@@ -36,7 +36,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-The node types in this example are planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition` is registered; the `github.*` and `gmail.*` node types of this example are planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 

@@ -45,11 +45,16 @@ The **extended set** of operators, **strict typing** and a **failure** whenever 
 - A user who gets text from a service and wants to compare it as a number cannot do it yet; a conversion would be a new decision and a revision of this record.
 - Every operator is tested with a matching pair of types, a mismatched pair and an absent value.
 - The condition node declares `left` and `right` with a new parameter type, `any`, which accepts a string, a number or a boolean (revision of [0005](0005-declare-node-parameters-and-keys-in-go.md)). One node serves every comparison, and the engine checks the types when the run starts, because a value may still be a `{{ … }}` reference until then. The alternatives were one node per type (three nodes in the builder) and a `type` parameter with text values (a conversion, which the strict typing refuses).
-- `node.ParamType` and `node.Check` must learn the type `any`; not written yet.
+- `node.ParamType` and `node.Check` accept the type `any` (`TestCheckAcceptsEachParameterType`).
 
 ## How to observe it
 
-Not written yet. When the engine exists, the tests of the condition must run each operator on a matching pair, a mismatched pair and an absent value, and the page must give the command and its real output.
+| Claim | Command (from `back/`) | Expected |
+|---|---|---|
+| A matching pair gives true or false, a mismatched pair, an absent operand and an unknown operator fail | `go test -count=1 -v -run 'TestExecute' ./internal/connectors/core/` | three `--- PASS` lines (`TestExecuteComparesAccordingToTheOperator`, `TestExecuteRefusesTypesTheOperatorDoesNotAccept`, `TestExecuteFailsWhenAnOperandIsAbsent`), then `ok` |
+| Save time refuses an unknown operator and a missing `right` except for `is_empty` | `go test -count=1 -v -run 'TestValidate' ./internal/connectors/core/` | `--- PASS: TestValidate` |
+| A failing condition fails the run and takes no branch | `go test -count=1 -v -run 'TestConditionFailsNoBranch|TestConditionResultMissingOrNotBool' ./internal/engine/` | two `--- PASS` lines |
+| The parameter type `any` is accepted, an unknown type is not | `go test -count=1 -v -run 'TestCheckAcceptsEachParameterType|TestCheckRefusesEachBrokenRule' ./internal/node/` | `--- PASS` for the four types and for the broken definitions |
 
 ## Revisions
 
