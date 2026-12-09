@@ -161,7 +161,7 @@ func TestWithoutASecretTheWebhookIsNotFound(t *testing.T) {
 // deliver sends a new X-GitHub-Delivery each time, which GitHub does not sign: the
 // second request is a replay of the signed body, and must not be a new event.
 func TestADeliveryReceivedTwiceIsStoredAndQueuedOnce(t *testing.T) {
-	db := dbtest.Open(t)
+	db := dbtest.MigratedDB(t)
 	store, err := events.NewStore(db)
 	if err != nil {
 		t.Fatal(err)

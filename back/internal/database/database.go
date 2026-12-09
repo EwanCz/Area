@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 const (
@@ -27,6 +28,15 @@ const (
 	maxIdleConns    = 5
 	connMaxLifetime = 30 * time.Minute
 )
+
+// queryLog makes GORM log failed and slow queries without the values bound to
+// them: they hold password hashes, emails and workflow parameters that have no
+// place in the logs. The threshold and the level are GORM's defaults.
+var queryLog = logger.Config{
+	SlowThreshold:        200 * time.Millisecond,
+	LogLevel:             logger.Warn,
+	ParameterizedQueries: true,
+}
 
 // retryPolicy says how long to wait for a database that is not ready yet.
 type retryPolicy struct {
@@ -50,7 +60,12 @@ func open(ctx context.Context, url string, p retryPolicy) (*gorm.DB, error) {
 		return nil, errors.New("DATABASE_URL is empty: set it to the PostgreSQL connection url")
 	}
 	// GORM pings on open, without a timeout; the ping is done by waitUntilReachable.
-	db, err := gorm.Open(postgres.Open(url), &gorm.Config{DisableAutomaticPing: true})
+	// Queries are logged through slog, like the rest of the back end; the
+	// default logger is read here, after main may have replaced it.
+	db, err := gorm.Open(postgres.Open(url), &gorm.Config{
+		DisableAutomaticPing: true,
+		Logger:               logger.NewSlogLogger(slog.Default(), queryLog),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("opening the database: %w", err)
 	}

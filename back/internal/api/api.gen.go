@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for HealthStatus.
@@ -30,6 +32,57 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProblemCode.
+const (
+	CodeMethodNotAllowed        ProblemCode = "method.not_allowed"
+	CodeRequestInvalidParameter ProblemCode = "request.invalid_parameter"
+	CodeRequestMalformed        ProblemCode = "request.malformed"
+	CodeRouteNotFound           ProblemCode = "route.not_found"
+	CodeServerInternal          ProblemCode = "server.internal"
+	CodeUserEmailTaken          ProblemCode = "user.email_taken"
+	CodeUserInvalid             ProblemCode = "user.invalid"
+	CodeUserUsernameTaken       ProblemCode = "user.username_taken"
+	CodeWebhookBodyTooLarge     ProblemCode = "webhook.body_too_large"
+	CodeWebhookNotConfigured    ProblemCode = "webhook.not_configured"
+	CodeWebhookSignatureInvalid ProblemCode = "webhook.signature_invalid"
+	CodeWebhookUnavailable      ProblemCode = "webhook.unavailable"
+	CodeWebhookUnreadable       ProblemCode = "webhook.unreadable"
+)
+
+// Valid indicates whether the value is a known member of the ProblemCode enum.
+func (e ProblemCode) Valid() bool {
+	switch e {
+	case CodeMethodNotAllowed:
+		return true
+	case CodeRequestInvalidParameter:
+		return true
+	case CodeRequestMalformed:
+		return true
+	case CodeRouteNotFound:
+		return true
+	case CodeServerInternal:
+		return true
+	case CodeUserEmailTaken:
+		return true
+	case CodeUserInvalid:
+		return true
+	case CodeUserUsernameTaken:
+		return true
+	case CodeWebhookBodyTooLarge:
+		return true
+	case CodeWebhookNotConfigured:
+		return true
+	case CodeWebhookSignatureInvalid:
+		return true
+	case CodeWebhookUnavailable:
+		return true
+	case CodeWebhookUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Health defines model for Health.
 type Health struct {
 	// Status Overall status of the API process.
@@ -39,19 +92,118 @@ type Health struct {
 // HealthStatus Overall status of the API process.
 type HealthStatus string
 
-// Problem A problem document of RFC 9457.
+// Problem Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type Problem struct {
-	// Detail What was refused.
+	// Code Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+	// `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+	// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+	// `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
+	//
+	//
+	// Example: route.not_found
+	Code ProblemCode `json:"code"`
+
+	// Detail What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
+	//
+	// Example: No route GET /api/nope.
 	Detail string `json:"detail"`
-	Status int    `json:"status"`
-	Title  string `json:"title"`
+
+	// Errors One entry per field refused, sent with a 422.
+	Errors *[]ProblemField `json:"errors,omitempty"`
+
+	// Status The HTTP status of the response.
+	//
+	// Example: 404
+	Status int `json:"status"`
+
+	// Title The phrase of the HTTP status, e.g. `Not Found`.
+	//
+	// Example: Not Found
+	Title string `json:"title"`
+
+	// Type Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+	//
+	// Example: urn:area:problem:route.not_found
+	Type string `json:"type"`
 }
+
+// ProblemCode Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+// `request.malformed` and `request.invalid_parameter` answer 400, `route.not_found` 404,
+// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+// `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
+//
+// Example: route.not_found
+type ProblemCode string
+
+// ProblemField One field refused, located by its name and, in a workflow, by the step it belongs to.
+type ProblemField struct {
+	// Detail Why it was refused, in English.
+	//
+	// Example: is required
+	Detail string `json:"detail"`
+
+	// Field The field refused, a member of the request body or a parameter of a workflow step.
+	//
+	// Example: to
+	Field *string `json:"field,omitempty"`
+
+	// Step The id of the workflow step the field belongs to, when the request is a workflow.
+	//
+	// Example: node_1
+	Step *string `json:"step,omitempty"`
+}
+
+// SignUp defines model for SignUp.
+type SignUp struct {
+	// Email Where the confirmation is sent. Spaces around it are removed; what remains is one address of at most 254 characters, with no display name. Unique whatever its case.
+	//
+	// Example: tristan@example.com
+	Email string `json:"email"`
+
+	// Password 8 to 64 characters, kept as sent (spaces included). No other rule.
+	Password string `json:"password,omitempty"`
+
+	// Username Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`. Unique whatever its case.
+	//
+	// Example: tristan
+	Username string `json:"username"`
+}
+
+// User defines model for User.
+type User struct {
+	// Confirmed False until the user confirms the account.
+	Confirmed bool               `json:"confirmed"`
+	CreatedAt time.Time          `json:"createdAt"`
+	Email     string             `json:"email"`
+	Id        openapi_types.UUID `json:"id"`
+	Username  string             `json:"username"`
+}
+
+// InternalError Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type InternalError = Problem
+
+// MalformedRequest Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type MalformedRequest = Problem
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = SignUp
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// CreateUser Sign up with a username, an email and a password
+	// (POST /users)
+	CreateUser(w http.ResponseWriter, r *http.Request)
 	// ReceiveWebhook Receive an event a service pushes
 	// (POST /webhooks/{service})
 	ReceiveWebhook(w http.ResponseWriter, r *http.Request, service string)
@@ -71,6 +223,20 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUser(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -227,10 +393,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/webhooks/{service}", wrapper.ReceiveWebhook)
 
 	return m
 }
+
+type InternalErrorApplicationProblemPlusJSONResponse Problem
+
+type MalformedRequestApplicationProblemPlusJSONResponse Problem
 
 type GetHealthRequestObject struct {
 }
@@ -249,6 +420,104 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserRequestObject struct {
+	Body *CreateUserJSONRequestBody
+}
+
+type CreateUserResponseObject interface {
+	VisitCreateUserResponse(w http.ResponseWriter) error
+}
+
+type CreateUser201ResponseHeaders struct {
+	Location *string
+}
+
+type CreateUser201JSONResponse struct {
+	Body    User
+	Headers CreateUser201ResponseHeaders
+}
+
+func (response CreateUser201JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser400ApplicationProblemPlusJSONResponse struct {
+	MalformedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUser400ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MalformedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUser409ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUser422ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUser500ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -345,6 +614,9 @@ type StrictServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// CreateUser Sign up with a username, an email and a password
+	// (POST /users)
+	CreateUser(ctx context.Context, request CreateUserRequestObject) (CreateUserResponseObject, error)
 	// ReceiveWebhook Receive an event a service pushes
 	// (POST /webhooks/{service})
 	ReceiveWebhook(ctx context.Context, request ReceiveWebhookRequestObject) (ReceiveWebhookResponseObject, error)
@@ -409,6 +681,37 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUser operation middleware
+func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	var request CreateUserRequestObject
+
+	var body CreateUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateUser(ctx, request.(CreateUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUserResponseObject); ok {
+		if err := validResponse.VisitCreateUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

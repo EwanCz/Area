@@ -40,29 +40,25 @@ func withHeader(next StrictHandlerFunc, _ string) StrictHandlerFunc {
 	}
 }
 
-func problem(status int, detail string) Problem {
-	return Problem{Title: http.StatusText(status), Status: status, Detail: detail}
-}
-
 // ReceiveWebhook verifies a webhook, stores its event and queues it. Nothing
 // else runs inside the request.
 func (s *Server) ReceiveWebhook(ctx context.Context, request ReceiveWebhookRequestObject) (ReceiveWebhookResponseObject, error) {
 	receiver, ok := s.Receivers[request.Service]
 	if !ok {
-		return ReceiveWebhook404ApplicationProblemPlusJSONResponse(problem(http.StatusNotFound, "no webhook is configured for this service")), nil
+		return nil, NewError(http.StatusNotFound, CodeWebhookNotConfigured, "no webhook is configured for this service")
 	}
 	// One byte more than allowed tells a body at the limit from a larger one.
 	body, err := io.ReadAll(io.LimitReader(request.Body, maxWebhookBody+1))
 	if err != nil {
-		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "the body could not be read")), nil
+		return nil, NewError(http.StatusBadRequest, CodeWebhookUnreadable, "the body could not be read")
 	}
 	if len(body) > maxWebhookBody {
-		return ReceiveWebhook413ApplicationProblemPlusJSONResponse(problem(http.StatusRequestEntityTooLarge, "the body is larger than 5 MiB")), nil
+		return nil, NewError(http.StatusRequestEntityTooLarge, CodeWebhookBodyTooLarge, "the body is larger than 5 MiB")
 	}
 	header, _ := ctx.Value(headerKey{}).(http.Header)
 	if err := receiver.Verify(header, body); err != nil {
 		slog.WarnContext(ctx, "webhook refused", "service", request.Service, "err", err)
-		return ReceiveWebhook401ApplicationProblemPlusJSONResponse(problem(http.StatusUnauthorized, err.Error())), nil
+		return nil, NewError(http.StatusUnauthorized, CodeWebhookSignatureInvalid, err.Error())
 	}
 
 	delivery, err := receiver.Parse(header, body)
@@ -71,13 +67,13 @@ func (s *Server) ReceiveWebhook(ctx context.Context, request ReceiveWebhookReque
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "webhook unreadable", "service", request.Service, "err", err)
-		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "the payload cannot be read; the server log tells why")), nil
+		return nil, NewError(http.StatusBadRequest, CodeWebhookUnreadable, "the payload cannot be read; the server log tells why")
 	}
 
 	// Checked here for every service: left to the database, it would answer 503
 	// for an event that can never be stored.
 	if node.HasNUL(delivery.Subscription) || node.HasNUL(delivery.ID) || node.HasNUL(delivery.Data) {
-		return ReceiveWebhook400ApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "the payload holds the character U+0000, which cannot be stored")), nil
+		return nil, NewError(http.StatusBadRequest, CodeWebhookUnreadable, "the payload holds the character U+0000, which cannot be stored")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
@@ -91,7 +87,7 @@ func (s *Server) ReceiveWebhook(ctx context.Context, request ReceiveWebhookReque
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "webhook not stored", "service", request.Service, "delivery", delivery.ID, "err", err)
-		return ReceiveWebhook503ApplicationProblemPlusJSONResponse(problem(http.StatusServiceUnavailable, "the event could not be stored")), nil
+		return nil, NewError(http.StatusServiceUnavailable, CodeWebhookUnavailable, "the event could not be stored")
 	}
 	slog.InfoContext(ctx, "webhook received", "service", request.Service, "delivery", delivery.ID, "type", delivery.Type, "duplicate", !created)
 	return ReceiveWebhook200Response{}, nil

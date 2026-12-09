@@ -16,6 +16,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/users"
 )
 
 // shutdownTimeout bounds how long requests in flight may run once the process
@@ -68,7 +69,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("api listening", "addr", ln.Addr().String())
-	if err := serve(ctx, ln, api.NewHandler(&api.Server{Receivers: receivers, Events: store})); err != nil {
+	if err := serve(ctx, ln, api.NewHandler(&api.Server{Receivers: receivers, Events: store, Users: users.NewStore(db)})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
 	}

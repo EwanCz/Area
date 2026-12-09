@@ -9,13 +9,22 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
+// newStore returns a store on a database of its own, and the id of a user of
+// that database: a workflow belongs to a user who exists.
+//
 // TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
-func newStore(t *testing.T) *workflows.Store {
+func newStore(t *testing.T) (*workflows.Store, uuid.UUID) {
 	t.Helper()
-	return workflows.NewStore(dbtest.Open(t))
+	db := dbtest.MigratedDB(t)
+	owner := users.User{Username: "owner", Email: "owner@example.com", PasswordHash: "not read by these tests"}
+	if err := users.NewStore(db).Create(t.Context(), &owner); err != nil {
+		t.Fatal(err)
+	}
+	return workflows.NewStore(db), owner.ID
 }
 
 func step(id, typ string, params map[string]any) workflows.Step {
@@ -24,8 +33,7 @@ func step(id, typ string, params map[string]any) workflows.Step {
 
 func TestCreateThenGetReturnsTheSameWorkflow(t *testing.T) {
 	t.Parallel()
-	store := newStore(t)
-	user := uuid.New()
+	store, user := newStore(t)
 	def := workflows.Definition{
 		Trigger: step("trigger", "github.pull_request_opened", map[string]any{"repository": "EwanCz/Area"}),
 		Reactions: []workflows.Step{
@@ -63,8 +71,8 @@ func TestCreateThenGetReturnsTheSameWorkflow(t *testing.T) {
 
 func TestWorkflowWithoutConditionKeepsNone(t *testing.T) {
 	t.Parallel()
-	store := newStore(t)
-	w := workflows.Workflow{UserID: uuid.New(), Name: "x", Definition: workflows.Definition{
+	store, owner := newStore(t)
+	w := workflows.Workflow{UserID: owner, Name: "x", Definition: workflows.Definition{
 		Trigger: step("trigger", "fake.opened", nil),
 	}}
 	if err := store.Create(t.Context(), &w); err != nil {
@@ -81,8 +89,8 @@ func TestWorkflowWithoutConditionKeepsNone(t *testing.T) {
 
 func TestGetAnswersNotFoundForAnotherUserAsForNothing(t *testing.T) {
 	t.Parallel()
-	store := newStore(t)
-	w := workflows.Workflow{UserID: uuid.New(), Name: "mine", Definition: workflows.Definition{Trigger: step("trigger", "fake.opened", nil)}}
+	store, owner := newStore(t)
+	w := workflows.Workflow{UserID: owner, Name: "mine", Definition: workflows.Definition{Trigger: step("trigger", "fake.opened", nil)}}
 	if err := store.Create(t.Context(), &w); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +106,7 @@ func TestGetAnswersNotFoundForAnotherUserAsForNothing(t *testing.T) {
 
 func TestNameIsOneToOneHundredCharacters(t *testing.T) {
 	t.Parallel()
-	store := newStore(t)
+	store, owner := newStore(t)
 	cases := map[string]struct {
 		name string
 		ok   bool
@@ -109,9 +117,18 @@ func TestNameIsOneToOneHundredCharacters(t *testing.T) {
 		"101 characters":          {strings.Repeat("a", 101), false},
 	}
 	for label, c := range cases {
-		w := workflows.Workflow{UserID: uuid.New(), Name: c.name, Definition: workflows.Definition{Trigger: step("trigger", "fake.opened", nil)}}
+		w := workflows.Workflow{UserID: owner, Name: c.name, Definition: workflows.Definition{Trigger: step("trigger", "fake.opened", nil)}}
 		if err := store.Create(t.Context(), &w); (err == nil) != c.ok {
 			t.Errorf("%s: Create() error = %v, want accepted = %v", label, err, c.ok)
 		}
+	}
+}
+
+func TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	w := workflows.Workflow{UserID: uuid.New(), Name: "orphan", Definition: workflows.Definition{Trigger: step("trigger", "fake.opened", nil)}}
+	if err := store.Create(t.Context(), &w); err == nil {
+		t.Error("Create() accepted a workflow whose user does not exist")
 	}
 }

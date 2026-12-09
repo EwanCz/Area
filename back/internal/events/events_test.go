@@ -15,7 +15,7 @@ import (
 
 func newStore(t *testing.T) (*events.Store, *gorm.DB) {
 	t.Helper()
-	db := dbtest.Open(t)
+	db := dbtest.MigratedDB(t)
 	store, err := events.NewStore(db)
 	if err != nil {
 		t.Fatal(err)
