@@ -52,7 +52,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 | `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
 | `service` | `text` | the service id, e.g. `github` |
 | `subscription` | `text` | where the service reports from; for GitHub, the id of the App installation, read in the signed body |
-| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `X-GitHub-Delivery` |
+| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
 | `type` | `text` | the type of the trigger it fires |
 | `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch` |
 | `received_at` | `timestamptz` | set by the database at insert |

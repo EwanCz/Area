@@ -41,9 +41,9 @@ Three questions, each with its options.
 
 ### Question 2 – How a duplicate event is recognized
 
-**Option 2A – The provider's id for the occurrence, under a unique constraint.** Each event carries an identity: the service subscription it came from and the provider's id (`X-GitHub-Delivery` for a GitHub webhook, the message id for a Gmail email). The events table refuses a second row with the same identity; the insert of a duplicate does nothing and no job is queued.
+**Option 2A – The provider's id for the occurrence, under a unique constraint.** Each event carries an identity: the service subscription it came from and the provider's id (`pull_request.id` read in the signed body for a GitHub pull request, since the `X-GitHub-Delivery` header is not signed; the message id for a Gmail email). The events table refuses a second row with the same identity; the insert of a duplicate does nothing and no job is queued.
 
-- Pros: the database enforces it, even with several API replicas receiving the same delivery at once; a redelivery is recognized by the id GitHub documents as kept.
+- Pros: the database enforces it, even with several API replicas receiving the same delivery at once; a redelivery carries the same body, so it is recognized.
 - Cons: every trigger must name the provider id it uses, and a provider that gives none needs a rule of its own.
 
 **Option 2B – A hash of the payload.** The identity is a hash of the event's body.
