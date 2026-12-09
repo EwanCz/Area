@@ -42,13 +42,11 @@ func (s *Server) requireSession(f StrictHandlerFunc, operationID string) StrictH
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
 		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
-			writeProblem(w, unauthenticated)
-			return nil, nil
+			return nil, errUnauthenticated
 		}
 		u, err := s.Users.Authenticate(ctx, cookie.Value)
 		if errors.Is(err, users.ErrNoSession) {
-			writeProblem(w, unauthenticated)
-			return nil, nil
+			return nil, errUnauthenticated
 		}
 		if err != nil {
 			return nil, err
@@ -57,10 +55,8 @@ func (s *Server) requireSession(f StrictHandlerFunc, operationID string) StrictH
 	}
 }
 
-var unauthenticated = Problem{
-	Type: ProblemUnauthenticated, Code: CodeUnauthenticated, Title: "Unauthenticated", Status: http.StatusUnauthorized,
-	Detail: new("this operation needs a live session: log in with POST /api/sessions"),
-}
+var errUnauthenticated = NewError(http.StatusUnauthorized, CodeAuthSessionRequired,
+	"This operation needs a live session: log in with POST /api/sessions.")
 
 // sessionCookieHeader is the Set-Cookie of token for maxAge seconds; a
 // negative maxAge drops the cookie.
@@ -76,15 +72,10 @@ func (s *Server) CreateSession(ctx context.Context, req CreateSessionRequestObje
 	login, err := s.Users.LogIn(ctx, req.Body.Username, req.Body.Password)
 	switch {
 	case errors.Is(err, users.ErrInvalidCredentials):
-		return CreateSession401ApplicationProblemPlusJSONResponse{
-			Type: ProblemInvalidCredentials, Code: CodeInvalidCredentials, Title: "Invalid credentials",
-			Status: http.StatusUnauthorized, Detail: new(err.Error()),
-		}, nil
+		return nil, NewError(http.StatusUnauthorized, CodeAuthInvalidCredentials, "The username or the password is wrong.")
 	case errors.Is(err, users.ErrUnconfirmed):
-		return CreateSession403ApplicationProblemPlusJSONResponse{
-			Type: ProblemAccountUnconfirmed, Code: CodeAccountUnconfirmed, Title: "Account unconfirmed",
-			Status: http.StatusForbidden, Detail: new("confirm the account with the link sent by email first"),
-		}, nil
+		return nil, NewError(http.StatusForbidden, CodeAuthAccountUnconfirmed,
+			"Confirm the account with the link sent by email first.")
 	case err != nil:
 		return nil, err
 	}

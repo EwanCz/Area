@@ -126,8 +126,8 @@ func TestCreateSessionAnswersTheSame401ForAnUnknownUsernameAndAWrongPassword(t *
 		}
 		bodies = append(bodies, rec.Body.String())
 		p := decodeProblem(t, rec, http.StatusUnauthorized)
-		if p.Type != "urn:area:problem:invalid-credentials" || p.Code != "invalid_credentials" {
-			t.Errorf("%s: problem = %+v, want invalid-credentials", body, p)
+		if p.Type != "urn:area:problem:auth.invalid_credentials" || p.Code != "auth.invalid_credentials" {
+			t.Errorf("%s: problem = %+v, want auth.invalid_credentials", body, p)
 		}
 	}
 	if bodies[0] != bodies[1] {
@@ -140,8 +140,8 @@ func TestCreateSessionAnswers403ForAnUnconfirmedAccount(t *testing.T) {
 	h, _ := newSignedUpHandler(t)
 
 	p := decodeProblem(t, send(t, h, http.MethodPost, "/api/sessions", logInBody, nil), http.StatusForbidden)
-	if p.Type != "urn:area:problem:account-unconfirmed" || p.Code != "account_unconfirmed" {
-		t.Errorf("problem = %+v, want account-unconfirmed", p)
+	if p.Type != "urn:area:problem:auth.account_unconfirmed" || p.Code != "auth.account_unconfirmed" {
+		t.Errorf("problem = %+v, want auth.account_unconfirmed", p)
 	}
 }
 
@@ -180,8 +180,8 @@ func TestGetMeAnswers401WithoutALiveSession(t *testing.T) {
 		"a token after logout": c,
 	} {
 		p := decodeProblem(t, send(t, h, http.MethodGet, "/api/users/me", "", cookie), http.StatusUnauthorized)
-		if p.Type != "urn:area:problem:unauthenticated" || p.Code != "unauthenticated" {
-			t.Errorf("%s: problem = %+v, want unauthenticated", name, p)
+		if p.Type != "urn:area:problem:auth.session_required" || p.Code != "auth.session_required" {
+			t.Errorf("%s: problem = %+v, want auth.session_required", name, p)
 		}
 	}
 }

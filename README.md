@@ -1,25 +1,43 @@
 # AREA
 
-## Contributing
+AREA is an automation platform in the spirit of IFTTT and Zapier. A user connects the Services they use, then builds a **workflow**: it starts on an **Action** a Service detects — a pull request opened, an email received — and runs the **REActions** that answer it, optionally behind one condition with two branches. The application server owns every rule: it detects the Actions on its own, with no client open, validates each workflow when it is saved, and runs it. The web client is the only place a workflow is built; the Android client lists, enables, disables and monitors them. Both talk to the server through one contract, [back/openapi.yaml](back/openapi.yaml).
 
-Install the git hooks once after cloning (Conventional Commits and the commit message checks):
+## Requirements
+
+Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations and the database all come from images Compose builds. The commands below were last run with Docker 29.9.3 and Docker Compose 5.6.1.
+
+Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web client was last built with Node 24.22.3 and npm 11.19.1), Make and pre-commit: see [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#setting-up-your-environment).
+
+## Setup
 
 ```bash
-pre-commit install --hook-type pre-commit --hook-type commit-msg
+cp .env.example .env
 ```
 
-## Running with Docker Compose
+Then set `POSTGRES_PASSWORD` in `.env`, with **letters, digits and `-` only** ([The database](#the-database) says what other characters do). `.env` is ignored by git, and it is the only file to edit before starting.
 
-You need Docker with Compose. From the root of the repository:
+| Variable | Read by | What it sets |
+|---|---|---|
+| `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` | Compose, for `db` and for the `DATABASE_URL` it builds for `migrate`, `api` and `worker` | the database, created the first time the volume is made |
+| `API_PORT` | Compose, for `api` | the port the API answers on, on this machine (default `8080`) |
+| `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
+| `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
+
+### Services and their OAuth apps
+
+No Service is registered yet — `back/internal/connectors/connectors.go` lists none — so **the stack needs no third-party account, OAuth application or API key today**, and `.env.example` holds no such variable. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
+
+## Running the stack
+
+From the root of the repository:
 
 ```bash
-cp .env.example .env              # then change POSTGRES_PASSWORD
-docker compose up --build -d --wait
+docker compose up --build -d --wait     # exits 0 once db and api are healthy
 curl http://localhost:8080/api/health   # {"status":"pass"}
 curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/json' \
   -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'
                                   # 201 Created, the account with "confirmed":false
-docker compose down               # add -v to also delete the database
+docker compose down                     # add -v to also delete the database
 ```
 
 To log in, the account must be confirmed. Confirmation by email does not exist yet, so confirm it in the database, then keep the session cookie in a file with `-c` and send it back with `-b`:
@@ -33,37 +51,125 @@ curl -b cookies -c cookies -X DELETE http://localhost:8080/api/sessions/current 
 curl -b cookies http://localhost:8080/api/users/me          # 401: the session is over
 ```
 
+The addresses it results in:
+
+| What | Where |
+|---|---|
+| The HTTP API | `http://localhost:8080`, every route under `/api`: `http://localhost:8080/api/health`. From this machine only (Compose binds `127.0.0.1`); `API_PORT` in `.env` changes the port |
+| The web client | **not a service of the stack yet** — run it next to the stack, at `http://localhost:5173`: see [The web client](#the-web-client) |
+| The browsable API interface | **not served yet** — build it from the contract: see [The public API](#the-public-api) |
+
+### What the stack runs
+
 | Service | What it is | Reachable at |
 |---|---|---|
-| `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | `http://localhost:8080`, from this machine only; `API_PORT` in `.env` changes the port |
+| `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
 | `worker` | Will run the workflows; for now it connects to the database, then waits | not exposed |
 | `scheduler` | Will queue the due jobs; for now it only starts and waits | not exposed |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
 
-`api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile). `docker compose up -d --scale worker=3` runs three workers. The web client and the Android application are not yet in the stack.
+`api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile). `docker compose up -d --scale worker=3` runs three workers (`docker compose ps` then lists `area-worker-1` to `area-worker-3`).
 
 ### The database
 
-`POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` of `.env` create the database the first time the volume is made; changing them later needs `docker compose down -v`. Compose builds `DATABASE_URL` from them for `api`, `worker` and `migrate`, and the same password is also given to PostgreSQL as it is written. **Use a password of letters, digits and `-` only**: with `@`, `/` or `:` in it, `docker compose up` exits with status 1 and `migrate` shows `lookup ss on 127.0.0.11:53` for the password `p@ss/w:rd`; written percent-encoded (`p%40ss%2Fw%3Ard`), it fails with `password authentication failed for user "area"`. Other characters were not tested.
+`POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` of `.env` create the database the first time the volume is made; changing them later needs `docker compose down -v`. Compose builds `DATABASE_URL` from them for `api`, `worker` and `migrate`, and the same password is also given to PostgreSQL as it is written. **Use a password of letters, digits and `-` only**: with `@`, `/` or `:` in it, `docker compose up` exits with status 1 and `migrate` shows `lookup ss on 127.0.0.11:53` for the password `p@ss/w:rd`; written percent-encoded (`p%40ss%2Fw%3Ard`), it fails with `password authentication failed for user "area"`. Other characters were not tested. The same `password authentication failed` error greets a password changed in `.env` while the old volume is still there, which is what `docker compose down -v` fixes.
 
-`migrate` starts once `db` answers, and `api` and `worker` start only after it succeeded. If a migration fails, `docker compose up` exits with status 1, `migrate` shows `Exited (1)` and `api` and `worker` are never started. `api` and `worker` also refuse to start on a database that lacks the migrations of their build:
+`migrate` starts once `db` answers, and `api` and `worker` start only after it succeeded. If a migration fails, `docker compose up` exits with status 1, `migrate` shows `Exited (1)` and `api` and `worker` are never started. `api` and `worker` also refuse to start on a database that lacks the migrations of their build.
 
 ```bash
-docker compose logs migrate        # No migration files to execute  (nothing to apply yet)
-docker compose exec db psql -U area -d area -c '\dt atlas_schema_revisions.*'   # the one table Atlas keeps
+docker compose logs migrate
+# first run on a new volume: Migrating to version 20261207133706 (3 migrations in total):
+#                            … -- 3 migrations
+# every run after it:        No migration files to execute
+docker compose exec db psql -U area -d area \
+  -c 'select version, applied, total from atlas_schema_revisions.atlas_schema_revisions'
+#     version     | applied | total
+#  20261207132126 |       2 |     2   ← applied = total on every row
 ```
 
 Why it works this way, and how to observe each case: [docs/decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md](docs/decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md). To add a migration: [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#adding-a-database-migration).
 
-## Project management
+## The web client
 
-How the team plans and tracks its work (Scrumban, Linear, the weekly sync): [docs/project-management.md](docs/project-management.md).
+The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is **not a service of the Compose stack yet**, so it runs next to it:
 
-## Architecture
+```bash
+cd front/web
+npm ci                # once per clone
+npm run dev           # ➜  Local:   http://localhost:5173/
+```
 
-The decisions taken so far are in [docs/decisions/](docs/decisions/), and the question each member answers with a decision record is in [docs/architecture/questions.md](docs/architecture/questions.md).
+Its development server proxies `/api` to `http://localhost:8080` (`front/web/vite.config.ts`), so the stack must be up for the client to reach the API:
 
-## Selected catalogue features
+```bash
+curl http://localhost:5173/api/health   # {"status":"pass"}
+```
 
-The seven additional features the team selected, why, who owns each, and how to observe each criterion: [docs/catalog/](docs/catalog/README.md).
+`make web` type-checks the project and builds the production bundle; no server of the repository serves the result yet:
+
+```bash
+make web
+ls front/web/dist     # assets  favicon.svg  index.html
+```
+
+The interface is available in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`).
+
+## The Android client
+
+`front/mobile/` is still empty, and `make mobile` is a placeholder:
+
+```bash
+make mobile   # not implemented
+```
+
+The Android client must list, enable, disable and monitor workflows; it never builds them, which is the web client's job. `make mobile` must build an APK, and this section must then give the command and the path the file lands in. Neither exists yet.
+
+## The public API
+
+[back/openapi.yaml](back/openapi.yaml) is the contract between the server and both clients, and a route is written there before its handler. It describes one route today:
+
+| Route | Answers |
+|---|---|
+| `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
+
+The server and the description cannot drift apart unnoticed: `TestContract` (`back/internal/api/contract_test.go`) calls every exchange the description documents on the handler the server really serves and checks both against `back/openapi.yaml`, and `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
+
+```bash
+cd back && go test -run TestContract ./internal/api/
+# ok  github.com/EwanCz/Area/back/internal/api  0.019s
+```
+
+**The API serves no browsable interface yet**: the stack exposes no documentation page, and which renderer to serve is still open ([docs/technology/ci.md](docs/technology/ci.md) keeps Redoc as a candidate). Until it does, build the page from the contract and open the file it writes:
+
+```bash
+npx --yes @redocly/cli@2.86.0 build-docs back/openapi.yaml -o /tmp/area-api.html
+# 🎉 bundled successfully in: /tmp/area-api.html (289 KiB)
+```
+
+## Receiving webhooks on this machine
+
+The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. **No trigger receives one yet**, so the stack exposes no webhook route and binds the API to `127.0.0.1` only; nothing has to be reachable from the internet to run the commands on this page.
+
+The first webhook trigger will change that: a developer must then give their local API a public URL through a tunnel, and register that URL in the Service's own application. The tool is not chosen yet, and this section must give its command once it is. Whichever it is, the server must verify a delivery's signature on the raw body before anything runs, so that a forged request sent to a public tunnel triggers no workflow.
+
+## Contributing
+
+Install the git hooks once after cloning (Conventional Commits and the commit message checks):
+
+```bash
+pre-commit install --hook-type pre-commit --hook-type commit-msg
+```
+
+Everything else — the toolchains, the branch, commit and pull request conventions, the tests and checks, how to add a workflow node or a migration — is in [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md).
+
+## Documentation
+
+| Page | What it holds |
+|---|---|
+| [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md) | setting up the toolchains, the conventions, the tests and checks, and how to extend the product |
+| [docs/project-management.md](docs/project-management.md) | how the team plans and tracks its work: Scrumban, Linear, the weekly sync |
+| [docs/catalog/](docs/catalog/README.md) | the seven additional features selected, their owners, and how to observe each acceptance criterion |
+| [docs/decisions/](docs/decisions/) | the architecture decision records; [docs/architecture/questions.md](docs/architecture/questions.md) lists the question each member answers with one |
+| [docs/technology/](docs/technology/) | the comparisons behind the back end, front end, persistence and CI choices |
+| [back/openapi.yaml](back/openapi.yaml) | the API contract |

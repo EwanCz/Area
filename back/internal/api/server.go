@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"log/slog"
 	"net/http"
 
 	"github.com/EwanCz/Area/back/internal/users"
@@ -24,50 +22,29 @@ type Server struct {
 }
 
 // NewHandler returns the HTTP handler that routes every operation of
-// back/openapi.yaml, under basePath, to s.
+// back/openapi.yaml, under basePath, to s. Every error it answers is a problem
+// document: an unknown route or method, a body or a parameter it cannot read,
+// and the error a handler returns.
 func NewHandler(s *Server) http.Handler {
+	mux := http.NewServeMux()
 	strict := NewStrictHandlerWithOptions(s, []StrictMiddlewareFunc{s.requireSession}, StrictHTTPServerOptions{
-		RequestErrorHandlerFunc:  malformedRequest,
-		ResponseErrorHandlerFunc: internalError,
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestMalformed, err.Error()))
+		},
+		ResponseErrorHandlerFunc: writeProblem,
 	})
-	return http.MaxBytesHandler(HandlerWithOptions(strict, StdHTTPServerOptions{BaseURL: basePath}), maxBodyBytes)
+	HandlerWithOptions(strict, StdHTTPServerOptions{
+		BaseURL:    basePath,
+		BaseRouter: mux,
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestInvalidParameter, err.Error()))
+		},
+	})
+	return http.MaxBytesHandler(answerUnmatched(mux), maxBodyBytes)
 }
 
 // GetHealth answers as soon as the API process serves requests. It checks no
 // dependency yet.
 func (s *Server) GetHealth(context.Context, GetHealthRequestObject) (GetHealthResponseObject, error) {
 	return GetHealth200JSONResponse{Status: Pass}, nil
-}
-
-// malformedRequest answers a body the generated code could not decode.
-func malformedRequest(w http.ResponseWriter, _ *http.Request, err error) {
-	writeProblem(w, Problem{
-		Type: ProblemMalformedRequest, Code: CodeMalformedRequest, Title: "Malformed request", Status: http.StatusBadRequest,
-		Detail: new(err.Error()),
-	})
-}
-
-// internalError logs err and answers without it: its text may name tables,
-// queries or values the client must not see.
-func internalError(w http.ResponseWriter, r *http.Request, err error) {
-	slog.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	writeProblem(w, Problem{
-		Type: ProblemInternal, Code: CodeInternal, Title: "Internal error", Status: http.StatusInternalServerError,
-	})
-}
-
-// invalidField is the answer to a field that breaks its rule.
-func invalidField(e *users.ValidationError) InvalidFieldApplicationProblemPlusJSONResponse {
-	return InvalidFieldApplicationProblemPlusJSONResponse{
-		Type: ProblemInvalidField, Code: CodeInvalidField, Title: "Invalid field", Status: http.StatusUnprocessableEntity,
-		Field: new(e.Field), Detail: new(e.Error()),
-	}
-}
-
-// writeProblem answers p outside the generated responses, which only the
-// operations themselves can return.
-func writeProblem(w http.ResponseWriter, p Problem) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(p.Status)
-	_ = json.NewEncoder(w).Encode(p)
 }

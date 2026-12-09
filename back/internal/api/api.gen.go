@@ -33,70 +33,43 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for ProblemCode.
 const (
-	CodeAccountUnconfirmed ProblemCode = "account_unconfirmed"
-	CodeEmailTaken         ProblemCode = "email_taken"
-	CodeInternal           ProblemCode = "internal"
-	CodeInvalidCredentials ProblemCode = "invalid_credentials"
-	CodeInvalidField       ProblemCode = "invalid_field"
-	CodeMalformedRequest   ProblemCode = "malformed_request"
-	CodeUnauthenticated    ProblemCode = "unauthenticated"
-	CodeUsernameTaken      ProblemCode = "username_taken"
+	CodeAuthAccountUnconfirmed  ProblemCode = "auth.account_unconfirmed"
+	CodeAuthInvalidCredentials  ProblemCode = "auth.invalid_credentials"
+	CodeAuthSessionRequired     ProblemCode = "auth.session_required"
+	CodeMethodNotAllowed        ProblemCode = "method.not_allowed"
+	CodeRequestInvalidParameter ProblemCode = "request.invalid_parameter"
+	CodeRequestMalformed        ProblemCode = "request.malformed"
+	CodeRouteNotFound           ProblemCode = "route.not_found"
+	CodeServerInternal          ProblemCode = "server.internal"
+	CodeUserEmailTaken          ProblemCode = "user.email_taken"
+	CodeUserInvalid             ProblemCode = "user.invalid"
+	CodeUserUsernameTaken       ProblemCode = "user.username_taken"
 )
 
 // Valid indicates whether the value is a known member of the ProblemCode enum.
 func (e ProblemCode) Valid() bool {
 	switch e {
-	case CodeAccountUnconfirmed:
+	case CodeAuthAccountUnconfirmed:
 		return true
-	case CodeEmailTaken:
+	case CodeAuthInvalidCredentials:
 		return true
-	case CodeInternal:
+	case CodeAuthSessionRequired:
 		return true
-	case CodeInvalidCredentials:
+	case CodeMethodNotAllowed:
 		return true
-	case CodeInvalidField:
+	case CodeRequestInvalidParameter:
 		return true
-	case CodeMalformedRequest:
+	case CodeRequestMalformed:
 		return true
-	case CodeUnauthenticated:
+	case CodeRouteNotFound:
 		return true
-	case CodeUsernameTaken:
+	case CodeServerInternal:
 		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ProblemType.
-const (
-	ProblemAccountUnconfirmed ProblemType = "urn:area:problem:account-unconfirmed"
-	ProblemEmailTaken         ProblemType = "urn:area:problem:email-taken"
-	ProblemInternal           ProblemType = "urn:area:problem:internal"
-	ProblemInvalidCredentials ProblemType = "urn:area:problem:invalid-credentials"
-	ProblemInvalidField       ProblemType = "urn:area:problem:invalid-field"
-	ProblemMalformedRequest   ProblemType = "urn:area:problem:malformed-request"
-	ProblemUnauthenticated    ProblemType = "urn:area:problem:unauthenticated"
-	ProblemUsernameTaken      ProblemType = "urn:area:problem:username-taken"
-)
-
-// Valid indicates whether the value is a known member of the ProblemType enum.
-func (e ProblemType) Valid() bool {
-	switch e {
-	case ProblemAccountUnconfirmed:
+	case CodeUserEmailTaken:
 		return true
-	case ProblemEmailTaken:
+	case CodeUserInvalid:
 		return true
-	case ProblemInternal:
-		return true
-	case ProblemInvalidCredentials:
-		return true
-	case ProblemInvalidField:
-		return true
-	case ProblemMalformedRequest:
-		return true
-	case ProblemUnauthenticated:
-		return true
-	case ProblemUsernameTaken:
+	case CodeUserUsernameTaken:
 		return true
 	default:
 		return false
@@ -122,32 +95,70 @@ type LogIn struct {
 	Username string `json:"username"`
 }
 
-// Problem An error, as a problem document of RFC 9457, with the extension `code`.
+// Problem Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type Problem struct {
-	// Code The problem in a short form, which a client maps to a translated message.
+	// Code Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+	// `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+	// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+	// `server.internal` 500. A new code is added to this list before a handler answers it.
+	//
+	//
+	// Example: route.not_found
 	Code ProblemCode `json:"code"`
 
-	// Detail What was refused, in English.
-	Detail *string `json:"detail,omitempty"`
+	// Detail What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
+	//
+	// Example: No route GET /api/nope.
+	Detail string `json:"detail"`
 
-	// Field The request field a `urn:area:problem:invalid-field` is about.
-	Field *string `json:"field,omitempty"`
+	// Errors One entry per field refused, sent with a 422.
+	Errors *[]ProblemField `json:"errors,omitempty"`
 
-	// Status The HTTP status of the answer.
+	// Status The HTTP status of the response.
+	//
+	// Example: 404
 	Status int `json:"status"`
 
-	// Title A short English summary of the problem type.
+	// Title The phrase of the HTTP status, e.g. `Not Found`.
+	//
+	// Example: Not Found
 	Title string `json:"title"`
 
-	// Type Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
-	Type ProblemType `json:"type"`
+	// Type Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+	//
+	// Example: urn:area:problem:route.not_found
+	Type string `json:"type"`
 }
 
-// ProblemCode The problem in a short form, which a client maps to a translated message.
+// ProblemCode Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+// `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+// `server.internal` 500. A new code is added to this list before a handler answers it.
+//
+// Example: route.not_found
 type ProblemCode string
 
-// ProblemType Identifies the problem, as RFC 9457 asks; `code` says the same in a short form.
-type ProblemType string
+// ProblemField One field refused, located by its name and, in a workflow, by the step it belongs to.
+type ProblemField struct {
+	// Detail Why it was refused, in English.
+	//
+	// Example: is required
+	Detail string `json:"detail"`
+
+	// Field The field refused, a member of the request body or a parameter of a workflow step.
+	//
+	// Example: to
+	Field *string `json:"field,omitempty"`
+
+	// Step The id of the workflow step the field belongs to, when the request is a workflow.
+	//
+	// Example: node_1
+	Step *string `json:"step,omitempty"`
+}
 
 // Session defines model for Session.
 type Session struct {
@@ -182,16 +193,19 @@ type User struct {
 	Username  string             `json:"username"`
 }
 
-// InternalError An error, as a problem document of RFC 9457, with the extension `code`.
+// InternalError Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type InternalError = Problem
 
-// InvalidField An error, as a problem document of RFC 9457, with the extension `code`.
-type InvalidField = Problem
-
-// MalformedRequest An error, as a problem document of RFC 9457, with the extension `code`.
+// MalformedRequest Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type MalformedRequest = Problem
 
-// Unauthenticated An error, as a problem document of RFC 9457, with the extension `code`.
+// Unauthenticated Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type Unauthenticated = Problem
 
 // DeleteSessionParams defines parameters for DeleteSession.
@@ -455,8 +469,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 type InternalErrorApplicationProblemPlusJSONResponse Problem
 
-type InvalidFieldApplicationProblemPlusJSONResponse Problem
-
 type MalformedRequestApplicationProblemPlusJSONResponse Problem
 
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
@@ -700,14 +712,12 @@ func (response CreateUser409ApplicationProblemPlusJSONResponse) VisitCreateUserR
 	return err
 }
 
-type CreateUser422ApplicationProblemPlusJSONResponse struct {
-	InvalidFieldApplicationProblemPlusJSONResponse
-}
+type CreateUser422ApplicationProblemPlusJSONResponse Problem
 
 func (response CreateUser422ApplicationProblemPlusJSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.InvalidFieldApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")

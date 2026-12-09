@@ -18,17 +18,12 @@ func (s *Server) CreateUser(ctx context.Context, req CreateUserRequestObject) (C
 	var invalid *users.ValidationError
 	switch {
 	case errors.As(err, &invalid):
-		return CreateUser422ApplicationProblemPlusJSONResponse{invalidField(invalid)}, nil
+		return nil, NewError(http.StatusUnprocessableEntity, CodeUserInvalid, "The sign-up breaks a rule.",
+			ProblemField{Field: new(invalid.Field), Detail: invalid.Rule})
 	case errors.Is(err, users.ErrUsernameTaken):
-		return CreateUser409ApplicationProblemPlusJSONResponse{
-			Type: ProblemUsernameTaken, Code: CodeUsernameTaken, Title: "Username taken", Status: http.StatusConflict,
-			Detail: new("another account already has this username"),
-		}, nil
+		return nil, NewError(http.StatusConflict, CodeUserUsernameTaken, "Another account already has this username.")
 	case errors.Is(err, users.ErrEmailTaken):
-		return CreateUser409ApplicationProblemPlusJSONResponse{
-			Type: ProblemEmailTaken, Code: CodeEmailTaken, Title: "Email taken", Status: http.StatusConflict,
-			Detail: new("another account already has this email"),
-		}, nil
+		return nil, NewError(http.StatusConflict, CodeUserEmailTaken, "Another account already has this email.")
 	case err != nil:
 		return nil, err
 	}
