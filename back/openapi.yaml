@@ -15,6 +15,8 @@ tags:
     description: Local accounts.
   - name: sessions
     description: Logging in and out.
+  - name: webhooks
+    description: Events the services push to the product.
 paths:
   /health:
     get:
@@ -174,6 +176,66 @@ paths:
                 type: string
         "500":
           $ref: "#/components/responses/InternalError"
+  /webhooks/{service}:
+    post:
+      operationId: receiveWebhook
+      summary: Receive an event a service pushes
+      description: >-
+        Called by the service, never by a client. The signature of the body is the authentication: for github,
+        X-Hub-Signature-256, the HMAC-SHA256 of the body with the webhook secret of the GitHub App. An event that
+        fires a trigger is stored once and queued; the workflows run later, outside this request.
+      tags: [webhooks]
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service that sends the event.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: >-
+          The payload exactly as the service sends it, at most 5 MiB (5242880 bytes). GitHub sends JSON; it is
+          declared as bytes because the signature covers them as received.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The event was received. It was stored, or it was already stored, or it fires no trigger.
+        "400":
+          description: The body is signed but cannot be read, or holds the character U+0000, which cannot be stored (`code` is `webhook.unreadable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The signature is missing or does not match the body. Nothing is stored (`code` is `webhook.signature_invalid`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: No webhook is configured for this service (`code` is `webhook.not_configured`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: The body is larger than 5 MiB (`code` is `webhook.body_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: The event could not be stored. Nothing was stored; the delivery can be sent again (`code` is `webhook.unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   securitySchemes:
     session:
@@ -233,7 +295,8 @@ components:
             `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
             `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
-            `server.internal` 500. A new code is added to this list before a handler answers it.
+            `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+            `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
@@ -245,6 +308,11 @@ components:
             - user.username_taken
             - user.email_taken
             - user.invalid
+            - webhook.signature_invalid
+            - webhook.not_configured
+            - webhook.body_too_large
+            - webhook.unreadable
+            - webhook.unavailable
             - server.internal
           x-enum-varnames:
             - CodeRequestMalformed
@@ -257,6 +325,11 @@ components:
             - CodeUserUsernameTaken
             - CodeUserEmailTaken
             - CodeUserInvalid
+            - CodeWebhookSignatureInvalid
+            - CodeWebhookNotConfigured
+            - CodeWebhookBodyTooLarge
+            - CodeWebhookUnreadable
+            - CodeWebhookUnavailable
             - CodeServerInternal
           example: route.not_found
         detail:
