@@ -38,7 +38,7 @@ func postUsers(t *testing.T, h http.Handler, body string) *httptest.ResponseReco
 type problem struct {
 	Type, Code, Title, Detail string
 	Status                    int
-	Errors                    []struct{ Field, Detail string }
+	Errors                    []struct{ Step, Field, Detail string }
 }
 
 func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) problem {

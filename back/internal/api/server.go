@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/webhook"
+	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
 // basePath prefixes every route of back/openapi.yaml, as its server URL
@@ -26,6 +28,8 @@ type Server struct {
 	Receivers map[string]webhook.Receiver // by service id
 	Events    EventStore                  // used only when a receiver exists
 	Users     *users.Store
+	Workflows *workflows.Store
+	Nodes     *node.Registry // the node types a workflow may use
 }
 
 // NewHandler returns the HTTP handler that routes every operation of

@@ -21,6 +21,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/events"
@@ -216,6 +217,70 @@ var documentedCases = []contractCase{
 		signature(strings.Repeat("a", 5*1024*1024+1)), http.StatusRequestEntityTooLarge, nil),
 	webhookCase("an event that cannot be stored", "github", "pull_request", pullRequestOpened, signature(pullRequestOpened),
 		http.StatusServiceUnavailable, errors.New("the database is down")),
+
+	workflowCase("the workflows of a user", http.MethodGet, workflowsList, "", asBob, http.StatusOK),
+	refusedCase("a page of no workflow", http.MethodGet, workflowsList+"?limit=0", "", asBob),
+	workflowCase("the workflows without a session", http.MethodGet, workflowsList, "", noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("the workflows while the database fails", http.MethodGet, workflowsList, "", failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("a new valid workflow", http.MethodPost, workflowsList, validWorkflow, asBob, http.StatusCreated),
+	refusedCase("a new workflow that is not JSON", http.MethodPost, workflowsList, "name=x", noDatabaseHandler),
+	workflowCase("a new workflow without a session", http.MethodPost, workflowsList, validWorkflow, noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("a new workflow of an unknown node type", http.MethodPost, workflowsList, unknownNodeWorkflow, asBob, http.StatusUnprocessableEntity),
+	workflowCase("a new workflow while the database fails", http.MethodPost, workflowsList, validWorkflow, failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("a workflow of the user", http.MethodGet, storedWorkflow, "", bobWithAWorkflow, http.StatusOK),
+	refusedCase("a workflow id that is not a UUID", http.MethodGet, notAWorkflowID, "", noDatabaseHandler),
+	workflowCase("a workflow without a session", http.MethodGet, storedWorkflow, "", noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("a workflow the user does not have", http.MethodGet, storedWorkflow, "", asBob, http.StatusNotFound),
+	workflowCase("a workflow while the database fails", http.MethodGet, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("a valid replacement", http.MethodPut, storedWorkflow, validWorkflow, bobWithAWorkflow, http.StatusOK),
+	refusedCase("a replacement that is not JSON", http.MethodPut, storedWorkflow, "name=x", noDatabaseHandler),
+	workflowCase("a replacement without a session", http.MethodPut, storedWorkflow, validWorkflow, noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("a replacement of a workflow the user does not have", http.MethodPut, storedWorkflow, validWorkflow, asBob, http.StatusNotFound),
+	workflowCase("a replacement of an unknown node type", http.MethodPut, storedWorkflow, unknownNodeWorkflow, bobWithAWorkflow, http.StatusUnprocessableEntity),
+	workflowCase("a replacement while the database fails", http.MethodPut, storedWorkflow, validWorkflow, failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("enabling a workflow", http.MethodPatch, storedWorkflow, `{"enabled":true}`, bobWithAWorkflow, http.StatusOK),
+	refusedCase("enabling a workflow id that is not a UUID", http.MethodPatch, notAWorkflowID, `{"enabled":true}`, noDatabaseHandler),
+	workflowCase("enabling without a session", http.MethodPatch, storedWorkflow, `{"enabled":true}`, noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("enabling a workflow the user does not have", http.MethodPatch, storedWorkflow, `{"enabled":true}`, asBob, http.StatusNotFound),
+	workflowCase("enabling while the database fails", http.MethodPatch, storedWorkflow, `{"enabled":true}`, failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("deleting a workflow", http.MethodDelete, storedWorkflow, "", bobWithAWorkflow, http.StatusNoContent),
+	refusedCase("deleting a workflow id that is not a UUID", http.MethodDelete, notAWorkflowID, "", noDatabaseHandler),
+	workflowCase("deleting without a session", http.MethodDelete, storedWorkflow, "", noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("deleting while the database fails", http.MethodDelete, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
+}
+
+// The paths of the workflow cases.
+const (
+	workflowsList  = basePath + "/workflows"
+	storedWorkflow = workflowsList + "/" + storedWorkflowID
+	notAWorkflowID = workflowsList + "/not-a-uuid"
+)
+
+// unknownNodeWorkflow is a workflow the description allows and the server
+// refuses: its trigger names a node type no node registered.
+const unknownNodeWorkflow = `{"name":"x","definition":{"trigger":{"id":"trigger","type":"fake.nope"}}}`
+
+// failingDatabase serves a session cookie to a server whose database is closed.
+func failingDatabase(t *testing.T) http.Handler {
+	return withSessionCookie(closedDatabaseHandler(t), "any token")
+}
+
+// workflowCase is a request to a workflow route the description allows.
+func workflowCase(name, method, path, body string, handler func(*testing.T) http.Handler, want int) contractCase {
+	return contractCase{name: name, method: method, path: path, body: body, handler: handler, wantStatus: want}
+}
+
+// refusedCase is a request the description refuses, sent to call the 400
+// that answers it.
+func refusedCase(name, method, path, body string, handler func(*testing.T) http.Handler) contractCase {
+	c := workflowCase(name, method, path, body, handler, http.StatusBadRequest)
+	c.refusedByDescription = true
+	return c
 }
 
 const (
@@ -276,6 +341,15 @@ var validationOptions = &openapi3filter.Options{
 	// every case of a route carrying a security requirement fails as
 	// unauthenticated, whatever it sent.
 	AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
+	// kin-openapi checks only the formats byte, date and date-time
+	// (openapi3/schema_formats.go): uuid is checked with the parser the
+	// generated server reads an id with.
+	SchemaValidationOptions: []openapi3.SchemaValidationOption{
+		openapi3.WithStringFormatValidator("uuid", openapi3.NewCallbackValidator(func(s string) error {
+			_, err := uuid.Parse(s)
+			return err
+		})),
+	},
 }
 
 // TestContract calls every case of documentedCases on the handler the server
