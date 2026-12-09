@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/EwanCz/Area/back/internal/database/querylog"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -50,7 +51,12 @@ func open(ctx context.Context, url string, p retryPolicy) (*gorm.DB, error) {
 		return nil, errors.New("DATABASE_URL is empty: set it to the PostgreSQL connection url")
 	}
 	// GORM pings on open, without a timeout; the ping is done by waitUntilReachable.
-	db, err := gorm.Open(postgres.Open(url), &gorm.Config{DisableAutomaticPing: true})
+	// Queries are logged through slog, like the rest of the back end; the
+	// default logger is read here, after main may have replaced it.
+	db, err := gorm.Open(postgres.Open(url), &gorm.Config{
+		DisableAutomaticPing: true,
+		Logger:               querylog.New(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("opening the database: %w", err)
 	}

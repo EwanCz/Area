@@ -10,6 +10,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/EwanCz/Area/back/internal/database/querylog"
 	"github.com/EwanCz/Area/back/migrations"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -112,6 +113,15 @@ func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
 	return dbURL
 }
 
+// MigratedDB returns a connection to a database of its own that holds every
+// migration of this build, closed at the end of the test.
+func MigratedDB(t testing.TB) *gorm.DB {
+	t.Helper()
+	db := open(t, MigratedLikeThisBuild(t, BaseURL(t)))
+	t.Cleanup(func() { Close(db) })
+	return db
+}
+
 // Migrated creates an empty database that holds Atlas's table of applied
 // migrations with the given rows, and returns its url.
 func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {
@@ -136,7 +146,7 @@ func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {
 
 func open(t testing.TB, dbURL string) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{Logger: querylog.New()})
 	if err != nil {
 		t.Fatalf("connecting to the test database server: %v", err)
 	}

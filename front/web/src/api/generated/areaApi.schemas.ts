@@ -6,6 +6,105 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
+ * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+ * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+ * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+ * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+ * `server.internal` 500. A new code is added to this list before a handler answers it.
+ */
+export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
+
+
+export const ProblemCode = {
+  CodeRequestMalformed: 'request.malformed',
+  CodeRequestInvalidParameter: 'request.invalid_parameter',
+  CodeAuthSessionRequired: 'auth.session_required',
+  CodeAuthInvalidCredentials: 'auth.invalid_credentials',
+  CodeAuthAccountUnconfirmed: 'auth.account_unconfirmed',
+  CodeRouteNotFound: 'route.not_found',
+  CodeMethodNotAllowed: 'method.not_allowed',
+  CodeUserUsernameTaken: 'user.username_taken',
+  CodeUserEmailTaken: 'user.email_taken',
+  CodeUserInvalid: 'user.invalid',
+  CodeServerInternal: 'server.internal',
+} as const;
+
+/**
+ * One field refused, located by its name and, in a workflow, by the step it belongs to.
+ */
+export interface ProblemField {
+  /** The field refused, a member of the request body or a parameter of a workflow step. */
+  field?: string;
+  /** The id of the workflow step the field belongs to, when the request is a workflow. */
+  step?: string;
+  /** Why it was refused, in English. */
+  detail: string;
+}
+
+/**
+ * Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+ * Clients choose what to show from `code`, never from `title` or `detail`.
+ * An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+ */
+export interface Problem {
+  /**
+     * Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+     * @pattern ^urn:area:problem:
+     */
+  type: string;
+  /** The phrase of the HTTP status, e.g. `Not Found`. */
+  title: string;
+  /** The HTTP status of the response. */
+  status: number;
+  /**
+     * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+     * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+     * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+     * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+     * `server.internal` 500. A new code is added to this list before a handler answers it.
+     */
+  code: ProblemCode;
+  /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
+  detail: string;
+  /** One entry per field refused, sent with a 422. */
+  errors?: ProblemField[];
+}
+
+export interface SignUp {
+  /** Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`. Unique whatever its case. */
+  username: string;
+  /** Where the confirmation is sent. Spaces around it are removed; what remains is one address of at most 254 characters, with no display name. Unique whatever its case. */
+  email: string;
+  /**
+     * 8 to 64 characters, kept as sent (spaces included). No other rule.
+     * @minLength 8
+     * @maxLength 64
+     */
+  password: string;
+}
+
+export interface LogIn {
+  /** Spaces around it are removed; matched whatever its case. */
+  username: string;
+  password: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  /** False until the user confirms the account. */
+  confirmed: boolean;
+  createdAt: string;
+}
+
+export interface Session {
+  user: User;
+  /** When the session ends, 7 days after the login. */
+  expiresAt: string;
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];
@@ -19,4 +118,19 @@ export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
 }
+
+/**
+ * No live session: the cookie is missing, unknown, expired or ended by a logout (`code` is `auth.session_required`).
+ */
+export type UnauthenticatedResponse = Problem;
+
+/**
+ * The body is not the JSON the operation expects (`code` is `request.malformed`).
+ */
+export type MalformedRequestResponse = Problem;
+
+/**
+ * The server failed (`code` is `server.internal`); `detail` gives no internal reason.
+ */
+export type InternalErrorResponse = Problem;
 

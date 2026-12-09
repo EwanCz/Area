@@ -26,7 +26,16 @@ description: Pull requests — English, the repository's structure, opened as dr
 3. Never `git checkout --ours/--theirs` on a whole file; edit the markers. A union reads the lines around the block, and is checked by building, not by the absence of markers. A side that moved code keeps every line the other side added to the old place.
 4. Before committing: `git diff --check`, no `<<<<<<<` left, build and tests green. Report what was resolved and how.
 
+## Keeping the Linear issue up to date
+
+1. **The status follows the pull request**: In Progress when the work starts, In Review when the PR opens, Done once it is merged. An issue reopened by a follow-up PR goes back to In Review.
+2. **Every checkbox of the issue description is decided when the PR opens, and again when it merges**: the Mandatories, a checklist of checks or criteria. Tick a box only after checking it against its evidence (a test that was seen failing, a page updated, a command run). A box that is only partly true stays unticked, with a comment saying what is missing.
+3. **A decision taken during the work, or a point deferred to another issue, goes in a comment** on the issue, with the issue that takes it over.
+4. **Report the Linear changes** in the answer: statuses moved, boxes ticked, comments posted.
+
 ## Example
 
 - ❌ `gh pr create --title "…" --body "Covers ARE-48"` → ready for review, no Linear link, CI never read.
 - ✅ `gh pr create --draft` with `Closes ARE-49` in the Summary → issue read on Linear, PR listed → `gh pr checks` read → "draft PR opened, CI pending on `web`".
+- ❌ Issues moved to Done after their PRs merged, the three Mandatories boxes of each left unticked.
+- ✅ The PR opens → issue In Review, each box checked against its test or page and ticked, a box only partly true left unticked with a comment → merge → Done.

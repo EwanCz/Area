@@ -35,10 +35,22 @@ type contractCase struct {
 	// application/json, the only media type the description uses; a route that
 	// ever documents another one adds the media type to this case.
 	body string
+	// refusedByDescription marks a request the description does not allow,
+	// sent on purpose to call the response that answers such a request (a
+	// malformed body and its 400). The test checks the description refuses it,
+	// where it fails on any other case the description refuses.
+	refusedByDescription bool
+	// handler serves the case. Nil serves it with an empty Server, which is
+	// enough for a route answering before it reaches a dependency; a case whose
+	// answer depends on stored data or on a failing database builds its own.
+	handler func(t *testing.T) http.Handler
 	// wantStatus is the status the description documents for this exchange. It
 	// is read from the description, never copied from what the handler returned.
 	wantStatus int
 }
+
+// signUpBody is a sign-up the description and the server both accept.
+const signUpBody = `{"username":"bob","email":"bob@example.com","password":"password1"}`
 
 // documentedCases holds one case per response back/openapi.yaml documents.
 // TestContractCoversEveryDocumentedResponse fails when a documented response
@@ -49,6 +61,141 @@ var documentedCases = []contractCase{
 		method:     http.MethodGet,
 		path:       basePath + "/health",
 		wantStatus: http.StatusOK,
+	},
+	{
+		name:       "sign-up of a new account",
+		method:     http.MethodPost,
+		path:       basePath + "/users",
+		body:       signUpBody,
+		handler:    newUsersHandler,
+		wantStatus: http.StatusCreated,
+	},
+	{
+		name:                 "sign-up with a body that is not JSON",
+		method:               http.MethodPost,
+		path:                 basePath + "/users",
+		body:                 `username=bob`,
+		refusedByDescription: true,
+		handler:              noDatabaseHandler,
+		wantStatus:           http.StatusBadRequest,
+	},
+	{
+		name:   "sign-up with a username already taken",
+		method: http.MethodPost,
+		path:   basePath + "/users",
+		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := newSignedUpHandler(t)
+			return h
+		},
+		wantStatus: http.StatusConflict,
+	},
+	{
+		// A space in the username is a rule of the server the schema does not
+		// carry, so the description allows the request and the server refuses it.
+		name:       "sign-up with a username holding a space",
+		method:     http.MethodPost,
+		path:       basePath + "/users",
+		body:       `{"username":"bo b","email":"bob@example.com","password":"password1"}`,
+		handler:    noDatabaseHandler,
+		wantStatus: http.StatusUnprocessableEntity,
+	},
+	{
+		name:       "sign-up while the database fails",
+		method:     http.MethodPost,
+		path:       basePath + "/users",
+		body:       signUpBody,
+		handler:    closedDatabaseHandler,
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:   "login of a confirmed account",
+		method: http.MethodPost,
+		path:   basePath + "/sessions",
+		body:   logInBody,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := newLoggedInHandler(t)
+			return h
+		},
+		wantStatus: http.StatusCreated,
+	},
+	{
+		name:                 "login with a body that is not JSON",
+		method:               http.MethodPost,
+		path:                 basePath + "/sessions",
+		body:                 `username=bob`,
+		refusedByDescription: true,
+		handler:              noDatabaseHandler,
+		wantStatus:           http.StatusBadRequest,
+	},
+	{
+		name:       "login of an unknown username",
+		method:     http.MethodPost,
+		path:       basePath + "/sessions",
+		body:       logInBody,
+		handler:    newUsersHandler,
+		wantStatus: http.StatusUnauthorized,
+	},
+	{
+		name:   "login of an unconfirmed account",
+		method: http.MethodPost,
+		path:   basePath + "/sessions",
+		body:   logInBody,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := newSignedUpHandler(t)
+			return h
+		},
+		wantStatus: http.StatusForbidden,
+	},
+	{
+		name:       "login while the database fails",
+		method:     http.MethodPost,
+		path:       basePath + "/sessions",
+		body:       logInBody,
+		handler:    closedDatabaseHandler,
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:   "account of the session",
+		method: http.MethodGet,
+		path:   basePath + "/users/me",
+		handler: func(t *testing.T) http.Handler {
+			h, login := newLoggedInHandler(t)
+			return withSessionCookie(h, sessionCookieOf(t, login).Value)
+		},
+		wantStatus: http.StatusOK,
+	},
+	{
+		name:       "account without a session",
+		method:     http.MethodGet,
+		path:       basePath + "/users/me",
+		handler:    noDatabaseHandler,
+		wantStatus: http.StatusUnauthorized,
+	},
+	{
+		name:   "account while the database fails",
+		method: http.MethodGet,
+		path:   basePath + "/users/me",
+		handler: func(t *testing.T) http.Handler {
+			return withSessionCookie(closedDatabaseHandler(t), "any token")
+		},
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:       "logout without a session",
+		method:     http.MethodDelete,
+		path:       basePath + "/sessions/current",
+		handler:    noDatabaseHandler,
+		wantStatus: http.StatusNoContent,
+	},
+	{
+		name:   "logout while the database fails",
+		method: http.MethodDelete,
+		path:   basePath + "/sessions/current",
+		handler: func(t *testing.T) http.Handler {
+			return withSessionCookie(closedDatabaseHandler(t), "any token")
+		},
+		wantStatus: http.StatusInternalServerError,
 	},
 }
 
@@ -80,12 +227,13 @@ var validationOptions = &openapi3filter.Options{
 // naming the route and the difference.
 func TestContract(t *testing.T) {
 	router := newContractRouter(t, loadDescription(t))
-	// One handler for every case, as the running server serves one for every
-	// request it receives.
-	handler := NewHandler(&Server{})
 
 	for _, tt := range documentedCases {
 		t.Run(tt.name, func(t *testing.T) {
+			handler := NewHandler(&Server{})
+			if tt.handler != nil {
+				handler = tt.handler(t)
+			}
 			req := newContractRequest(tt)
 
 			route, pathParams, err := router.FindRoute(req)
@@ -100,7 +248,17 @@ func TestContract(t *testing.T) {
 			}
 			// ValidateRequest reads the body and puts it back through
 			// req.GetBody, so the handler below still receives it.
-			if err := openapi3filter.ValidateRequest(t.Context(), requestInput); err != nil {
+			err = openapi3filter.ValidateRequest(t.Context(), requestInput)
+			switch {
+			case tt.refusedByDescription && err == nil:
+				t.Fatalf("%s %s: openapi.yaml allows this request, so it cannot call the %d response",
+					tt.method, tt.path, tt.wantStatus)
+			case tt.refusedByDescription:
+				// The refused validation may have read the body without
+				// putting it back: the handler gets a fresh request.
+				req = newContractRequest(tt)
+				requestInput.Request = req
+			case err != nil:
 				t.Fatalf("%s %s: the request does not match openapi.yaml: %v", tt.method, tt.path, err)
 			}
 

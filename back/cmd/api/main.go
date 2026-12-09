@@ -15,6 +15,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
+	"github.com/EwanCz/Area/back/internal/users"
 )
 
 // shutdownTimeout bounds how long requests in flight may run once the process
@@ -30,7 +31,8 @@ func main() {
 	defer stop()
 
 	// The port is opened only once the database answers and is migrated.
-	if _, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL")); err != nil {
+	db, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
@@ -51,7 +53,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("api listening", "addr", ln.Addr().String())
-	if err := serve(ctx, ln, api.NewHandler(&api.Server{})); err != nil {
+	if err := serve(ctx, ln, api.NewHandler(&api.Server{Users: users.NewStore(db)})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
 	}
