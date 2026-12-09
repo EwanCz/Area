@@ -6,7 +6,7 @@ AREA is an automation platform in the spirit of IFTTT and Zapier. A user connect
 
 Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations and the database all come from images Compose builds. The commands below were last run with Docker 29.9.3 and Docker Compose 5.6.1.
 
-Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web client was last built with Node 24.22.3 and npm 11.19.1), Make and pre-commit: see [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#setting-up-your-environment).
+Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web client was last built with Node 26.15.0 and npm 12.2.3, and its CI runs Node 26), Make and pre-commit: see [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#setting-up-your-environment).
 
 ## Setup
 
@@ -113,7 +113,21 @@ make web
 ls front/web/dist     # assets  favicon.svg  index.html
 ```
 
-The interface is available in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`).
+### Signing up, logging in and out from the browser
+
+With the stack and `npm run dev` running, open `http://localhost:5173`:
+
+1. A page that needs a session (`/workflows`, or `/`) sends you to **Log in**. Follow **Sign up**.
+2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Account created** says the account must be confirmed first.
+3. Sign up again with the same username, in any case: **This username is already taken.** appears under the username field.
+4. Log in: **Confirm your account before logging in.** Confirmation emails are not sent yet, and `/confirm?token=…`, the page the link will open, says so; confirm the account in the database with the `UPDATE` of [Running the stack](#running-the-stack).
+5. Log in with a wrong password, then with an unknown username: both answer **Wrong username or password.**
+6. Log in with the right password: you land on the page step 1 sent you away from, with **Logged in as** and your username in the header. Reloading keeps you logged in, and `document.cookie` in the browser console is empty: the session cookie is `HttpOnly`.
+7. **Log out** brings you back to **Log in**, and `/workflows` asks you to log in again.
+
+The tests of these screens run with `cd front/web && npm test` (`src/router.test.tsx`, `src/auth/*.test.tsx`, `src/auth/schemas.test.ts`).
+
+Every text of the interface is in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`), and a test fails when a key is missing in one of them. The client always starts in English: choosing the language is not implemented yet.
 
 ## The Android client
 
