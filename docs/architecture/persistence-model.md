@@ -26,7 +26,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
   "trigger": {"id": "trigger", "type": "github.pull_request_opened", "params": {"repository": "EwanCz/Area"}},
   "reactions": [],
   "condition": {
-    "id": "node_1", "type": "core.equals", "params": {"left": "{{ trigger.base_branch }}", "right": "main"},
+    "id": "node_1", "type": "core.condition", "params": {"left": "{{ trigger.base_branch }}", "operator": "equals", "right": "main"},
     "then": [
       {"id": "node_2", "type": "gmail.send_email", "params": {"to": "me@example.com", "subject": "{{ trigger.title }}"}},
       {"id": "node_3", "type": "github.comment", "params": {"number": "{{ trigger.number }}", "text": "Thanks {{ trigger.author }}"}}

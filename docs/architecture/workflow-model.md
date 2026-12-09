@@ -36,6 +36,17 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 No route saves a workflow yet. The routes will answer `422` with these problems.
 
+## Running a workflow
+
+Not written yet. The engine must run a workflow from the data its trigger published:
+
+1. The trigger's data becomes the keys of the step `trigger`.
+2. Each step runs in order. The registry gives the node's code, which receives its resolved parameters and the user's credentials, and its published keys are kept under the step's id (`node_2`).
+3. At the condition, the engine reads the `result` the node publishes and continues in `then` when it is `true`, in `else` otherwise. The branch ends the workflow.
+4. A node that fails ends the run as `failed`; the steps after it do not run.
+
+The condition compares strictly typed values and fails the run when it cannot compare, as [decision 0007](../decisions/0007-compare-strictly-typed-values-in-the-condition.md) states. Replacing references and queuing the job are other pieces of work.
+
 ### Observe it
 
 ```bash

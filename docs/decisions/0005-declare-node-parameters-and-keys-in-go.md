@@ -43,3 +43,5 @@ Option A. The MVP nodes (a pull request opened, an email sent, a comment posted)
 | A missing or undeclared parameter is refused | `cd back && go test -run TestCheckParams -v ./internal/node/` | `PASS` |
 
 ## Revisions
+
+- 2026-12-09 – `node.ParamType` must get a fourth type, `any`, accepting a string, a number or a boolean, for the operands of the condition ([0007](0007-compare-strictly-typed-values-in-the-condition.md)). Not written yet.
