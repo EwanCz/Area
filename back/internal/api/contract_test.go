@@ -2,6 +2,12 @@ package api
 
 import (
 	"bytes"
+	"cmp"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +21,9 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+
+	"github.com/EwanCz/Area/back/internal/connectors"
+	"github.com/EwanCz/Area/back/internal/events"
 )
 
 // descriptionPath is back/openapi.yaml seen from this package. The test reads
@@ -32,9 +41,14 @@ type contractCase struct {
 	// url of the description included.
 	path string
 	// body is the request body, empty for a request without one. It is sent as
-	// application/json, the only media type the description uses; a route that
-	// ever documents another one adds the media type to this case.
-	body string
+	// contentType, application/json when that is empty.
+	body        string
+	contentType string
+	// header holds the headers the route reads, such as the signature of a webhook.
+	header http.Header
+	// server is the server that answers the case, an empty one when nil. A case
+	// of a route that needs a dependency gives it here.
+	server *Server
 	// wantStatus is the status the description documents for this exchange. It
 	// is read from the description, never copied from what the handler returned.
 	wantStatus int
@@ -50,6 +64,50 @@ var documentedCases = []contractCase{
 		path:       basePath + "/health",
 		wantStatus: http.StatusOK,
 	},
+	webhookCase("a signed event", "github", "ping", `{}`, signature(`{}`), http.StatusOK, nil),
+	webhookCase("a signed body that is not JSON", "github", "ping", "payload=x", signature("payload=x"), http.StatusBadRequest, nil),
+	webhookCase("a wrong signature", "github", "ping", `{}`, signature("other"), http.StatusUnauthorized, nil),
+	webhookCase("a service with no webhook", "gitlab", "ping", `{}`, signature(`{}`), http.StatusNotFound, nil),
+	webhookCase("a body one byte over 5 MiB", "github", "ping", strings.Repeat("a", 5*1024*1024+1),
+		signature(strings.Repeat("a", 5*1024*1024+1)), http.StatusRequestEntityTooLarge, nil),
+	webhookCase("an event that cannot be stored", "github", "pull_request", pullRequestOpened, signature(pullRequestOpened),
+		http.StatusServiceUnavailable, errors.New("the database is down")),
+}
+
+const (
+	contractSecret    = "contract secret"
+	pullRequestOpened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
+		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+)
+
+// signature is X-Hub-Signature-256 for body, signed with contractSecret.
+func signature(body string) string {
+	mac := hmac.New(sha256.New, []byte(contractSecret))
+	mac.Write([]byte(body))
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// storeResult is an EventStore that stores nothing and answers err.
+type storeResult struct{ err error }
+
+func (s storeResult) Save(context.Context, *events.Event) (bool, error) { return s.err == nil, s.err }
+
+// webhookCase is a delivery of body to POST /webhooks/{service}, the way GitHub
+// sends it: the description declares the payload as bytes.
+func webhookCase(name, service, event, body, signature string, status int, storeErr error) contractCase {
+	return contractCase{
+		name:        "webhook: " + name,
+		method:      http.MethodPost,
+		path:        basePath + "/webhooks/" + service,
+		body:        body,
+		contentType: "application/octet-stream",
+		header:      http.Header{"X-Hub-Signature-256": {signature}, "X-GitHub-Event": {event}},
+		server: &Server{
+			Receivers: connectors.Receivers(func(string) string { return contractSecret }),
+			Events:    storeResult{err: storeErr},
+		},
+		wantStatus: status,
+	}
 }
 
 // validationOptions makes the validator refuse everything the description does
@@ -80,12 +138,14 @@ var validationOptions = &openapi3filter.Options{
 // naming the route and the difference.
 func TestContract(t *testing.T) {
 	router := newContractRouter(t, loadDescription(t))
-	// One handler for every case, as the running server serves one for every
-	// request it receives.
-	handler := NewHandler(&Server{})
 
 	for _, tt := range documentedCases {
 		t.Run(tt.name, func(t *testing.T) {
+			server := tt.server
+			if server == nil {
+				server = &Server{}
+			}
+			handler := NewHandler(server)
 			req := newContractRequest(tt)
 
 			route, pathParams, err := router.FindRoute(req)
@@ -180,11 +240,18 @@ func responseKey(method, path string, status int) string {
 }
 
 func newContractRequest(c contractCase) *http.Request {
+	var req *http.Request
 	if c.body == "" {
-		return httptest.NewRequest(c.method, c.path, nil)
+		req = httptest.NewRequest(c.method, c.path, nil)
+	} else {
+		req = httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		req.Header.Set("Content-Type", cmp.Or(c.contentType, "application/json"))
 	}
-	req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
-	req.Header.Set("Content-Type", "application/json")
+	for name, values := range c.header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	return req
 }
 
