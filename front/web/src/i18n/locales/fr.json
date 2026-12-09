@@ -35,6 +35,13 @@
         "email_taken": "Un compte utilise déjà cet email.",
         "invalid": "Un champ ne respecte pas sa règle."
       },
+      "webhook": {
+        "signature_invalid": "La signature du webhook est absente ou ne correspond pas.",
+        "not_configured": "Aucun webhook n'est configuré pour ce service.",
+        "body_too_large": "Le corps du webhook est trop volumineux.",
+        "unreadable": "Le corps du webhook est illisible.",
+        "unavailable": "L'événement n'a pas pu être enregistré. Réessayez plus tard."
+      },
       "server": {
         "internal": "Le serveur a échoué. Réessayez plus tard."
       }

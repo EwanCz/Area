@@ -35,6 +35,13 @@
         "email_taken": "An account already uses this email.",
         "invalid": "A field does not follow its rule."
       },
+      "webhook": {
+        "signature_invalid": "The webhook signature is missing or does not match.",
+        "not_configured": "No webhook is configured for this service.",
+        "body_too_large": "The webhook body is too large.",
+        "unreadable": "The webhook body cannot be read.",
+        "unavailable": "The event could not be stored. Try again later."
+      },
       "server": {
         "internal": "The server failed. Try again later."
       }
