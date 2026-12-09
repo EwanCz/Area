@@ -49,7 +49,7 @@ The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with
 
 ### The condition
 
-`core.condition` (`back/internal/connectors/core/condition.go`) takes `left`, `operator` and `right`, and publishes `result`. It is strictly typed and never guesses, as [decision 0007](../decisions/0007-compare-strictly-typed-values-in-the-condition.md) states: when it cannot compare, the node fails and so does the run.
+`core.condition` (`back/internal/connectors/core/condition.go`) takes `left`, `operator` and `right`, and publishes `result`. It is strictly typed and never guesses, as [decision 0009](../decisions/0009-compare-strictly-typed-values-in-the-condition.md) states: when it cannot compare, the node fails and so does the run.
 
 | Operator | Accepts | `right` |
 |---|---|---|

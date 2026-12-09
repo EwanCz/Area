@@ -1,4 +1,4 @@
-# 0007 – Compare strictly typed values in the condition
+# 0009 – Compare strictly typed values in the condition
 
 - **Status:** Accepted
 - **Date:** 2026-12-09

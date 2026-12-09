@@ -22,7 +22,7 @@ var Service = node.Service{
 	Auth:        node.AuthNone,
 }
 
-// The operators of the condition, see docs/decisions/0007.
+// The operators of the condition, see docs/decisions/0009.
 const (
 	OpEquals         = "equals"
 	OpNotEquals      = "not_equals"
