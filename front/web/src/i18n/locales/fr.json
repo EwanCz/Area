@@ -1,15 +1,49 @@
 {
   "pages": {
-    "login": { "title": "Connexion" },
-    "signup": { "title": "Inscription" },
-    "services": { "title": "Services" },
-    "workflows": { "title": "Workflows" },
-    "notFound": { "title": "Page introuvable" }
+    "login": {
+      "title": "Connexion"
+    },
+    "signup": {
+      "title": "Inscription"
+    },
+    "services": {
+      "title": "Services"
+    },
+    "workflows": {
+      "title": "Workflows"
+    },
+    "notFound": {
+      "title": "Page introuvable"
+    }
   },
   "errors": {
     "network": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
     "status": "Le serveur n'a pas pu traiter la demande (erreur {{status}}). Réessayez plus tard.",
     "unexpected": "Une erreur est survenue. Réessayez plus tard.",
-    "codes": {}
+    "codes": {
+      "request": {
+        "malformed": "La demande n'a pas pu être lue. Rechargez la page et réessayez.",
+        "invalid_parameter": "La demande contient une valeur invalide. Rechargez la page et réessayez."
+      },
+      "auth": {
+        "session_required": "Votre session est terminée. Reconnectez-vous.",
+        "invalid_credentials": "Nom d'utilisateur ou mot de passe incorrect.",
+        "account_unconfirmed": "Confirmez votre compte avant de vous connecter."
+      },
+      "route": {
+        "not_found": "Cette adresse n'existe pas sur le serveur."
+      },
+      "method": {
+        "not_allowed": "Le serveur n'accepte pas cette demande."
+      },
+      "user": {
+        "username_taken": "Ce nom d'utilisateur est déjà pris.",
+        "email_taken": "Un compte utilise déjà cet email.",
+        "invalid": "Un champ ne respecte pas sa règle."
+      },
+      "server": {
+        "internal": "Le serveur a échoué. Réessayez plus tard."
+      }
+    }
   }
 }

@@ -2,14 +2,10 @@ import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../api/problem'
 
-// A code is looked up as one key segment: a dot or a colon would let a
-// server-sent string walk the translation tree or switch namespace.
-const translatableCode = /^[A-Za-z0-9_]+$/
-
 const describe = (error: unknown, t: TFunction, exists: (key: string) => boolean): string => {
   if (error instanceof ApiError) {
     const { code } = error.problem
-    if (code !== undefined && translatableCode.test(code) && exists(`errors.codes.${code}`)) {
+    if (code !== undefined && exists(`errors.codes.${code}`)) {
       return t(`errors.codes.${code}`)
     }
     return t('errors.status', { status: error.status })
