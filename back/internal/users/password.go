@@ -2,8 +2,11 @@ package users
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"strings"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -32,4 +35,35 @@ func HashPassword(password string) (string, error) {
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemoryKiB, argonPasses, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
+}
+
+var errMalformedHash = errors.New("the stored password hash is not an argon2id PHC string")
+
+// VerifyPassword tells whether password is the one hashed into phc, a string
+// HashPassword wrote. The parameters are read from phc, never from the
+// constants, so a hash stored before they change still verifies.
+func VerifyPassword(phc, password string) (bool, error) {
+	parts := strings.Split(phc, "$")
+	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" ||
+		parts[2] != fmt.Sprintf("v=%d", argon2.Version) {
+		return false, errMalformedHash
+	}
+	var memory, passes uint32
+	var threads uint8
+	_, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &passes, &threads)
+	// Printed back, the parameters must give the same text, so nothing trails
+	// them; argon2.IDKey panics on 0 passes or 0 threads.
+	if err != nil || parts[3] != fmt.Sprintf("m=%d,t=%d,p=%d", memory, passes, threads) || passes == 0 || threads == 0 {
+		return false, errMalformedHash
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil || len(salt) == 0 {
+		return false, errMalformedHash
+	}
+	key, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil || len(key) != argonKeyLen {
+		return false, errMalformedHash
+	}
+	got := argon2.IDKey([]byte(password), salt, passes, memory, threads, argonKeyLen)
+	return subtle.ConstantTimeCompare(got, key) == 1, nil
 }

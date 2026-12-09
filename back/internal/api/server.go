@@ -34,7 +34,7 @@ type Server struct {
 // and the error a handler returns.
 func NewHandler(s *Server) http.Handler {
 	mux := http.NewServeMux()
-	strict := NewStrictHandlerWithOptions(s, []StrictMiddlewareFunc{withHeader}, StrictHTTPServerOptions{
+	strict := NewStrictHandlerWithOptions(s, []StrictMiddlewareFunc{withHeader, s.requireSession}, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeProblem(w, r, NewError(http.StatusBadRequest, CodeRequestMalformed, err.Error()))
 		},

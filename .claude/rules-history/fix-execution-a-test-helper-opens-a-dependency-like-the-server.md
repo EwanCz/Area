@@ -12,6 +12,10 @@ The helper opened GORM with `&gorm.Config{}`, so GORM's default logger printed t
 
 The helper was written from the library's defaults instead of from the server's constructor, and nothing tested the logger of the test database.
 
+## Revision
+
+The first fix copied the settings into `dbtest`, because the tests of `database` import `dbtest`. A second setting (`IgnoreRecordNotFoundError`) then had to be added to both copies, so the settings moved to the leaf package `database/querylog`, and the rule now forbids the copy.
+
 ## Rule
 
 See `.claude/rules/fix/execution/fix-execution-a-test-helper-opens-a-dependency-like-the-server.md`.

@@ -23,6 +23,25 @@ Owned by `back/internal/users`. One row per local account, created by `POST /api
 - After `curl -X POST localhost:8080/api/users -H 'Content-Type: application/json' -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'` (answer `201`), `docker compose exec db psql -U area -d area -c 'SELECT username, left(password_hash, 31), confirmed_at FROM users'` shows `tristan | $argon2id$v=19$m=19456,t=2,p=1$ |` with an empty `confirmed_at`.
 - `TEST_DATABASE_URL=… go test -v ./internal/users/` (from `back/`): a new account is unconfirmed and stores only the hash (`TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash`); `BOB` after `bob`, and an email in another case, are refused (`TestSignUpRefusesATakenUsernameOrEmailWhateverItsCase`); an invalid field stores nothing (`TestSignUpRefusesAnInvalidFieldBeforeStoringAnything`).
 
+## `sessions`
+
+Owned by `back/internal/users`. One row per open session, created by `POST /api/sessions` and deleted by `DELETE /api/sessions/current` ([`openapi.yaml`](../../back/openapi.yaml)). Why the sessions live here and not in a signed token: [ADR 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md).
+
+| Column | Type | Holds |
+|---|---|---|
+| `token_hash` | `bytea` | primary key, the SHA-256 of the session token; the token itself is only in the client's `area_session` cookie |
+| `user_id` | `uuid` | the user, a foreign key to [`users`](#users); deleting a user deletes their sessions (`ON DELETE CASCADE`) |
+| `created_at` | `timestamptz` | when the user logged in |
+| `expires_at` | `timestamptz` | `created_at` plus `users.SessionLifetime` (7 days), whatever the activity |
+
+`Store.Authenticate` reads the user of a token whose session has not expired, so an expired session is refused even before it is deleted. Each login deletes every expired session (index on `expires_at`), so the table holds about the live sessions without a job of its own. An index on `user_id` serves the cascade.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d sessions'` lists the four columns, the foreign key and the two indexes.
+- After a login (README), `docker compose exec db psql -U area -d area -c "SELECT encode(token_hash, 'hex'), expires_at - created_at FROM sessions"` shows 64 hexadecimal characters and `7 days`, while the cookie holds a 26-character token.
+- `TEST_DATABASE_URL=… go test -v -run 'LogIn|Authenticate|DeletingAUser' ./internal/users/` (from `back/`): only the hash is stored (`TestLogInOpensASessionOfSevenDaysStoringOnlyTheTokenHash`); an unknown, expired or ended session is refused (`TestAuthenticateRefusesAnUnknownAnExpiredOrAnEndedSession`); a login deletes only the expired sessions (`TestLogInRemovesTheExpiredSessionsOnly`); deleting a user ends their sessions (`TestDeletingAUserEndsItsSessions`).
+
 ## `workflows`
 
 Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON column, as n8n keeps a workflow ([n8n database structure](https://docs.n8n.io/hosting/databases/structure)).
