@@ -11,6 +11,14 @@
 
 The product grows by services: we plan five, and each brings its own actions and reactions. If each one touched the engine, the API payloads and a second list in the clients, the last services would cost more than the first and break what already works. The discovery endpoint the common base requires (`about.json`) also needs one source for the catalogue.
 
+| Service | Status | Webhook system | Planned action / reaction |
+|---|---|---|---|
+| GitHub | Decided | Outgoing webhooks, HMAC-signed (`X-Hub-Signature-256`) | Action: a pull request is opened, an issue is opened. Reaction: comment on a pull request, create an issue. |
+| Gmail | Decided | Push notifications via Pub/Sub, backed by a poll of `history.list` | Action: a new email matches a search. Reaction: send an email. |
+| Discord | Decided | — (REAction only, via the bot API) | Reaction: post a message in a channel. |
+| Linear | Decided (services 4 and 5) | Outgoing webhooks, HMAC-SHA256-signed, 3 retries | Action: an issue moves to a state; a comment is added; an issue is assigned. Reaction: create an issue; comment on an issue; update an issue's state. |
+| Jira | Decided (services 4 and 5) | Outgoing webhooks, HMAC-SHA256-signed, JQL-scoped, 5 retries | Action: an issue is created; an issue transitions to a status; a comment is added; a version is released. Reaction: create an issue; comment on an issue; transition an issue. |
+
 What we want to learn: how to design an interface that stays stable while what implements it keeps changing, how to register implementations explicitly at start-up instead of loading code at run time, and how to prove an extension point works with a commit that touches nothing else.
 
 ## Acceptance criteria
