@@ -145,15 +145,21 @@ func TestCreateUserAnswers400ForABodyThatIsNotTheExpectedJSON(t *testing.T) {
 	}
 }
 
-func TestCreateUserAnswers500WithoutTheInternalReason(t *testing.T) {
-	t.Parallel()
-	// Never connected, then closed: every query fails with "sql: database is closed".
+// closedDatabaseHandler serves requests with a database that was never
+// connected, then closed: every query fails with "sql: database is closed".
+func closedDatabaseHandler(t *testing.T) http.Handler {
+	t.Helper()
 	db, err := gorm.Open(postgres.Open("postgres://nobody@127.0.0.1:1/none"), &gorm.Config{DisableAutomaticPing: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	dbtest.Close(db)
-	h := NewHandler(&Server{Users: users.NewStore(db)})
+	return NewHandler(&Server{Users: users.NewStore(db)})
+}
+
+func TestCreateUserAnswers500WithoutTheInternalReason(t *testing.T) {
+	t.Parallel()
+	h := closedDatabaseHandler(t)
 
 	rec := postUsers(t, h, `{"username":"bob","email":"bob@example.com","password":"password1"}`)
 	raw := rec.Body.Bytes()
