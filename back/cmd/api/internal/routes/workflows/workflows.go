@@ -5,7 +5,6 @@ package workflows
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -22,13 +21,6 @@ import (
 // gives it.
 const workflowsPath = routes.BasePath + "/workflows/"
 
-// The page of GET /workflows: defaultPageSize when the client sets no limit,
-// at most maxPageSize, as back/openapi.yaml documents.
-const (
-	defaultPageSize = 20
-	maxPageSize     = 100
-)
-
 // Handler implements the operations on workflows.
 type Handler struct {
 	Store *workflows.Store
@@ -36,17 +28,9 @@ type Handler struct {
 }
 
 func (h Handler) ListWorkflows(ctx context.Context, req api.ListWorkflowsRequestObject) (api.ListWorkflowsResponseObject, error) {
-	limit, offset := defaultPageSize, 0
-	if req.Params.Limit != nil {
-		limit = *req.Params.Limit
-	}
-	if req.Params.Offset != nil {
-		offset = *req.Params.Offset
-	}
-	// The generated code checks the type of a parameter, not its range.
-	if limit < 1 || limit > maxPageSize || offset < 0 {
-		return nil, problem.New(http.StatusBadRequest, api.CodeRequestInvalidParameter,
-			fmt.Sprintf("limit is 1 to %d, and offset 0 or more.", maxPageSize))
+	limit, offset, err := routes.Page(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return nil, err
 	}
 	list, total, err := h.Store.List(ctx, session.Caller(ctx).ID, limit, offset)
 	if err != nil {
