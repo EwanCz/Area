@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -49,9 +51,9 @@ var (
 	ErrConditionResult = errors.New("condition did not publish a boolean result")
 )
 
-// TokenSource returns a valid access token of the user whose workflow runs,
-// for the OAuth2 service named service.
-type TokenSource func(ctx context.Context, service string) (string, error)
+// TokenSource returns a valid access token of the user userID for the OAuth2
+// service named service.
+type TokenSource func(ctx context.Context, userID uuid.UUID, service string) (string, error)
 
 // StepResult is one step that was executed.
 type StepResult struct {
@@ -87,6 +89,10 @@ type Engine struct {
 	// Tokens serves the credentials of OAuth2 services; nil makes the Token
 	// of such a node fail with ErrNoCredentialSource.
 	Tokens TokenSource
+	// Ready returns an error when the user lacks a working connection to one
+	// of the OAuth2 services a workflow needs: the run then fails before its
+	// first node. nil checks nothing.
+	Ready func(ctx context.Context, userID uuid.UUID, services []string) error
 	// Logger is handed to every node; nil discards the logs.
 	Logger *slog.Logger
 }
@@ -94,20 +100,23 @@ type Engine struct {
 // run holds the state of one Run call.
 type run struct {
 	e         *Engine
+	userID    uuid.UUID // whose workflow runs
 	http      *http.Client
 	logger    *slog.Logger
 	published map[string]node.Values // step id -> keys it published
 	res       Result
 }
 
-// Run walks def after its trigger published the keys trigger. Steps run one
+// Run walks def, a workflow of the user userID, after its trigger published
+// the keys trigger. When Ready refuses, no node runs. Steps run one
 // at a time in the order of the definition: the reactions, the condition, then
 // only the branch the condition chose; that branch ends the run. The first
 // node error, unknown node type or cancelled context ends the run as failed
 // and no later step runs. The context is checked before each step.
-func (e *Engine) Run(ctx context.Context, def workflows.Definition, trigger node.Values) Result {
+func (e *Engine) Run(ctx context.Context, userID uuid.UUID, def workflows.Definition, trigger node.Values) Result {
 	r := &run{
 		e:         e,
+		userID:    userID,
 		http:      e.HTTP,
 		logger:    e.Logger,
 		published: map[string]node.Values{def.Trigger.ID: trigger},
@@ -120,6 +129,12 @@ func (e *Engine) Run(ctx context.Context, def workflows.Definition, trigger node
 	}
 	r.res.Steps = append(r.res.Steps, StepResult{ID: def.Trigger.ID, Type: def.Trigger.Type, Keys: trigger})
 
+	if e.Ready != nil {
+		if err := e.Ready(ctx, userID, def.OAuth2Services(e.Registry)); err != nil {
+			r.res.Err = err
+			return r.fail()
+		}
+	}
 	if !r.steps(ctx, def.Reactions) {
 		return r.fail()
 	}
@@ -212,7 +227,7 @@ func (r *run) tokenFor(service string) func(ctx context.Context) (string, error)
 		if r.e.Tokens == nil {
 			return "", fmt.Errorf("service %q: %w", service, ErrNoCredentialSource)
 		}
-		return r.e.Tokens(ctx, service)
+		return r.e.Tokens(ctx, r.userID, service)
 	}
 }
 

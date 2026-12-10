@@ -3,11 +3,18 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
+	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
@@ -35,6 +42,9 @@ func (s *spy) Execute(ctx context.Context, in node.Input) (node.Values, error) {
 }
 
 var errBoom = errors.New("boom")
+
+// bob is the user whose workflows run.
+var bob = uuid.MustParse("6f1d2b9e-3c4a-4e5f-8a7b-9c0d1e2f3a4b")
 
 func def(typ string, kind node.Kind) node.Definition {
 	return node.Definition{Type: typ, Kind: kind, Name: typ, Description: typ}
@@ -89,7 +99,7 @@ func TestThenBranchTaken(t *testing.T) {
 	c, a, b := condition(true), reaction("a"), reaction("b")
 	r := registry(t, trigger(), c, a, b)
 	e := &Engine{Registry: r}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger: step("trigger", "fake.trig"),
 		Condition: &workflows.Condition{Step: step("cond", "fake.cond"),
 			Then: []workflows.Step{step("n1", "fake.a")}, Else: []workflows.Step{step("n2", "fake.b")}},
@@ -108,7 +118,7 @@ func TestThenBranchTaken(t *testing.T) {
 func TestElseBranchTaken(t *testing.T) {
 	c, a, b := condition(false), reaction("a"), reaction("b")
 	e := &Engine{Registry: registry(t, trigger(), c, a, b)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger: step("trigger", "fake.trig"),
 		Condition: &workflows.Condition{Step: step("cond", "fake.cond"),
 			Then: []workflows.Step{step("n1", "fake.a")}, Else: []workflows.Step{step("n2", "fake.b")}},
@@ -124,7 +134,7 @@ func TestElseBranchTaken(t *testing.T) {
 func TestBothBranchesNonEmptyRunOnlyChosenInOrder(t *testing.T) {
 	c, a, b, d := condition(false), reaction("a"), reaction("b"), reaction("d")
 	e := &Engine{Registry: registry(t, trigger(), c, a, b, d)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger: step("trigger", "fake.trig"),
 		Condition: &workflows.Condition{Step: step("cond", "fake.cond"),
 			Then: []workflows.Step{step("n1", "fake.a")},
@@ -138,7 +148,7 @@ func TestBothBranchesNonEmptyRunOnlyChosenInOrder(t *testing.T) {
 func TestConditionWithEmptyChosenBranch(t *testing.T) {
 	c, a := condition(false), reaction("a")
 	e := &Engine{Registry: registry(t, trigger(), c, a)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger: step("trigger", "fake.trig"),
 		Condition: &workflows.Condition{Step: step("cond", "fake.cond"),
 			Then: []workflows.Step{step("n1", "fake.a")}},
@@ -155,7 +165,7 @@ func TestSecondNodeFailsThirdNeverRuns(t *testing.T) {
 	a, b, c := reaction("a"), reaction("b"), reaction("c")
 	b.err = errBoom
 	e := &Engine{Registry: registry(t, trigger(), a, b, c)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.a"), step("n2", "fake.b"), step("n3", "fake.c")},
 	}, node.Values{})
@@ -176,7 +186,7 @@ func TestFailedNodePartialValuesAreNotPublished(t *testing.T) {
 	a.out = node.Values{"id": "partial"}
 	a.err = errBoom
 	e := &Engine{Registry: registry(t, trigger(), a)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.a")},
 	}, node.Values{})
@@ -189,7 +199,7 @@ func TestConditionFailsNoBranch(t *testing.T) {
 	c, a := condition(true), reaction("a")
 	c.err = errBoom
 	e := &Engine{Registry: registry(t, trigger(), c, a)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger: step("trigger", "fake.trig"),
 		Condition: &workflows.Condition{Step: step("cond", "fake.cond"),
 			Then: []workflows.Step{step("n1", "fake.a")}, Else: []workflows.Step{step("n2", "fake.a")}},
@@ -204,7 +214,7 @@ func TestConditionResultMissingOrNotBool(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, a := condition(result), reaction("a")
 			e := &Engine{Registry: registry(t, trigger(), c, a)}
-			res := e.Run(context.Background(), workflows.Definition{
+			res := e.Run(context.Background(), bob, workflows.Definition{
 				Trigger: step("trigger", "fake.trig"),
 				Condition: &workflows.Condition{Step: step("cond", "fake.cond"),
 					Then: []workflows.Step{step("n1", "fake.a")}, Else: []workflows.Step{step("n2", "fake.a")}},
@@ -218,7 +228,7 @@ func TestConditionResultMissingOrNotBool(t *testing.T) {
 
 func TestNoReactionNoCondition(t *testing.T) {
 	e := &Engine{Registry: registry(t, trigger())}
-	res := e.Run(context.Background(), workflows.Definition{Trigger: step("trigger", "fake.trig")}, node.Values{"k": "v"})
+	res := e.Run(context.Background(), bob, workflows.Definition{Trigger: step("trigger", "fake.trig")}, node.Values{"k": "v"})
 	if res.Status != StatusSucceeded || res.Branch != BranchNone || !slices.Equal(ids(res), []string{"trigger"}) {
 		t.Fatalf("got %+v", res)
 	}
@@ -227,7 +237,7 @@ func TestNoReactionNoCondition(t *testing.T) {
 func TestReactionsOnlyNoCondition(t *testing.T) {
 	a, b := reaction("a"), reaction("b")
 	e := &Engine{Registry: registry(t, trigger(), a, b)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.a"), step("n2", "fake.b")},
 	}, node.Values{})
@@ -239,7 +249,7 @@ func TestReactionsOnlyNoCondition(t *testing.T) {
 func TestUnknownTypeFails(t *testing.T) {
 	a := reaction("a")
 	e := &Engine{Registry: registry(t, trigger(), a)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.nope"), step("n2", "fake.a")},
 	}, node.Values{})
@@ -253,7 +263,7 @@ func TestCancelledBeforeFirstStep(t *testing.T) {
 	e := &Engine{Registry: registry(t, trigger(), a)}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	res := e.Run(ctx, workflows.Definition{
+	res := e.Run(ctx, bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.a")},
 	}, node.Values{})
@@ -268,7 +278,7 @@ func TestCancelledBetweenTwoSteps(t *testing.T) {
 	first.onCall = cancel
 	second := reaction("second")
 	e := &Engine{Registry: registry(t, trigger(), first, second)}
-	res := e.Run(ctx, workflows.Definition{
+	res := e.Run(ctx, bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.first"), step("n2", "fake.second")},
 	}, node.Values{})
@@ -284,7 +294,7 @@ func TestStepKeysAndParams(t *testing.T) {
 	a := reaction("a")
 	a.out = node.Values{"id": "42"}
 	e := &Engine{Registry: registry(t, trigger(), a)}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{{ID: "n1", Type: "fake.a", Params: map[string]any{"to": "bob"}}},
 	}, node.Values{"subject": "hi"})
@@ -303,14 +313,15 @@ func TestTokenByAuthMode(t *testing.T) {
 	plain := reaction("plain")
 	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
 	var asked string
+	var askedFor uuid.UUID
 	e := &Engine{
 		Registry: registry(t, trigger(), plain, secure),
-		Tokens: func(_ context.Context, service string) (string, error) {
-			asked = service
+		Tokens: func(_ context.Context, user uuid.UUID, service string) (string, error) {
+			asked, askedFor = service, user
 			return "tok", nil
 		},
 	}
-	res := e.Run(context.Background(), workflows.Definition{
+	res := e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "fake.plain"), step("n2", "secure.send")},
 	}, node.Values{})
@@ -321,15 +332,15 @@ func TestTokenByAuthMode(t *testing.T) {
 		t.Fatalf("token: none-auth %v, oauth2 %v", plain.token != nil, secure.token != nil)
 	}
 	tok, err := secure.token(context.Background())
-	if err != nil || tok != "tok" || asked != "secure" {
-		t.Fatalf("token %q err %v service %q", tok, err, asked)
+	if err != nil || tok != "tok" || asked != "secure" || askedFor != bob {
+		t.Fatalf("token %q err %v service %q of the user %s", tok, err, asked, askedFor)
 	}
 }
 
 func TestTokenWithoutSourceErrors(t *testing.T) {
 	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
 	e := &Engine{Registry: registry(t, trigger(), secure)}
-	e.Run(context.Background(), workflows.Definition{
+	e.Run(context.Background(), bob, workflows.Definition{
 		Trigger:   step("trigger", "fake.trig"),
 		Reactions: []workflows.Step{step("n1", "secure.send")},
 	}, node.Values{})
@@ -338,5 +349,79 @@ func TestTokenWithoutSourceErrors(t *testing.T) {
 	}
 	if _, err := secure.token(context.Background()); err == nil {
 		t.Fatal("Token() succeeded without a token source")
+	}
+}
+
+// The first reaction needs no connection: it must not run either.
+func TestABlockedWorkflowRunsNoNodeUntilItsServiceIsConnected(t *testing.T) {
+	plain, secure := reaction("plain"), &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
+	c := condition(true)
+	blocked := fmt.Errorf("%w: secure: connection.missing", connections.ErrBlocked)
+	answer := blocked
+	var askedFor uuid.UUID
+	var asked []string
+	e := &Engine{
+		Registry: registry(t, trigger(), plain, secure, c),
+		Ready: func(_ context.Context, user uuid.UUID, services []string) error {
+			askedFor, asked = user, services
+			return answer
+		},
+	}
+	d := workflows.Definition{
+		Trigger:   step("trigger", "fake.trig"),
+		Reactions: []workflows.Step{step("n1", "fake.plain"), step("n2", "secure.send")},
+		Condition: &workflows.Condition{Step: step("cond", "fake.cond"), Else: []workflows.Step{step("n3", "secure.send")}},
+	}
+
+	res := e.Run(t.Context(), bob, d, node.Values{})
+	if res.Status != StatusFailed || !errors.Is(res.Err, connections.ErrBlocked) || !strings.Contains(res.Err.Error(), "secure: connection.missing") {
+		t.Errorf("run %s, err %v; want failed, with the service that blocks", res.Status, res.Err)
+	}
+	if plain.calls+secure.calls+c.calls != 0 || !slices.Equal(ids(res), []string{"trigger"}) {
+		t.Errorf("a blocked run called %d nodes, steps %v; want none, only the trigger", plain.calls+secure.calls+c.calls, ids(res))
+	}
+	if askedFor != bob || !slices.Equal(asked, []string{"secure"}) {
+		t.Errorf("asked for the services %v of %s, want secure of bob", asked, askedFor)
+	}
+
+	answer = nil // the user connected the service
+	res = e.Run(t.Context(), bob, d, node.Values{})
+	if res.Status != StatusSucceeded || plain.calls != 1 || secure.calls != 1 {
+		t.Errorf("once connected: run %s, err %v, calls %d and %d; want succeeded, 1 and 1", res.Status, res.Err, plain.calls, secure.calls)
+	}
+}
+
+// The real store behind Ready, from the disconnection to the reconnection.
+func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
+	db := dbtest.MigratedDB(t)
+	u := users.User{Username: "bob", Email: "bob@example.com", PasswordHash: "not read by this test"}
+	if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
+		t.Fatal(err)
+	}
+	connect := func() {
+		t.Helper()
+		if err := db.Create(&connections.Connection{UserID: u.ID, Service: "secure", AccessToken: "x"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := connections.NewStore(db)
+	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
+	e := &Engine{Registry: registry(t, trigger(), secure), Ready: store.Ready}
+	d := workflows.Definition{Trigger: step("trigger", "fake.trig"), Reactions: []workflows.Step{step("n1", "secure.send")}}
+
+	connect()
+	if res := e.Run(t.Context(), u.ID, d, node.Values{}); res.Status != StatusSucceeded || secure.calls != 1 {
+		t.Fatalf("connected: run %s, err %v, %d calls", res.Status, res.Err, secure.calls)
+	}
+	if _, err := store.Delete(t.Context(), u.ID, "secure"); err != nil {
+		t.Fatal(err)
+	}
+	res := e.Run(t.Context(), u.ID, d, node.Values{})
+	if res.Status != StatusFailed || !errors.Is(res.Err, connections.ErrBlocked) || secure.calls != 1 {
+		t.Errorf("disconnected: run %s, err %v, %d calls; want failed as blocked, no new call", res.Status, res.Err, secure.calls)
+	}
+	connect()
+	if res := e.Run(t.Context(), u.ID, d, node.Values{}); res.Status != StatusSucceeded || secure.calls != 2 {
+		t.Errorf("connected again: run %s, err %v, %d calls; want succeeded, 2", res.Status, res.Err, secure.calls)
 	}
 }
