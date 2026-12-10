@@ -161,6 +161,30 @@ func TestAnInvalidWorkflowIsRefusedWithEachRuleItBreaks(t *testing.T) {
 	}
 }
 
+// A client must not make the server build an answer out of proportion with the
+// request: each error repeats the step id and the parameter name it chose.
+func TestARefusalStaysSmallWhateverTheWorkflowHolds(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	long, references := strings.Repeat("<", 30000), strings.Repeat("{{}}", 4000)
+	cases := map[string]string{
+		"a long step id":        `{"id":"` + long + `","type":"x","params":{"p":"` + references + `"}}`,
+		"a long parameter name": `{"id":"trigger","type":"x","params":{"` + long + `":"` + references + `"}}`,
+	}
+	for name, trigger := range cases {
+		body := `{"name":"x","definition":{"trigger":` + trigger + `}}`
+		rec := apitest.Send(t, h, http.MethodPost, apitest.WorkflowsPath, body, nil)
+		size := rec.Body.Len()
+		if size > 256<<10 { // four times the largest request; not decoded, it may be hundreds of MiB
+			t.Errorf("%s: a request of %d bytes is answered with %d bytes", name, len(body), size)
+			continue
+		}
+		if p := apitest.DecodeProblem(t, rec, http.StatusUnprocessableEntity); p.Code != "workflow.invalid" || len(p.Errors) != 100 {
+			t.Errorf("%s: code %s with %d errors, want workflow.invalid with 100", name, p.Code, len(p.Errors))
+		}
+	}
+}
+
 func TestReplaceKeepsWhetherTheWorkflowIsEnabled(t *testing.T) {
 	t.Parallel()
 	h := apitest.AsBob(t)

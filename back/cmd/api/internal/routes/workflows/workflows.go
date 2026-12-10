@@ -116,7 +116,7 @@ func (h Handler) DeleteWorkflow(ctx context.Context, req api.DeleteWorkflowReque
 	return api.DeleteWorkflow204Response{}, nil
 }
 
-// checkWorkflow answers 422 with every rule the workflow breaks, before the
+// checkWorkflow answers 422 with the rules the workflow breaks, before the
 // store is called.
 func (h Handler) checkWorkflow(name string, d workflows.Definition) error {
 	problems := append(workflows.ValidateName(name), workflows.Validate(d, h.Nodes)...)

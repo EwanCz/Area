@@ -4,7 +4,7 @@ A workflow is a trigger, then reactions run one after the other, then at most on
 
 ## Structure checked at save time
 
-`workflows.Validate` (`back/internal/workflows/validate.go`) checks a workflow before it is saved and returns every rule it breaks, each with the id of the step (empty for a rule about the whole workflow, or for a step without id) and, when the rule is about one, the parameter. Once the routes call it on every save, the engine never meets an invalid workflow.
+`workflows.Validate` (`back/internal/workflows/validate.go`) checks a workflow before it is saved and returns the rules it breaks, each with the id of the step (empty for a rule about the whole workflow, or for a step without id) and, when the rule is about one, the parameter. Once the routes call it on every save, the engine never meets an invalid workflow.
 
 Some rules of the subject cannot be broken at all, because the shape of the definition has no way to express the mistake: it has one `trigger`, a `reactions` list, and one optional `condition` with a `then` and an `else` list. So a chain that forks, a second `condition` field, a branch that continues after the condition or two branches that merge cannot be written. A second trigger or a nested condition can be written, as a step whose type is a trigger or a condition node: the kind rule below refuses it.
 
@@ -21,6 +21,8 @@ The other rules are checked:
 | One branch of the condition may be empty, not both | a condition with nothing in `then` nor in `else` |
 
 Two decisions of the team are in this table. **An empty branch is valid**, so "if the pull request targets `main`, mail me; otherwise nothing" can be written; a condition with both branches empty does nothing, so it is refused. **A workflow needs a reaction**, because the subject defines an AREA as an action wired to a reaction.
+
+The answer is bounded, so a small request cannot make the server build a huge one: `Validate` reports the first 100 problems, and cuts the step id and the parameter name each repeats after 64 characters. `TestARefusalStaysSmallWhateverTheWorkflowHolds` (`back/cmd/api/internal/routes/workflows/workflows_test.go`) sends two requests of about 46 KB and fails on an answer over 256 KiB.
 
 ## References between steps
 

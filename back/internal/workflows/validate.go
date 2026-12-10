@@ -30,7 +30,8 @@ var (
 // publishes; nil keys for a step whose node is unknown, already reported.
 type scope map[string]map[string]bool
 
-// Validate returns every rule d breaks, in the order of its steps, or nil.
+// Validate returns the rules d breaks, in the order of its steps, or nil: the
+// first maxProblems of them.
 // The shape of Definition already rules out a chain that forks, a second
 // condition field, a branch that continues and branches that merge; Validate
 // adds:
@@ -94,8 +95,27 @@ type validator struct {
 	problems []Problem
 }
 
+// The client chooses how many rules it breaks and the names each problem
+// repeats: unbounded, a request of 48 KB was answered with 769 MB.
+const (
+	maxProblems     = 100
+	maxEchoedLength = 64 // in characters
+)
+
+// add reports a problem, unless maxProblems already are.
 func (v *validator) add(step, param, message string) {
-	v.problems = append(v.problems, Problem{Step: step, Param: param, Message: message})
+	if len(v.problems) == maxProblems {
+		return
+	}
+	v.problems = append(v.problems, Problem{Step: shorten(step), Param: shorten(param), Message: message})
+}
+
+// shorten cuts a name the client chose to maxEchoedLength characters.
+func shorten(name string) string {
+	if utf8.RuneCountInString(name) <= maxEchoedLength {
+		return name
+	}
+	return string([]rune(name)[:maxEchoedLength]) + "…"
 }
 
 // step checks s, which sits where a node of kind want is expected and may

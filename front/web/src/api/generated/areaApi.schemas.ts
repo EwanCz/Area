@@ -318,7 +318,7 @@ export type InvalidParameterResponse = Problem;
 export type WorkflowNotFoundResponse = Problem;
 
 /**
- * The workflow breaks a rule (`code` is `workflow.invalid`). `errors` holds one entry per rule broken: `step` names the step and `field` its parameter, or `field` is `name` for the name of the workflow; both are absent for a rule about the whole workflow.
+ * The workflow breaks a rule (`code` is `workflow.invalid`). `errors` holds one entry per rule broken, the first 100 of the definition at most, with a step id or a parameter name cut after 64 characters: `step` names the step and `field` its parameter, or `field` is `name` for the name of the workflow; both are absent for a rule about the whole workflow.
  */
 export type WorkflowInvalidResponse = Problem;
 

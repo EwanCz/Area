@@ -238,3 +238,33 @@ func TestValidateNameIsOneToOneHundredCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateReportsTheFirstHundredProblems(t *testing.T) {
+	r := nodetest.Registry(t)
+	for broken, want := range map[int]int{0: 0, 1: 1, 99: 99, 100: 100, 101: 100, 4000: 100} {
+		d := full()
+		d.Reactions[0].Params["to"] = "x" + strings.Repeat("{{}}", broken)
+		if got := len(workflows.Validate(d, r)); got != want {
+			t.Errorf("%d broken references: %d problems, want %d", broken, got, want)
+		}
+	}
+}
+
+func TestValidateRepeatsAtMost64CharactersOfAName(t *testing.T) {
+	r := nodetest.Registry(t)
+	for name, want := range map[string]string{
+		strings.Repeat("é", 64): strings.Repeat("é", 64),
+		strings.Repeat("é", 65): strings.Repeat("é", 64) + "…",
+	} {
+		d := full()
+		d.Reactions[0].ID = name // breaks the rule on ids
+		if got := workflows.Validate(d, r); len(got) != 1 || got[0].Step != want {
+			t.Errorf("step id of %d bytes: Validate() = %+v, want one problem of step %s", len(name), got, want)
+		}
+		d = full()
+		d.Reactions[0].Params[name] = "x" // not a parameter of the node
+		if got := workflows.Validate(d, r); len(got) != 1 || got[0].Param != want {
+			t.Errorf("parameter of %d bytes: Validate() = %+v, want one problem of parameter %s", len(name), got, want)
+		}
+	}
+}
