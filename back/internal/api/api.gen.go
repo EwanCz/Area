@@ -58,6 +58,7 @@ func (e AboutNodeKind) Valid() bool {
 
 // Defines values for AboutParamType.
 const (
+	Any     AboutParamType = "any"
 	Boolean AboutParamType = "boolean"
 	Number  AboutParamType = "number"
 	String  AboutParamType = "string"
@@ -66,6 +67,8 @@ const (
 // Valid indicates whether the value is a known member of the AboutParamType enum.
 func (e AboutParamType) Valid() bool {
 	switch e {
+	case Any:
+		return true
 	case Boolean:
 		return true
 	case Number:
@@ -229,11 +232,11 @@ type AboutParam struct {
 	// Secret Whether the value is masked in the builder and in the administration views.
 	Secret bool `json:"secret"`
 
-	// Type Type of value the parameter accepts.
+	// Type Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
 	Type AboutParamType `json:"type"`
 }
 
-// AboutParamType Type of value the parameter accepts.
+// AboutParamType Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
 type AboutParamType string
 
 // AboutService defines model for AboutService.
