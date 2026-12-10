@@ -40,7 +40,7 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 ## Running a workflow
 
-`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing: no table of runs exists yet, and the job queue that calls it is not written.
+`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing. A run is recorded in the table [`runs`](persistence-model.md#runs) with its `run-workflow` job, but the worker that takes that job and calls `engine.Run` is not written yet.
 
 1. The trigger's data is kept as the keys of the step `trigger`; it is the first entry of `Result.Steps`.
 2. Each reaction runs in order. The registry gives the node's code, which receives its parameters and the user's credentials, and the keys it returns are kept under the step's id (`node_2`). A service with no account (`core`) gets no token; an OAuth2 service gets a function that asks the credential source, which fails with `ErrNoCredentialSource` when there is none.
