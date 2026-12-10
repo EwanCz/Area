@@ -19,6 +19,9 @@ import (
 // WorkflowsPath is the path of the workflows of the session's user.
 const WorkflowsPath = "/api/workflows"
 
+// ConnectionsPath is the path of the connections of the session's user.
+const ConnectionsPath = "/api/connections"
+
 // ValidWorkflow is a workflow of the nodes of nodetest.Registry that the
 // description and the server both accept.
 const ValidWorkflow = `{"name":"Mail me","definition":{"trigger":{"id":"trigger","type":"fake.opened"},` +

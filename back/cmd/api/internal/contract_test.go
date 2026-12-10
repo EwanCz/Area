@@ -224,52 +224,49 @@ var documentedCases = []contractCase{
 	webhookCase("an event that cannot be stored", "github", "pull_request", pullRequestOpened, signature(pullRequestOpened),
 		http.StatusServiceUnavailable, errors.New("the database is down")),
 
-	workflowCase("the workflows of a user", http.MethodGet, apitest.WorkflowsPath, "", apitest.AsBob, http.StatusOK),
+	sessionCase("the workflows of a user", http.MethodGet, apitest.WorkflowsPath, "", apitest.AsBob, http.StatusOK),
 	refusedCase("a page of no workflow", http.MethodGet, apitest.WorkflowsPath+"?limit=0", "", apitest.AsBob),
-	workflowCase("the workflows without a session", http.MethodGet, apitest.WorkflowsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("the workflows while the database fails", http.MethodGet, apitest.WorkflowsPath, "", failingDatabase, http.StatusInternalServerError),
+	sessionCase("the workflows without a session", http.MethodGet, apitest.WorkflowsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("the workflows while the database fails", http.MethodGet, apitest.WorkflowsPath, "", failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("a new valid workflow", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, apitest.AsBob, http.StatusCreated),
+	sessionCase("a new valid workflow", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, apitest.AsBob, http.StatusCreated),
 	refusedCase("a new workflow that is not JSON", http.MethodPost, apitest.WorkflowsPath, "name=x", apitest.NoDatabase),
-	workflowCase("a new workflow without a session", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("a new workflow of an unknown node type", http.MethodPost, apitest.WorkflowsPath, unknownNodeWorkflow, apitest.AsBob, http.StatusUnprocessableEntity),
-	workflowCase("a new workflow while the database fails", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
+	sessionCase("a new workflow without a session", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("a new workflow of an unknown node type", http.MethodPost, apitest.WorkflowsPath, unknownNodeWorkflow, apitest.AsBob, http.StatusUnprocessableEntity),
+	sessionCase("a new workflow while the database fails", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("a workflow of the user", http.MethodGet, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusOK),
+	sessionCase("a workflow of the user", http.MethodGet, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusOK),
 	refusedCase("a workflow id that is not a UUID", http.MethodGet, notAWorkflowID, "", apitest.NoDatabase),
-	workflowCase("a workflow without a session", http.MethodGet, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("a workflow the user does not have", http.MethodGet, storedWorkflow, "", apitest.AsBob, http.StatusNotFound),
-	workflowCase("a workflow while the database fails", http.MethodGet, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
+	sessionCase("a workflow without a session", http.MethodGet, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("a workflow the user does not have", http.MethodGet, storedWorkflow, "", apitest.AsBob, http.StatusNotFound),
+	sessionCase("a workflow while the database fails", http.MethodGet, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("a valid replacement", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.BobWithAWorkflow, http.StatusOK),
+	sessionCase("a valid replacement", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.BobWithAWorkflow, http.StatusOK),
 	refusedCase("a replacement that is not JSON", http.MethodPut, storedWorkflow, "name=x", apitest.NoDatabase),
-	workflowCase("a replacement without a session", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("a replacement of a workflow the user does not have", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.AsBob, http.StatusNotFound),
-	workflowCase("a replacement of an unknown node type", http.MethodPut, storedWorkflow, unknownNodeWorkflow, apitest.BobWithAWorkflow, http.StatusUnprocessableEntity),
-	workflowCase("a replacement while the database fails", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
+	sessionCase("a replacement without a session", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("a replacement of a workflow the user does not have", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.AsBob, http.StatusNotFound),
+	sessionCase("a replacement of an unknown node type", http.MethodPut, storedWorkflow, unknownNodeWorkflow, apitest.BobWithAWorkflow, http.StatusUnprocessableEntity),
+	sessionCase("a replacement while the database fails", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("enabling a workflow", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.BobWithAWorkflow, http.StatusOK),
+	sessionCase("enabling a workflow", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.BobWithAWorkflow, http.StatusOK),
 	refusedCase("enabling a workflow id that is not a UUID", http.MethodPatch, notAWorkflowID, `{"enabled":true}`, apitest.NoDatabase),
-	workflowCase("enabling without a session", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("enabling a workflow the user does not have", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.AsBob, http.StatusNotFound),
-	workflowCase("enabling while the database fails", http.MethodPatch, storedWorkflow, `{"enabled":true}`, failingDatabase, http.StatusInternalServerError),
+	sessionCase("enabling without a session", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("enabling a workflow the user does not have", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.AsBob, http.StatusNotFound),
+	sessionCase("enabling while the database fails", http.MethodPatch, storedWorkflow, `{"enabled":true}`, failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("deleting a workflow", http.MethodDelete, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusNoContent),
+	sessionCase("deleting a workflow", http.MethodDelete, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusNoContent),
 	refusedCase("deleting a workflow id that is not a UUID", http.MethodDelete, notAWorkflowID, "", apitest.NoDatabase),
-	workflowCase("deleting without a session", http.MethodDelete, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("deleting while the database fails", http.MethodDelete, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
+	sessionCase("deleting without a session", http.MethodDelete, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("deleting while the database fails", http.MethodDelete, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("the connections of a user", http.MethodGet, connectionsPath, "", bobWithABrokenConnection, http.StatusOK),
-	workflowCase("the connections without a session", http.MethodGet, connectionsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("the connections while the database fails", http.MethodGet, connectionsPath, "", failingDatabase, http.StatusInternalServerError),
+	sessionCase("the connections of a user", http.MethodGet, apitest.ConnectionsPath, "", bobWithABrokenConnection, http.StatusOK),
+	sessionCase("the connections without a session", http.MethodGet, apitest.ConnectionsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("the connections while the database fails", http.MethodGet, apitest.ConnectionsPath, "", failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("disconnecting a service", http.MethodDelete, connectionsPath+"/secure", "", bobWithABrokenConnection, http.StatusNoContent),
-	workflowCase("disconnecting without a session", http.MethodDelete, connectionsPath+"/secure", "", apitest.NoDatabase, http.StatusUnauthorized),
-	workflowCase("disconnecting while the database fails", http.MethodDelete, connectionsPath+"/secure", "", failingDatabase, http.StatusInternalServerError),
+	sessionCase("disconnecting a service", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", bobWithABrokenConnection, http.StatusNoContent),
+	sessionCase("disconnecting without a session", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("disconnecting while the database fails", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", failingDatabase, http.StatusInternalServerError),
 }
-
-// connectionsPath is the path of the connections of the session's user.
-const connectionsPath = routes.BasePath + "/connections"
 
 // bobWithABrokenConnection serves bob, logged in, whose connection to the
 // service secure is broken: its answer holds every member of a connection.
@@ -296,16 +293,16 @@ func failingDatabase(t *testing.T) http.Handler {
 	return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
 }
 
-// workflowCase is a request the description allows to a route that needs a
+// sessionCase is a request the description allows to a route that needs a
 // session.
-func workflowCase(name, method, path, body string, handler func(*testing.T) http.Handler, want int) contractCase {
+func sessionCase(name, method, path, body string, handler func(*testing.T) http.Handler, want int) contractCase {
 	return contractCase{name: name, method: method, path: path, body: body, handler: handler, wantStatus: want}
 }
 
 // refusedCase is a request the description refuses, sent to call the 400
 // that answers it.
 func refusedCase(name, method, path, body string, handler func(*testing.T) http.Handler) contractCase {
-	c := workflowCase(name, method, path, body, handler, http.StatusBadRequest)
+	c := sessionCase(name, method, path, body, handler, http.StatusBadRequest)
 	c.refusedByDescription = true
 	return c
 }

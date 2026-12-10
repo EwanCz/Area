@@ -12,7 +12,6 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
-	"github.com/EwanCz/Area/back/internal/users"
 )
 
 // newStore returns a store on a database of its own, that database, and the
@@ -22,15 +21,7 @@ import (
 func newStore(t *testing.T) (store *connections.Store, db *gorm.DB, bob, eve uuid.UUID) {
 	t.Helper()
 	db = dbtest.MigratedDB(t)
-	var ids [2]uuid.UUID
-	for i, name := range []string{"bob", "eve"} {
-		u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by these tests"}
-		if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
-			t.Fatal(err)
-		}
-		ids[i] = u.ID
-	}
-	return connections.NewStore(db), db, ids[0], ids[1]
+	return connections.NewStore(db), db, dbtest.User(t, db, "bob"), dbtest.User(t, db, "eve")
 }
 
 func connect(t *testing.T, db *gorm.DB, user uuid.UUID, services ...string) {
@@ -67,6 +58,10 @@ func TestListReturnsTheConnectionsOfItsUserSortedByService(t *testing.T) {
 	connect(t, db, eve, "discord")
 	if got, want := services(t, store, bob), []string{"github", "gmail"}; !slices.Equal(got, want) {
 		t.Errorf("bob's services = %v, want %v", got, want)
+	}
+	list, err := store.List(t.Context(), bob)
+	if err != nil || slices.ContainsFunc(list, func(c connections.Connection) bool { return c.AccessToken != "" }) {
+		t.Errorf("List() = %v, with a token in %+v; want none", err, list)
 	}
 }
 

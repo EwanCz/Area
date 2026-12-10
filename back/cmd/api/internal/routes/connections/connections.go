@@ -5,21 +5,17 @@ package connections
 import (
 	"context"
 	"log/slog"
-	"regexp"
 	"time"
 
 	"github.com/EwanCz/Area/back/cmd/api/internal/session"
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/node"
 )
 
 // revokeTimeout bounds how long a disconnection waits for the provider; it is
 // shorter than the 10 s requests in flight get when the API stops.
 const revokeTimeout = 5 * time.Second
-
-// serviceID matches everything the id of a service can be. Some other text,
-// such as "%00", would be refused by PostgreSQL and answer 500.
-var serviceID = regexp.MustCompile(`^[a-z0-9_]+$`)
 
 // Handler implements the operations on connections.
 type Handler struct {
@@ -42,7 +38,9 @@ func (h Handler) ListConnections(ctx context.Context, _ api.ListConnectionsReque
 // DeleteConnection deletes the tokens first, then revokes them: whatever the
 // provider answers, the product can no longer use them.
 func (h Handler) DeleteConnection(ctx context.Context, req api.DeleteConnectionRequestObject) (api.DeleteConnectionResponseObject, error) {
-	if !serviceID.MatchString(req.Service) {
+	// Some text that names no service, such as "%00", would be refused by
+	// PostgreSQL and answer 500.
+	if !node.ValidServiceID(req.Service) {
 		return api.DeleteConnection204Response{}, nil
 	}
 	gone, err := h.Store.Delete(ctx, session.Caller(ctx).ID, req.Service)

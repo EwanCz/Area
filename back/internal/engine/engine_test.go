@@ -14,7 +14,6 @@ import (
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
-	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
@@ -394,13 +393,10 @@ func TestABlockedWorkflowRunsNoNodeUntilItsServiceIsConnected(t *testing.T) {
 // The real store behind Ready, from the disconnection to the reconnection.
 func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
 	db := dbtest.MigratedDB(t)
-	u := users.User{Username: "bob", Email: "bob@example.com", PasswordHash: "not read by this test"}
-	if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
-		t.Fatal(err)
-	}
+	user := dbtest.User(t, db, "bob")
 	connect := func() {
 		t.Helper()
-		if err := db.Create(&connections.Connection{UserID: u.ID, Service: "secure", AccessToken: "x"}).Error; err != nil {
+		if err := db.Create(&connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -410,18 +406,18 @@ func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
 	d := workflows.Definition{Trigger: step("trigger", "fake.trig"), Reactions: []workflows.Step{step("n1", "secure.send")}}
 
 	connect()
-	if res := e.Run(t.Context(), u.ID, d, node.Values{}); res.Status != StatusSucceeded || secure.calls != 1 {
+	if res := e.Run(t.Context(), user, d, node.Values{}); res.Status != StatusSucceeded || secure.calls != 1 {
 		t.Fatalf("connected: run %s, err %v, %d calls", res.Status, res.Err, secure.calls)
 	}
-	if _, err := store.Delete(t.Context(), u.ID, "secure"); err != nil {
+	if _, err := store.Delete(t.Context(), user, "secure"); err != nil {
 		t.Fatal(err)
 	}
-	res := e.Run(t.Context(), u.ID, d, node.Values{})
+	res := e.Run(t.Context(), user, d, node.Values{})
 	if res.Status != StatusFailed || !errors.Is(res.Err, connections.ErrBlocked) || secure.calls != 1 {
 		t.Errorf("disconnected: run %s, err %v, %d calls; want failed as blocked, no new call", res.Status, res.Err, secure.calls)
 	}
 	connect()
-	if res := e.Run(t.Context(), u.ID, d, node.Values{}); res.Status != StatusSucceeded || secure.calls != 2 {
+	if res := e.Run(t.Context(), user, d, node.Values{}); res.Status != StatusSucceeded || secure.calls != 2 {
 		t.Errorf("connected again: run %s, err %v, %d calls; want succeeded, 2", res.Status, res.Err, secure.calls)
 	}
 }

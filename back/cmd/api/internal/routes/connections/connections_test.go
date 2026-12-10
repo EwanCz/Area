@@ -17,7 +17,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connections"
 )
 
-const path = "/api/connections"
+const path = apitest.ConnectionsPath
 
 // item is decoded with plain types, so the expected values come from
 // openapi.yaml and not from the generated code under test.

@@ -4,9 +4,7 @@ package connections
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,17 +58,4 @@ func Blocks(connected []Connection, services []string) []Block {
 		}
 	}
 	return blocks
-}
-
-// blockedError returns nil without any block, or an error wrapping ErrBlocked
-// that names each one.
-func blockedError(blocks []Block) error {
-	if len(blocks) == 0 {
-		return nil
-	}
-	names := make([]string, len(blocks))
-	for i, b := range blocks {
-		names[i] = b.Service + ": " + string(b.Reason)
-	}
-	return fmt.Errorf("%w: %s", ErrBlocked, strings.Join(names, ", "))
 }

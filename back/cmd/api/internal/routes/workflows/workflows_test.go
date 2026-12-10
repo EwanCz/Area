@@ -280,7 +280,7 @@ func TestADisconnectedServiceBlocksEveryWorkflowThatUsesIt(t *testing.T) {
 	running := map[string]string{"one": "", "two": "", "other": "", "free": ""}
 
 	check("with every service connected", running)
-	if rec := apitest.Send(t, bob, http.MethodDelete, "/api/connections/secure", "", nil); rec.Code != http.StatusNoContent {
+	if rec := apitest.Send(t, bob, http.MethodDelete, apitest.ConnectionsPath+"/secure", "", nil); rec.Code != http.StatusNoContent {
 		t.Fatalf("disconnect: status = %d; body %s", rec.Code, rec.Body)
 	}
 	const missing = "secure: connection.missing"

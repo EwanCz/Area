@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -15,10 +16,12 @@ type Store struct{ db *gorm.DB }
 // NewStore returns a Store on db, a database the migrations were applied to.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 
-// List returns the connections of the user userID, sorted by service.
+// List returns the connections of the user userID, sorted by service, without
+// their tokens: no reader of a list needs them.
 func (s *Store) List(ctx context.Context, userID uuid.UUID) ([]Connection, error) {
 	var list []Connection
-	if err := s.db.WithContext(ctx).Where("user_id = ?", userID).Order("service").Find(&list).Error; err != nil {
+	if err := s.db.WithContext(ctx).Omit("AccessToken", "RefreshToken").
+		Where("user_id = ?", userID).Order("service").Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("listing connections: %w", err)
 	}
 	return list, nil
@@ -51,5 +54,13 @@ func (s *Store) Ready(ctx context.Context, userID uuid.UUID, services []string) 
 	if err != nil {
 		return err
 	}
-	return blockedError(Blocks(connected, services))
+	blocks := Blocks(connected, services)
+	if len(blocks) == 0 {
+		return nil
+	}
+	names := make([]string, len(blocks))
+	for i, b := range blocks {
+		names[i] = b.Service + ": " + string(b.Reason)
+	}
+	return fmt.Errorf("%w: %s", ErrBlocked, strings.Join(names, ", "))
 }
