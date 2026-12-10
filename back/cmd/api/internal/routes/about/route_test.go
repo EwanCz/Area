@@ -38,7 +38,7 @@ func TestGetAboutCatalogue(t *testing.T) {
 		authModes   = []string{"none", "oauth2"}
 		nodeKinds   = []string{"action", "reaction", "condition"}
 		detections  = []string{"webhook", "polling"}
-		paramTypes  = []string{"string", "number", "boolean"}
+		paramTypes  = []string{"string", "number", "boolean", "any"}
 		seenService = make(map[string]bool, len(doc.Services))
 		seenType    = make(map[string]bool)
 	)

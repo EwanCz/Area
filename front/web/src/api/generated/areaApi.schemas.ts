@@ -150,7 +150,7 @@ export const AboutNodeKind = {
 } as const;
 
 /**
- * Type of value the parameter accepts.
+ * Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
  */
 export type AboutParamType = typeof AboutParamType[keyof typeof AboutParamType];
 
@@ -159,12 +159,13 @@ export const AboutParamType = {
   string: 'string',
   number: 'number',
   boolean: 'boolean',
+  any: 'any',
 } as const;
 
 export interface AboutParam {
   /** Identifier of the parameter, as sent when saving a workflow. */
   name: string;
-  /** Type of value the parameter accepts. */
+  /** Type of value the parameter accepts. `any` accepts a string, a number or a boolean. */
   type: AboutParamType;
   /** Whether a workflow is refused at save time without this parameter. */
   required: boolean;

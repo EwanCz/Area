@@ -41,7 +41,7 @@ func Check(d Definition) error {
 	names := make([]string, len(d.Params))
 	for i, p := range d.Params {
 		names[i] = p.Name
-		if p.Type != TypeString && p.Type != TypeNumber && p.Type != TypeBoolean {
+		if !p.Type.Valid() {
 			errs = append(errs, fmt.Errorf("parameter %q has the unknown type %q", p.Name, p.Type))
 		}
 	}
@@ -70,6 +70,13 @@ func checkNames(what string, names []string) []error {
 	return errs
 }
 
+// Missing reports whether params gives no usable value for name: the key is
+// absent, null or an empty string. Zero and false are values.
+func Missing(params Values, name string) bool {
+	v, ok := params[name]
+	return !ok || v == nil || v == ""
+}
+
 // CheckParams refuses a parameter d does not declare and a required parameter
 // that is missing or empty, sorted by parameter. A node's Validate calls it
 // first, then adds its own rules. Types are not checked here: a value may still
@@ -79,7 +86,7 @@ func CheckParams(d Definition, params Values) []FieldError {
 	declared := make(map[string]bool, len(d.Params))
 	for _, p := range d.Params {
 		declared[p.Name] = true
-		if v, ok := params[p.Name]; p.Required && (!ok || v == nil || v == "") {
+		if p.Required && Missing(params, p.Name) {
 			errs = append(errs, FieldError{Param: p.Name, Message: "is required"})
 		}
 	}

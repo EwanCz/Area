@@ -526,8 +526,8 @@ components:
           description: Identifier of the parameter, as sent when saving a workflow.
         type:
           type: string
-          enum: [string, number, boolean]
-          description: Type of value the parameter accepts.
+          enum: [string, number, boolean, any]
+          description: Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
         required:
           type: boolean
           description: Whether a workflow is refused at save time without this parameter.

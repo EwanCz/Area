@@ -36,7 +36,48 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 No route saves a workflow yet. The routes will answer `422` with these problems.
 
-### Observe it
+## Running a workflow
+
+`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing: no table of runs exists yet, and the job queue that calls it is not written.
+
+1. The trigger's data is kept as the keys of the step `trigger`; it is the first entry of `Result.Steps`.
+2. Each reaction runs in order. The registry gives the node's code, which receives its parameters and the user's credentials, and the keys it returns are kept under the step's id (`node_2`). A service with no account (`core`) gets no token; an OAuth2 service gets a function that asks the credential source, which fails with `ErrNoCredentialSource` when there is none.
+3. At the condition, the engine runs the node and reads the boolean it publishes under `result`: `true` runs `then`, `false` runs `else`, and that branch ends the run. `Result.Branch` says which was taken, even when it is empty, which succeeds.
+4. A node that fails, an unknown node type, a condition that publishes no boolean or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error and no keys, even if its node returned some; the steps after it are absent, so they never ran.
+
+The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with a value is the next piece of work and goes in `(*run).resolve`; the job queue is ENG-ASYNC.
+
+### The condition
+
+`core.condition` (`back/internal/connectors/core/condition.go`) takes `left`, `operator` and `right`, and publishes `result`. `left` and `right` have the parameter type `any` (a string, a number or a boolean), `operator` is a `string`; `GET /api/about.json` lists them so (`go test -count=1 -run TestGetAboutCatalogue ./cmd/api/internal/routes/about/` from `back/` answers `ok`). It is strictly typed and never guesses, as [decision 0009](../decisions/0009-compare-strictly-typed-values-in-the-condition.md) states: when it cannot compare, the node fails and so does the run.
+
+| Operator | Accepts | `right` |
+|---|---|---|
+| `equals`, `not_equals` | two values of the same type: string, number or boolean | required |
+| `contains`, `starts_with`, `ends_with` | two strings | required |
+| `greater_than`, `less_than`, `greater_or_equal`, `less_or_equal` | two numbers | required |
+| `is_empty` | a string | ignored |
+
+It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator and a missing `right`, but does not check types, because a value may still be a reference.
+
+### Observe it (running)
+
+```bash
+cd back
+go test -count=1 -v -run 'TestThenBranchTaken|TestElseBranchTaken|TestSecondNodeFailsThirdNeverRuns|TestConditionFailsNoBranch' ./internal/engine/
+```
+
+Expected: four `--- PASS` lines then `ok  github.com/EwanCz/Area/back/internal/engine`. `TestThenBranchTaken` and `TestElseBranchTaken` check that the nodes of the other branch ran zero times; `TestSecondNodeFailsThirdNeverRuns` checks that the third node is never called and that the run is `failed`; `TestConditionFailsNoBranch` checks that a failing condition takes no branch. The other cases of the engine (no reaction, no condition, an empty chosen branch, an unknown type, a context cancelled before or between steps, tokens by auth mode) run with `go test -count=1 ./internal/engine/`.
+
+```bash
+go test -count=1 -v -run 'TestExecute|TestValidate' ./internal/connectors/core/
+```
+
+Expected: `TestExecuteComparesAccordingToTheOperator`, `TestExecuteRefusesTypesTheOperatorDoesNotAccept`, `TestExecuteFailsWhenAnOperandIsAbsent` and `TestValidate` all `--- PASS`, then `ok`.
+
+The engine asks the registry only: `git grep -n "internal/connectors" -- back/internal/engine` finds nothing (exit code 1).
+
+### Observe it (save-time rules)
 
 ```bash
 cd back && go test -run Validate -v ./internal/workflows/

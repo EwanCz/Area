@@ -82,3 +82,52 @@ func TestCheckParams(t *testing.T) {
 func TestFakeReactionKeepsTheContract(t *testing.T) {
 	nodetest.Conformance(t, nodetest.Reaction("send"))
 }
+
+func TestCheckAcceptsEachParameterType(t *testing.T) {
+	// "any" is written as a literal so the test fails on the old code by its
+	// behavior (the type is refused), not by a compile error.
+	for _, typ := range []node.ParamType{"string", "number", "boolean", "any"} {
+		t.Run(string(typ), func(t *testing.T) {
+			d := nodetest.Reaction("send").Def
+			d.Params[0].Type = typ
+			if err := node.Check(d); err != nil {
+				t.Fatalf("Check() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestMissing(t *testing.T) {
+	params := node.Values{"empty": "", "null": nil, "zero": 0.0, "false": false, "text": "x"}
+	for name, want := range map[string]bool{
+		"absent": true, "empty": true, "null": true, "zero": false, "false": false, "text": false,
+	} {
+		if got := node.Missing(params, name); got != want {
+			t.Errorf("Missing(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestTypeOf(t *testing.T) {
+	cases := map[string]struct {
+		v    any
+		want node.ParamType
+		ok   bool
+	}{
+		"string":  {"a", node.TypeString, true},
+		"empty":   {"", node.TypeString, true},
+		"number":  {0.0, node.TypeNumber, true},
+		"boolean": {false, node.TypeBoolean, true},
+		"int":     {1, "", false},
+		"nil":     {nil, "", false},
+		"list":    {[]any{}, "", false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, ok := node.TypeOf(c.v)
+			if got != c.want || ok != c.ok {
+				t.Fatalf("TypeOf(%v) = %q, %v; want %q, %v", c.v, got, ok, c.want, c.ok)
+			}
+		})
+	}
+}
