@@ -19,3 +19,5 @@ CREATE TABLE runs (
 
 -- The history of a workflow, newest first.
 CREATE INDEX runs_workflow_id_created_at_idx ON runs (workflow_id, created_at DESC, id DESC);
+-- The runs of a user, which deleting the user deletes.
+CREATE INDEX runs_user_id_idx ON runs (user_id);
