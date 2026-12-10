@@ -112,7 +112,7 @@ func PostUsers(t *testing.T, h http.Handler, body string) *httptest.ResponseReco
 type ProblemDocument struct {
 	Type, Code, Title, Detail string
 	Status                    int
-	Errors                    []struct{ Field, Detail string }
+	Errors                    []struct{ Step, Field, Detail string }
 }
 
 // DecodeProblem decodes rec, failing t unless it is a problem document

@@ -4,31 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
-
-// registry holds a trigger fake.opened (keys author and subject), a reaction
-// fake.send (required parameter "to", key id) and a condition fake.equals
-// (optional parameter "left", key result).
-func registry(t *testing.T) *node.Registry {
-	t.Helper()
-	opened := nodetest.Reaction("opened")
-	opened.Def.Kind, opened.Def.Detection, opened.Def.Params = node.KindAction, node.DetectionWebhook, nil
-	opened.Def.Keys = []string{"author", "subject"}
-	equals := nodetest.Reaction("equals")
-	equals.Def.Kind, equals.Def.Keys = node.KindCondition, []string{node.ResultKey}
-	equals.Def.Params = []node.Param{{Name: "left", Type: node.TypeString}}
-	r, err := node.NewRegistry(
-		[]node.Service{{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}},
-		[]node.Node{opened, nodetest.Reaction("send"), equals},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
 
 func send(id string) workflows.Step {
 	return workflows.Step{ID: id, Type: "fake.send", Params: map[string]any{"to": "a@b.c"}}
@@ -51,7 +29,7 @@ func full() workflows.Definition {
 }
 
 func TestValidateAcceptsEveryValidShape(t *testing.T) {
-	r := registry(t)
+	r := nodetest.Registry(t)
 	cases := map[string]func(*workflows.Definition){
 		"trigger, reactions and a condition":  func(*workflows.Definition) {},
 		"a single reaction, no condition":     func(d *workflows.Definition) { d.Reactions, d.Condition = d.Reactions[:1], nil },
@@ -72,7 +50,7 @@ func TestValidateAcceptsEveryValidShape(t *testing.T) {
 }
 
 func TestValidateRefusesEachBrokenRule(t *testing.T) {
-	r := registry(t)
+	r := nodetest.Registry(t)
 	cases := map[string]struct {
 		change func(*workflows.Definition)
 		want   workflows.Problem // Message is a part of the expected message
@@ -152,7 +130,7 @@ func TestValidateRefusesEachBrokenRule(t *testing.T) {
 }
 
 func TestValidateReferences(t *testing.T) {
-	r := registry(t)
+	r := nodetest.Registry(t)
 	accepted := map[string]func(*workflows.Definition){
 		"a key of the trigger":         func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger.author }}" },
 		"a key of an earlier reaction": func(d *workflows.Definition) { d.Reactions[1].Params["to"] = "{{ node_1.id }}" },
@@ -239,5 +217,54 @@ func TestValidateReferences(t *testing.T) {
 				t.Fatalf("Validate() = %+v, want one problem like %+v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestValidateNameIsOneToOneHundredCharacters(t *testing.T) {
+	cases := map[string]struct {
+		name string
+		ok   bool
+	}{
+		"empty":                   {"", false},
+		"one character":           {"a", true},
+		"100 two-byte characters": {strings.Repeat("é", 100), true},
+		"101 characters":          {strings.Repeat("a", 101), false},
+		"the character U+0000":    {"a\x00b", false},
+	}
+	for label, c := range cases {
+		problems := workflows.ValidateName(c.name)
+		if (len(problems) == 0) != c.ok || (!c.ok && problems[0].Param != "name") {
+			t.Errorf("%s: ValidateName() = %+v, want accepted = %v", label, problems, c.ok)
+		}
+	}
+}
+
+func TestValidateReportsTheFirstHundredProblems(t *testing.T) {
+	r := nodetest.Registry(t)
+	for broken, want := range map[int]int{0: 0, 1: 1, 99: 99, 100: 100, 101: 100, 4000: 100} {
+		d := full()
+		d.Reactions[0].Params["to"] = "x" + strings.Repeat("{{}}", broken)
+		if got := len(workflows.Validate(d, r)); got != want {
+			t.Errorf("%d broken references: %d problems, want %d", broken, got, want)
+		}
+	}
+}
+
+func TestValidateRepeatsAtMost64CharactersOfAName(t *testing.T) {
+	r := nodetest.Registry(t)
+	for name, want := range map[string]string{
+		strings.Repeat("é", 64): strings.Repeat("é", 64),
+		strings.Repeat("é", 65): strings.Repeat("é", 64) + "…",
+	} {
+		d := full()
+		d.Reactions[0].ID = name // breaks the rule on ids
+		if got := workflows.Validate(d, r); len(got) != 1 || got[0].Step != want {
+			t.Errorf("step id of %d bytes: Validate() = %+v, want one problem of step %s", len(name), got, want)
+		}
+		d = full()
+		d.Reactions[0].Params[name] = "x" // not a parameter of the node
+		if got := workflows.Validate(d, r); len(got) != 1 || got[0].Param != want {
+			t.Errorf("parameter of %d bytes: Validate() = %+v, want one problem of parameter %s", len(name), got, want)
+		}
 	}
 }

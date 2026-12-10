@@ -13,10 +13,13 @@ import (
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/sessions"
 	userroutes "github.com/EwanCz/Area/back/cmd/api/internal/routes/users"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/webhooks"
+	workflowroutes "github.com/EwanCz/Area/back/cmd/api/internal/routes/workflows"
 	"github.com/EwanCz/Area/back/cmd/api/internal/session"
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/webhook"
+	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
 // webhooksPath prefixes the routes the services call, not the clients.
@@ -31,15 +34,18 @@ type Server struct {
 	Receivers map[string]webhook.Receiver // by service id
 	Events    webhooks.EventStore         // used only when a receiver exists
 	Users     *users.Store
+	Workflows *workflows.Store
+	Nodes     *node.Registry // the node types a workflow may use
 }
 
 // The handlers of each group, named apart so that operations can embed them all.
 type (
-	aboutHandler    = about.Handler
-	healthHandler   = health.Handler
-	sessionsHandler = sessions.Handler
-	usersHandler    = userroutes.Handler
-	webhooksHandler = webhooks.Handler
+	aboutHandler     = about.Handler
+	healthHandler    = health.Handler
+	sessionsHandler  = sessions.Handler
+	usersHandler     = userroutes.Handler
+	webhooksHandler  = webhooks.Handler
+	workflowsHandler = workflowroutes.Handler
 )
 
 // operations implements every operation of back/openapi.yaml by embedding the
@@ -50,6 +56,7 @@ type operations struct {
 	sessionsHandler
 	usersHandler
 	webhooksHandler
+	workflowsHandler
 }
 
 // NewHandler returns the HTTP handler that routes every operation of
@@ -59,9 +66,10 @@ type operations struct {
 func NewHandler(s *Server) http.Handler {
 	mux := http.NewServeMux()
 	ops := operations{
-		sessionsHandler: sessions.Handler{Store: s.Users},
-		usersHandler:    userroutes.Handler{Store: s.Users},
-		webhooksHandler: webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
+		sessionsHandler:  sessions.Handler{Store: s.Users},
+		usersHandler:     userroutes.Handler{Store: s.Users},
+		webhooksHandler:  webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
+		workflowsHandler: workflowroutes.Handler{Store: s.Workflows, Nodes: s.Nodes},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -29,7 +30,8 @@ var (
 // publishes; nil keys for a step whose node is unknown, already reported.
 type scope map[string]map[string]bool
 
-// Validate returns every rule d breaks, in the order of its steps, or nil.
+// Validate returns the rules d breaks, in the order of its steps, or nil: the
+// first maxProblems of them.
 // The shape of Definition already rules out a chain that forks, a second
 // condition field, a branch that continues and branches that merge; Validate
 // adds:
@@ -70,14 +72,50 @@ func Validate(d Definition, r *node.Registry) []Problem {
 	return v.problems
 }
 
+// MaxNameLength is the longest name of a workflow, in characters; the table
+// refuses a longer one too.
+const MaxNameLength = 100
+
+// ValidateName returns the rule name breaks, or nil: a name is 1 to
+// MaxNameLength characters, without the character U+0000, which PostgreSQL
+// refuses.
+func ValidateName(name string) []Problem {
+	switch n := utf8.RuneCountInString(name); {
+	case n == 0 || n > MaxNameLength:
+		return []Problem{{Param: "name", Message: fmt.Sprintf("a name is 1 to %d characters", MaxNameLength)}}
+	case node.HasNUL(name):
+		return []Problem{{Param: "name", Message: "holds the character U+0000, which cannot be stored"}}
+	}
+	return nil
+}
+
 type validator struct {
 	registry *node.Registry
 	ids      map[string]bool
 	problems []Problem
 }
 
+// The client chooses how many rules it breaks and the names each problem
+// repeats: unbounded, a request of 48 KB was answered with 769 MB.
+const (
+	maxProblems     = 100
+	maxEchoedLength = 64 // in characters
+)
+
+// add reports a problem, unless maxProblems already are.
 func (v *validator) add(step, param, message string) {
-	v.problems = append(v.problems, Problem{Step: step, Param: param, Message: message})
+	if len(v.problems) == maxProblems {
+		return
+	}
+	v.problems = append(v.problems, Problem{Step: shorten(step), Param: shorten(param), Message: message})
+}
+
+// shorten cuts a name the client chose to maxEchoedLength characters.
+func shorten(name string) string {
+	if utf8.RuneCountInString(name) <= maxEchoedLength {
+		return name
+	}
+	return string([]rune(name)[:maxEchoedLength]) + "…"
 }
 
 // step checks s, which sits where a node of kind want is expected and may
