@@ -1,7 +1,6 @@
 package runs_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"reflect"
 	"testing"
@@ -34,21 +33,13 @@ func withoutCreatedAt(t *testing.T, run map[string]any) map[string]any {
 	return run
 }
 
-func decode(t *testing.T, body []byte, v any) {
-	t.Helper()
-	if err := json.Unmarshal(body, v); err != nil {
-		t.Fatalf("decode %s: %v", body, err)
-	}
-}
-
 func TestGetRunShowsTheRunOfTheUser(t *testing.T) {
 	t.Parallel()
 	rec := apitest.Send(t, apitest.BobWithARun(t), http.MethodGet, runPath, "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d; body %s", rec.Code, rec.Body)
 	}
-	var run map[string]any
-	decode(t, rec.Body.Bytes(), &run)
+	run := apitest.Decode[map[string]any](t, rec.Body.String())
 	if got := withoutCreatedAt(t, run); !reflect.DeepEqual(got, wantRun) {
 		t.Errorf("run = %v, want %v", got, wantRun)
 	}
@@ -60,11 +51,10 @@ func TestListWorkflowRunsShowsItsRuns(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d; body %s", rec.Code, rec.Body)
 	}
-	var page struct {
+	page := apitest.Decode[struct {
 		Items []map[string]any
 		Total int
-	}
-	decode(t, rec.Body.Bytes(), &page)
+	}](t, rec.Body.String())
 	if page.Total != 1 || len(page.Items) != 1 {
 		t.Fatalf("page = %+v, want the one run", page)
 	}

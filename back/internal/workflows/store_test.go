@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
-	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
@@ -28,14 +27,7 @@ func newStore(t *testing.T) (*workflows.Store, uuid.UUID) {
 func newStoreWithUsers(t *testing.T, names ...string) (*workflows.Store, []uuid.UUID) {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	ids := make([]uuid.UUID, len(names))
-	for i, name := range names {
-		u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by these tests"}
-		if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
-			t.Fatal(err)
-		}
-		ids[i] = u.ID
-	}
+	ids := dbtest.Users(t, db, names...)
 	return workflows.NewStore(db), ids
 }
 

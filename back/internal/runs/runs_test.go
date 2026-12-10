@@ -15,7 +15,6 @@ import (
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/runs"
-	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
@@ -37,12 +36,8 @@ func newFixture(t *testing.T, names ...string) fixture {
 		t.Fatal(err)
 	}
 	f := fixture{db: db, store: store, workflows: map[string]workflows.Workflow{}}
-	for _, name := range names {
-		u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by these tests"}
-		if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
-			t.Fatal(err)
-		}
-		f.workflows[name] = f.newWorkflow(t, u.ID)
+	for i, id := range dbtest.Users(t, db, names...) {
+		f.workflows[names[i]] = f.newWorkflow(t, id)
 	}
 	return f
 }
@@ -72,20 +67,11 @@ func (f fixture) newEvent(t *testing.T, providerID string) uuid.UUID {
 	return e.ID
 }
 
-func (f fixture) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	var n int
-	if err := f.db.Raw(query, args...).Scan(&n).Error; err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 // runJobs counts the run-workflow jobs; the process-event jobs of newEvent are
 // not theirs.
 func (f fixture) runJobs(t *testing.T) int {
 	t.Helper()
-	return f.count(t, "SELECT count(*) FROM river_job WHERE kind = 'run-workflow'")
+	return dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'run-workflow'")
 }
 
 func (f fixture) create(t *testing.T, w workflows.Workflow, eventID *uuid.UUID) runs.Run {
@@ -153,7 +139,7 @@ func TestCreateStartsAWorkflowOncePerEvent(t *testing.T) {
 	if err != nil || created || r.ID != uuid.Nil {
 		t.Fatalf("second Create = %+v, %v, %v, want no run and no error", r, created, err)
 	}
-	if n := f.count(t, "SELECT count(*) FROM runs"); n != 1 {
+	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM runs"); n != 1 {
 		t.Errorf("runs = %d, want 1", n)
 	}
 	if n := f.runJobs(t); n != 1 {
@@ -196,7 +182,7 @@ func TestCreateWritesNeitherTheRunNorTheJobAlone(t *testing.T) {
 		if _, _, err := f.store.Create(t.Context(), f.workflows["bob"], nil, nil); err == nil {
 			t.Fatal("Create = nil error, want the error of the queue")
 		}
-		if n := f.count(t, "SELECT count(*) FROM runs"); n != 0 {
+		if n := dbtest.Count(t, f.db, "SELECT count(*) FROM runs"); n != 0 {
 			t.Errorf("runs = %d, want 0", n)
 		}
 	})

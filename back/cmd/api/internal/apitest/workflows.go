@@ -31,9 +31,10 @@ const StoredWorkflowID = "6f1d2b9e-3c4a-4e5f-8a7b-9c0d1e2f3a4b"
 // WorkflowsServer serves a database of its own with the nodes of
 // nodetest.Registry.
 type WorkflowsServer struct {
-	t  *testing.T
-	db *gorm.DB
-	h  http.Handler
+	t    *testing.T
+	db   *gorm.DB
+	runs *runs.Store
+	h    http.Handler
 }
 
 // NewWorkflowsServer returns a WorkflowsServer whose database holds nothing.
@@ -44,7 +45,7 @@ func NewWorkflowsServer(t *testing.T) *WorkflowsServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &WorkflowsServer{t: t, db: db, h: server.NewHandler(&server.Server{
+	return &WorkflowsServer{t: t, db: db, runs: runStore, h: server.NewHandler(&server.Server{
 		Users: users.NewStore(db), Workflows: workflows.NewStore(db), Runs: runStore, Nodes: nodetest.Registry(t),
 	})}
 }
@@ -127,11 +128,7 @@ func BobWithARun(t *testing.T) http.Handler {
 func (s *WorkflowsServer) BobWithARun() http.Handler {
 	s.t.Helper()
 	h, w := s.bobWithAWorkflow()
-	store, err := runs.NewStore(s.db)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	r, _, err := store.Create(s.t.Context(), w, nil, RunTriggerData)
+	r, _, err := s.runs.Create(s.t.Context(), w, nil, RunTriggerData)
 	if err != nil {
 		s.t.Fatal(err)
 	}
