@@ -1,5 +1,6 @@
 export * from './about/about';
 export * from './health/health';
+export * from './runs/runs';
 export * from './sessions/sessions';
 export * from './users/users';
 export * from './webhooks/webhooks';
