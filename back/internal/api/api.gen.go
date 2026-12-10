@@ -9,12 +9,91 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AboutNodeDetection.
+const (
+	Polling AboutNodeDetection = "polling"
+	Webhook AboutNodeDetection = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the AboutNodeDetection enum.
+func (e AboutNodeDetection) Valid() bool {
+	switch e {
+	case Polling:
+		return true
+	case Webhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AboutNodeKind.
+const (
+	Action    AboutNodeKind = "action"
+	Condition AboutNodeKind = "condition"
+	Reaction  AboutNodeKind = "reaction"
+)
+
+// Valid indicates whether the value is a known member of the AboutNodeKind enum.
+func (e AboutNodeKind) Valid() bool {
+	switch e {
+	case Action:
+		return true
+	case Condition:
+		return true
+	case Reaction:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AboutParamType.
+const (
+	Boolean AboutParamType = "boolean"
+	Number  AboutParamType = "number"
+	String  AboutParamType = "string"
+)
+
+// Valid indicates whether the value is a known member of the AboutParamType enum.
+func (e AboutParamType) Valid() bool {
+	switch e {
+	case Boolean:
+		return true
+	case Number:
+		return true
+	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AboutServiceAuth.
+const (
+	None   AboutServiceAuth = "none"
+	Oauth2 AboutServiceAuth = "oauth2"
+)
+
+// Valid indicates whether the value is a known member of the AboutServiceAuth enum.
+func (e AboutServiceAuth) Valid() bool {
+	switch e {
+	case None:
+		return true
+	case Oauth2:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for HealthStatus.
 const (
@@ -44,6 +123,11 @@ const (
 	CodeUserEmailTaken          ProblemCode = "user.email_taken"
 	CodeUserInvalid             ProblemCode = "user.invalid"
 	CodeUserUsernameTaken       ProblemCode = "user.username_taken"
+	CodeWebhookBodyTooLarge     ProblemCode = "webhook.body_too_large"
+	CodeWebhookNotConfigured    ProblemCode = "webhook.not_configured"
+	CodeWebhookSignatureInvalid ProblemCode = "webhook.signature_invalid"
+	CodeWebhookUnavailable      ProblemCode = "webhook.unavailable"
+	CodeWebhookUnreadable       ProblemCode = "webhook.unreadable"
 )
 
 // Valid indicates whether the value is a known member of the ProblemCode enum.
@@ -71,10 +155,111 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case CodeUserUsernameTaken:
 		return true
+	case CodeWebhookBodyTooLarge:
+		return true
+	case CodeWebhookNotConfigured:
+		return true
+	case CodeWebhookSignatureInvalid:
+		return true
+	case CodeWebhookUnavailable:
+		return true
+	case CodeWebhookUnreadable:
+		return true
 	default:
 		return false
 	}
 }
+
+// About defines model for About.
+type About struct {
+	// Services Every service this build registers, with its nodes. Generated from the node registry, never written by hand.
+	Services []AboutService `json:"services"`
+
+	// Version Version of the build that answers, so a client can tell which catalogue it reads.
+	//
+	// Example: 0.1.0
+	Version string `json:"version"`
+}
+
+// AboutNode defines model for AboutNode.
+type AboutNode struct {
+	// Description What the node does, as shown in the builder.
+	Description string `json:"description"`
+
+	// Detection How the node learns that its event happened. Actions only, absent for the other kinds.
+	Detection *AboutNodeDetection `json:"detection,omitempty"`
+
+	// Keys Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`.
+	//
+	// Example: ["author","title"]
+	Keys []string `json:"keys"`
+
+	// Kind Where the node may sit in a workflow.
+	Kind AboutNodeKind `json:"kind"`
+
+	// Name Name of the node, as shown in the builder.
+	Name string `json:"name"`
+
+	// Params What the user fills in the builder; empty when the node takes nothing.
+	Params []AboutParam `json:"params"`
+
+	// Type Identifier of the node type, `<service>.<name>`.
+	//
+	// Example: github.pull_request_opened
+	Type string `json:"type"`
+}
+
+// AboutNodeDetection How the node learns that its event happened. Actions only, absent for the other kinds.
+type AboutNodeDetection string
+
+// AboutNodeKind Where the node may sit in a workflow.
+type AboutNodeKind string
+
+// AboutParam defines model for AboutParam.
+type AboutParam struct {
+	// Description What the user should put in it.
+	Description string `json:"description"`
+
+	// Name Identifier of the parameter, as sent when saving a workflow.
+	Name string `json:"name"`
+
+	// Required Whether a workflow is refused at save time without this parameter.
+	Required bool `json:"required"`
+
+	// Secret Whether the value is masked in the builder and in the administration views.
+	Secret bool `json:"secret"`
+
+	// Type Type of value the parameter accepts.
+	Type AboutParamType `json:"type"`
+}
+
+// AboutParamType Type of value the parameter accepts.
+type AboutParamType string
+
+// AboutService defines model for AboutService.
+type AboutService struct {
+	// Auth How the product acts for a user on this service; `none` when it needs no credentials.
+	Auth AboutServiceAuth `json:"auth"`
+
+	// Description What the service is, as shown to the user.
+	Description string `json:"description"`
+
+	// Id Identifier of the service, the part of a node type before the dot.
+	//
+	// Example: github
+	Id string `json:"id"`
+
+	// Name Name of the service, as shown to the user.
+	//
+	// Example: GitHub
+	Name string `json:"name"`
+
+	// Nodes Actions, REActions and conditions of this service.
+	Nodes []AboutNode `json:"nodes"`
+}
+
+// AboutServiceAuth How the product acts for a user on this service; `none` when it needs no credentials.
+type AboutServiceAuth string
 
 // Health defines model for Health.
 type Health struct {
@@ -103,7 +288,8 @@ type Problem struct {
 	// `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
 	// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
 	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
-	// `server.internal` 500. A new code is added to this list before a handler answers it.
+	// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+	// `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
 	//
 	//
 	// Example: route.not_found
@@ -137,7 +323,8 @@ type Problem struct {
 // `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
 // `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
 // `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
-// `server.internal` 500. A new code is added to this list before a handler answers it.
+// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+// `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
 //
 // Example: route.not_found
 type ProblemCode string
@@ -221,6 +408,9 @@ type CreateUserJSONRequestBody = SignUp
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAbout Services + Nodes informations
+	// (GET /about.json)
+	GetAbout(w http.ResponseWriter, r *http.Request)
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -236,6 +426,9 @@ type ServerInterface interface {
 	// GetMe Read the account of the session
 	// (GET /users/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ReceiveWebhook Receive an event a service pushes
+	// (POST /webhooks/{service})
+	ReceiveWebhook(w http.ResponseWriter, r *http.Request, service string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -246,6 +439,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetAbout operation middleware
+func (siw *ServerInterfaceWrapper) GetAbout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAbout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
@@ -329,6 +536,32 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReceiveWebhook operation middleware
+func (siw *ServerInterfaceWrapper) ReceiveWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "service" -------------
+	var service string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service", r.PathValue("service"), &service, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReceiveWebhook(w, r, service)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -459,10 +692,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/about.json", wrapper.GetAbout)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/sessions", wrapper.CreateSession)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/sessions/current", wrapper.DeleteSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/webhooks/{service}", wrapper.ReceiveWebhook)
 
 	return m
 }
@@ -472,6 +707,27 @@ type InternalErrorApplicationProblemPlusJSONResponse Problem
 type MalformedRequestApplicationProblemPlusJSONResponse Problem
 
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
+
+type GetAboutRequestObject struct {
+}
+
+type GetAboutResponseObject interface {
+	VisitGetAboutResponse(w http.ResponseWriter) error
+}
+
+type GetAbout200JSONResponse About
+
+func (response GetAbout200JSONResponse) VisitGetAboutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetHealthRequestObject struct {
 }
@@ -795,8 +1051,98 @@ func (response GetMe500ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 	return err
 }
 
+type ReceiveWebhookRequestObject struct {
+	Service string `json:"service"`
+	Body    io.Reader
+}
+
+type ReceiveWebhookResponseObject interface {
+	VisitReceiveWebhookResponse(w http.ResponseWriter) error
+}
+
+type ReceiveWebhook200Response struct {
+}
+
+func (response ReceiveWebhook200Response) VisitReceiveWebhookResponse(w http.ResponseWriter) error {
+	w.WriteHeader(200)
+	return nil
+}
+
+type ReceiveWebhook400ApplicationProblemPlusJSONResponse Problem
+
+func (response ReceiveWebhook400ApplicationProblemPlusJSONResponse) VisitReceiveWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveWebhook401ApplicationProblemPlusJSONResponse Problem
+
+func (response ReceiveWebhook401ApplicationProblemPlusJSONResponse) VisitReceiveWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveWebhook404ApplicationProblemPlusJSONResponse Problem
+
+func (response ReceiveWebhook404ApplicationProblemPlusJSONResponse) VisitReceiveWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveWebhook413ApplicationProblemPlusJSONResponse Problem
+
+func (response ReceiveWebhook413ApplicationProblemPlusJSONResponse) VisitReceiveWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveWebhook503ApplicationProblemPlusJSONResponse Problem
+
+func (response ReceiveWebhook503ApplicationProblemPlusJSONResponse) VisitReceiveWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAbout Services + Nodes informations
+	// (GET /about.json)
+	GetAbout(ctx context.Context, request GetAboutRequestObject) (GetAboutResponseObject, error)
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -812,6 +1158,9 @@ type StrictServerInterface interface {
 	// GetMe Read the account of the session
 	// (GET /users/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ReceiveWebhook Receive an event a service pushes
+	// (POST /webhooks/{service})
+	ReceiveWebhook(ctx context.Context, request ReceiveWebhookRequestObject) (ReceiveWebhookResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -854,6 +1203,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetAbout operation middleware
+func (sh *strictHandler) GetAbout(w http.ResponseWriter, r *http.Request) {
+	var request GetAboutRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAbout(ctx, request.(GetAboutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAbout")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAboutResponseObject); ok {
+		if err := validResponse.VisitGetAboutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetHealth operation middleware
@@ -985,6 +1358,34 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReceiveWebhook operation middleware
+func (sh *strictHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Request, service string) {
+	var request ReceiveWebhookRequestObject
+
+	request.Service = service
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReceiveWebhook(ctx, request.(ReceiveWebhookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReceiveWebhook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReceiveWebhookResponseObject); ok {
+		if err := validResponse.VisitReceiveWebhookResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

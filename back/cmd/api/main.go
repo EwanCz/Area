@@ -12,9 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EwanCz/Area/back/internal/api"
+	api "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
+	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/users"
 )
 
@@ -26,6 +27,11 @@ const shutdownTimeout = 10 * time.Second
 // headers, so a slow client cannot hold a connection open.
 const readHeaderTimeout = 5 * time.Second
 
+// readTimeout bounds how long a client may take to send a whole request, so a
+// body sent byte by byte cannot hold a connection open. A variable so that a
+// test does not wait for it.
+var readTimeout = 30 * time.Second
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -36,11 +42,21 @@ func main() {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
+	store, err := events.NewStore(db)
+	if err != nil {
+		slog.Error("event store", "err", err)
+		os.Exit(1)
+	}
 
 	// A broken node type stops the start-up rather than a user's run.
 	if _, err := connectors.Registry(); err != nil {
 		slog.Error("node registry", "err", err)
 		os.Exit(1)
+	}
+
+	receivers := connectors.Receivers(os.Getenv)
+	if len(receivers) == 0 {
+		slog.Warn("no webhook secret is set: every webhook is answered 404")
 	}
 
 	addr := os.Getenv("API_ADDR")
@@ -53,7 +69,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("api listening", "addr", ln.Addr().String())
-	if err := serve(ctx, ln, api.NewHandler(&api.Server{Users: users.NewStore(db)})); err != nil {
+	if err := serve(ctx, ln, api.NewHandler(&api.Server{Receivers: receivers, Events: store, Users: users.NewStore(db)})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
 	}
@@ -63,7 +79,7 @@ func main() {
 // serve answers requests on ln until ctx is done, then lets the requests in
 // flight finish within shutdownTimeout.
 func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: readHeaderTimeout}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 

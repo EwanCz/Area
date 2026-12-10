@@ -82,3 +82,24 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d workflows'` lists the seven columns above.
 - `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`).
+
+## `events`
+
+Owned by `back/internal/events`. One row per occurrence a service reported.
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `service` | `text` | the service id, e.g. `github` |
+| `subscription` | `text` | where the service reports from; for GitHub, the id of the App installation, read in the signed body |
+| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
+| `type` | `text` | the type of the trigger it fires |
+| `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch` |
+| `received_at` | `timestamptz` | set by the database at insert |
+
+`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. Events are not deleted yet; [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) plans 30 days.
+
+### Observe it
+
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the seven columns above and the unique constraint.
+- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.

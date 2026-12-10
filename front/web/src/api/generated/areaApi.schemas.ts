@@ -10,7 +10,8 @@
  * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
  * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
  * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
- * `server.internal` 500. A new code is added to this list before a handler answers it.
+ * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+ * `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
  */
 export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
@@ -26,6 +27,11 @@ export const ProblemCode = {
   CodeUserUsernameTaken: 'user.username_taken',
   CodeUserEmailTaken: 'user.email_taken',
   CodeUserInvalid: 'user.invalid',
+  CodeWebhookSignatureInvalid: 'webhook.signature_invalid',
+  CodeWebhookNotConfigured: 'webhook.not_configured',
+  CodeWebhookBodyTooLarge: 'webhook.body_too_large',
+  CodeWebhookUnreadable: 'webhook.unreadable',
+  CodeWebhookUnavailable: 'webhook.unavailable',
   CodeServerInternal: 'server.internal',
 } as const;
 
@@ -61,7 +67,8 @@ export interface Problem {
      * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
      * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
      * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
-     * `server.internal` 500. A new code is added to this list before a handler answers it.
+     * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+     * `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
      */
   code: ProblemCode;
   /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
@@ -117,6 +124,105 @@ export const HealthStatus = {
 export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
+}
+
+/**
+ * How the product acts for a user on this service; `none` when it needs no credentials.
+ */
+export type AboutServiceAuth = typeof AboutServiceAuth[keyof typeof AboutServiceAuth];
+
+
+export const AboutServiceAuth = {
+  none: 'none',
+  oauth2: 'oauth2',
+} as const;
+
+/**
+ * Where the node may sit in a workflow.
+ */
+export type AboutNodeKind = typeof AboutNodeKind[keyof typeof AboutNodeKind];
+
+
+export const AboutNodeKind = {
+  action: 'action',
+  reaction: 'reaction',
+  condition: 'condition',
+} as const;
+
+/**
+ * Type of value the parameter accepts.
+ */
+export type AboutParamType = typeof AboutParamType[keyof typeof AboutParamType];
+
+
+export const AboutParamType = {
+  string: 'string',
+  number: 'number',
+  boolean: 'boolean',
+} as const;
+
+export interface AboutParam {
+  /** Identifier of the parameter, as sent when saving a workflow. */
+  name: string;
+  /** Type of value the parameter accepts. */
+  type: AboutParamType;
+  /** Whether a workflow is refused at save time without this parameter. */
+  required: boolean;
+  /** Whether the value is masked in the builder and in the administration views. */
+  secret: boolean;
+  /** What the user should put in it. */
+  description: string;
+}
+
+/**
+ * How the node learns that its event happened. Actions only, absent for the other kinds.
+ */
+export type AboutNodeDetection = typeof AboutNodeDetection[keyof typeof AboutNodeDetection];
+
+
+export const AboutNodeDetection = {
+  webhook: 'webhook',
+  polling: 'polling',
+} as const;
+
+export interface AboutNode {
+  /** Identifier of the node type, `<service>.<name>`. */
+  type: string;
+  /** Where the node may sit in a workflow. */
+  kind: AboutNodeKind;
+  /** Name of the node, as shown in the builder. */
+  name: string;
+  /** What the node does, as shown in the builder. */
+  description: string;
+  /** What the user fills in the builder; empty when the node takes nothing. */
+  params: AboutParam[];
+  /** Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`. */
+  keys: string[];
+  /** How the node learns that its event happened. Actions only, absent for the other kinds. */
+  detection?: AboutNodeDetection;
+}
+
+export interface AboutService {
+  /**
+     * Identifier of the service, the part of a node type before the dot.
+     * @pattern ^[a-z0-9_]+$
+     */
+  id: string;
+  /** Name of the service, as shown to the user. */
+  name: string;
+  /** What the service is, as shown to the user. */
+  description: string;
+  /** How the product acts for a user on this service; `none` when it needs no credentials. */
+  auth: AboutServiceAuth;
+  /** Actions, REActions and conditions of this service. */
+  nodes: AboutNode[];
+}
+
+export interface About {
+  /** Version of the build that answers, so a client can tell which catalogue it reads. */
+  version: string;
+  /** Every service this build registers, with its nodes. Generated from the node registry, never written by hand. */
+  services: AboutService[];
 }
 
 /**

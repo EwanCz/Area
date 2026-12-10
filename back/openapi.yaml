@@ -11,10 +11,14 @@ security:
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: about
+    description: The services, actions, REActions and conditions this build offers.
   - name: users
     description: Local accounts.
   - name: sessions
     description: Logging in and out.
+  - name: webhooks
+    description: Events the services push to the product.
 paths:
   /health:
     get:
@@ -30,6 +34,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /about.json:
+    get:
+      operationId: getAbout
+      summary: Services + Nodes informations
+      description: List the services available with there nodes (action, reaction, condition). Json format
+      tags: [about]
+      security: []
+      responses:
+        "200":
+          description: The services list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/About"
   /users:
     post:
       operationId: createUser
@@ -174,6 +192,66 @@ paths:
                 type: string
         "500":
           $ref: "#/components/responses/InternalError"
+  /webhooks/{service}:
+    post:
+      operationId: receiveWebhook
+      summary: Receive an event a service pushes
+      description: >-
+        Called by the service, never by a client. The signature of the body is the authentication: for github,
+        X-Hub-Signature-256, the HMAC-SHA256 of the body with the webhook secret of the GitHub App. An event that
+        fires a trigger is stored once and queued; the workflows run later, outside this request.
+      tags: [webhooks]
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service that sends the event.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: >-
+          The payload exactly as the service sends it, at most 5 MiB (5242880 bytes). GitHub sends JSON; it is
+          declared as bytes because the signature covers them as received.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The event was received. It was stored, or it was already stored, or it fires no trigger.
+        "400":
+          description: The body is signed but cannot be read, or holds the character U+0000, which cannot be stored (`code` is `webhook.unreadable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The signature is missing or does not match the body. Nothing is stored (`code` is `webhook.signature_invalid`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: No webhook is configured for this service (`code` is `webhook.not_configured`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: The body is larger than 5 MiB (`code` is `webhook.body_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: The event could not be stored. Nothing was stored; the delivery can be sent again (`code` is `webhook.unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   securitySchemes:
     session:
@@ -233,7 +311,8 @@ components:
             `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
             `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
-            `server.internal` 500. A new code is added to this list before a handler answers it.
+            `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+            `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
@@ -245,6 +324,11 @@ components:
             - user.username_taken
             - user.email_taken
             - user.invalid
+            - webhook.signature_invalid
+            - webhook.not_configured
+            - webhook.body_too_large
+            - webhook.unreadable
+            - webhook.unavailable
             - server.internal
           x-enum-varnames:
             - CodeRequestMalformed
@@ -257,6 +341,11 @@ components:
             - CodeUserUsernameTaken
             - CodeUserEmailTaken
             - CodeUserInvalid
+            - CodeWebhookSignatureInvalid
+            - CodeWebhookNotConfigured
+            - CodeWebhookBodyTooLarge
+            - CodeWebhookUnreadable
+            - CodeWebhookUnavailable
             - CodeServerInternal
           example: route.not_found
         detail:
@@ -357,3 +446,94 @@ components:
           type: string
           enum: [pass]
           description: Overall status of the API process.
+    About:
+      type: object
+      required: [version, services]
+      properties:
+        version:
+          type: string
+          description: Version of the build that answers, so a client can tell which catalogue it reads.
+          example: "0.1.0"
+        services:
+          type: array
+          description: Every service this build registers, with its nodes. Generated from the node registry, never written by hand.
+          items:
+            $ref: "#/components/schemas/AboutService"
+    AboutService:
+      type: object
+      required: [id, name, description, auth, nodes]
+      properties:
+        id:
+          type: string
+          description: Identifier of the service, the part of a node type before the dot.
+          pattern: "^[a-z0-9_]+$"
+          example: github
+        name:
+          type: string
+          description: Name of the service, as shown to the user.
+          example: GitHub
+        description:
+          type: string
+          description: What the service is, as shown to the user.
+        auth:
+          type: string
+          enum: [none, oauth2]
+          description: How the product acts for a user on this service; `none` when it needs no credentials.
+        nodes:
+          type: array
+          description: Actions, REActions and conditions of this service.
+          items:
+            $ref: "#/components/schemas/AboutNode"
+    AboutNode:
+      type: object
+      required: [type, kind, name, description, params, keys]
+      properties:
+        type:
+          type: string
+          description: Identifier of the node type, `<service>.<name>`.
+          example: github.pull_request_opened
+        kind:
+          type: string
+          enum: [action, reaction, condition]
+          description: Where the node may sit in a workflow.
+        name:
+          type: string
+          description: Name of the node, as shown in the builder.
+        description:
+          type: string
+          description: What the node does, as shown in the builder.
+        params:
+          type: array
+          description: What the user fills in the builder; empty when the node takes nothing.
+          items:
+            $ref: "#/components/schemas/AboutParam"
+        keys:
+          type: array
+          description: Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`.
+          items:
+            type: string
+          example: [author, title]
+        detection:
+          type: string
+          enum: [webhook, polling]
+          description: How the node learns that its event happened. Actions only, absent for the other kinds.
+    AboutParam:
+      type: object
+      required: [name, type, required, secret, description]
+      properties:
+        name:
+          type: string
+          description: Identifier of the parameter, as sent when saving a workflow.
+        type:
+          type: string
+          enum: [string, number, boolean]
+          description: Type of value the parameter accepts.
+        required:
+          type: boolean
+          description: Whether a workflow is refused at save time without this parameter.
+        secret:
+          type: boolean
+          description: Whether the value is masked in the builder and in the administration views.
+        description:
+          type: string
+          description: What the user should put in it.
