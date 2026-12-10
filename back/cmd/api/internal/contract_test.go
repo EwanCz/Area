@@ -1,4 +1,4 @@
-package api
+package api_test
 
 import (
 	"bytes"
@@ -23,6 +23,9 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/google/uuid"
 
+	server "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/events"
 )
@@ -30,7 +33,7 @@ import (
 // descriptionPath is back/openapi.yaml seen from this package. The test reads
 // the committed file, the one the clients are generated from, so a handler
 // cannot drift from the contract without a test saying so.
-const descriptionPath = "../../openapi.yaml"
+const descriptionPath = "../../../openapi.yaml"
 
 // contractCase is one exchange back/openapi.yaml describes: a request the
 // description allows, and the status the server must answer it with. An error
@@ -38,7 +41,7 @@ const descriptionPath = "../../openapi.yaml"
 type contractCase struct {
 	name   string
 	method string
-	// path is the whole path of the request, the basePath prefix of the server
+	// path is the whole path of the request, the /api prefix of the server
 	// url of the description included.
 	path string
 	// body is the request body, empty for a request without one. It is sent as
@@ -61,9 +64,6 @@ type contractCase struct {
 	wantStatus int
 }
 
-// signUpBody is a sign-up the description and the server both accept.
-const signUpBody = `{"username":"bob","email":"bob@example.com","password":"password1"}`
-
 // documentedCases holds one case per response back/openapi.yaml documents.
 // TestContractCoversEveryDocumentedResponse fails when a documented response
 // has none, so a route added to the description cannot stay uncalled.
@@ -71,33 +71,39 @@ var documentedCases = []contractCase{
 	{
 		name:       "health of a process that serves requests",
 		method:     http.MethodGet,
-		path:       basePath + "/health",
+		path:       routes.BasePath + "/health",
+		wantStatus: http.StatusOK,
+	},
+	{
+		name:       "the catalogue of services this build registers",
+		method:     http.MethodGet,
+		path:       routes.BasePath + "/about.json",
 		wantStatus: http.StatusOK,
 	},
 	{
 		name:       "sign-up of a new account",
 		method:     http.MethodPost,
-		path:       basePath + "/users",
-		body:       signUpBody,
-		handler:    newUsersHandler,
+		path:       routes.BasePath + "/users",
+		body:       apitest.SignUpBody,
+		handler:    apitest.EmptyDatabase,
 		wantStatus: http.StatusCreated,
 	},
 	{
 		name:                 "sign-up with a body that is not JSON",
 		method:               http.MethodPost,
-		path:                 basePath + "/users",
+		path:                 routes.BasePath + "/users",
 		body:                 `username=bob`,
 		refusedByDescription: true,
-		handler:              noDatabaseHandler,
+		handler:              apitest.NoDatabase,
 		wantStatus:           http.StatusBadRequest,
 	},
 	{
 		name:   "sign-up with a username already taken",
 		method: http.MethodPost,
-		path:   basePath + "/users",
+		path:   routes.BasePath + "/users",
 		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newSignedUpHandler(t)
+			h, _ := apitest.SignedUp(t)
 			return h
 		},
 		wantStatus: http.StatusConflict,
@@ -107,26 +113,26 @@ var documentedCases = []contractCase{
 		// carry, so the description allows the request and the server refuses it.
 		name:       "sign-up with a username holding a space",
 		method:     http.MethodPost,
-		path:       basePath + "/users",
+		path:       routes.BasePath + "/users",
 		body:       `{"username":"bo b","email":"bob@example.com","password":"password1"}`,
-		handler:    noDatabaseHandler,
+		handler:    apitest.NoDatabase,
 		wantStatus: http.StatusUnprocessableEntity,
 	},
 	{
 		name:       "sign-up while the database fails",
 		method:     http.MethodPost,
-		path:       basePath + "/users",
-		body:       signUpBody,
-		handler:    closedDatabaseHandler,
+		path:       routes.BasePath + "/users",
+		body:       apitest.SignUpBody,
+		handler:    apitest.ClosedDatabase,
 		wantStatus: http.StatusInternalServerError,
 	},
 	{
 		name:   "login of a confirmed account",
 		method: http.MethodPost,
-		path:   basePath + "/sessions",
-		body:   logInBody,
+		path:   routes.BasePath + "/sessions",
+		body:   apitest.LogInBody,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newLoggedInHandler(t)
+			h, _ := apitest.LoggedIn(t)
 			return h
 		},
 		wantStatus: http.StatusCreated,
@@ -134,27 +140,27 @@ var documentedCases = []contractCase{
 	{
 		name:                 "login with a body that is not JSON",
 		method:               http.MethodPost,
-		path:                 basePath + "/sessions",
+		path:                 routes.BasePath + "/sessions",
 		body:                 `username=bob`,
 		refusedByDescription: true,
-		handler:              noDatabaseHandler,
+		handler:              apitest.NoDatabase,
 		wantStatus:           http.StatusBadRequest,
 	},
 	{
 		name:       "login of an unknown username",
 		method:     http.MethodPost,
-		path:       basePath + "/sessions",
-		body:       logInBody,
-		handler:    newUsersHandler,
+		path:       routes.BasePath + "/sessions",
+		body:       apitest.LogInBody,
+		handler:    apitest.EmptyDatabase,
 		wantStatus: http.StatusUnauthorized,
 	},
 	{
 		name:   "login of an unconfirmed account",
 		method: http.MethodPost,
-		path:   basePath + "/sessions",
-		body:   logInBody,
+		path:   routes.BasePath + "/sessions",
+		body:   apitest.LogInBody,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := newSignedUpHandler(t)
+			h, _ := apitest.SignedUp(t)
 			return h
 		},
 		wantStatus: http.StatusForbidden,
@@ -162,50 +168,50 @@ var documentedCases = []contractCase{
 	{
 		name:       "login while the database fails",
 		method:     http.MethodPost,
-		path:       basePath + "/sessions",
-		body:       logInBody,
-		handler:    closedDatabaseHandler,
+		path:       routes.BasePath + "/sessions",
+		body:       apitest.LogInBody,
+		handler:    apitest.ClosedDatabase,
 		wantStatus: http.StatusInternalServerError,
 	},
 	{
 		name:   "account of the session",
 		method: http.MethodGet,
-		path:   basePath + "/users/me",
+		path:   routes.BasePath + "/users/me",
 		handler: func(t *testing.T) http.Handler {
-			h, login := newLoggedInHandler(t)
-			return withSessionCookie(h, sessionCookieOf(t, login).Value)
+			h, login := apitest.LoggedIn(t)
+			return apitest.WithSessionCookie(h, apitest.SessionCookie(t, login).Value)
 		},
 		wantStatus: http.StatusOK,
 	},
 	{
 		name:       "account without a session",
 		method:     http.MethodGet,
-		path:       basePath + "/users/me",
-		handler:    noDatabaseHandler,
+		path:       routes.BasePath + "/users/me",
+		handler:    apitest.NoDatabase,
 		wantStatus: http.StatusUnauthorized,
 	},
 	{
 		name:   "account while the database fails",
 		method: http.MethodGet,
-		path:   basePath + "/users/me",
+		path:   routes.BasePath + "/users/me",
 		handler: func(t *testing.T) http.Handler {
-			return withSessionCookie(closedDatabaseHandler(t), "any token")
+			return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
 		},
 		wantStatus: http.StatusInternalServerError,
 	},
 	{
 		name:       "logout without a session",
 		method:     http.MethodDelete,
-		path:       basePath + "/sessions/current",
-		handler:    noDatabaseHandler,
+		path:       routes.BasePath + "/sessions/current",
+		handler:    apitest.NoDatabase,
 		wantStatus: http.StatusNoContent,
 	},
 	{
 		name:   "logout while the database fails",
 		method: http.MethodDelete,
-		path:   basePath + "/sessions/current",
+		path:   routes.BasePath + "/sessions/current",
 		handler: func(t *testing.T) http.Handler {
-			return withSessionCookie(closedDatabaseHandler(t), "any token")
+			return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
 		},
 		wantStatus: http.StatusInternalServerError,
 	},
@@ -218,47 +224,46 @@ var documentedCases = []contractCase{
 	webhookCase("an event that cannot be stored", "github", "pull_request", pullRequestOpened, signature(pullRequestOpened),
 		http.StatusServiceUnavailable, errors.New("the database is down")),
 
-	workflowCase("the workflows of a user", http.MethodGet, workflowsList, "", asBob, http.StatusOK),
-	refusedCase("a page of no workflow", http.MethodGet, workflowsList+"?limit=0", "", asBob),
-	workflowCase("the workflows without a session", http.MethodGet, workflowsList, "", noDatabaseHandler, http.StatusUnauthorized),
-	workflowCase("the workflows while the database fails", http.MethodGet, workflowsList, "", failingDatabase, http.StatusInternalServerError),
+	workflowCase("the workflows of a user", http.MethodGet, apitest.WorkflowsPath, "", apitest.AsBob, http.StatusOK),
+	refusedCase("a page of no workflow", http.MethodGet, apitest.WorkflowsPath+"?limit=0", "", apitest.AsBob),
+	workflowCase("the workflows without a session", http.MethodGet, apitest.WorkflowsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("the workflows while the database fails", http.MethodGet, apitest.WorkflowsPath, "", failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("a new valid workflow", http.MethodPost, workflowsList, validWorkflow, asBob, http.StatusCreated),
-	refusedCase("a new workflow that is not JSON", http.MethodPost, workflowsList, "name=x", noDatabaseHandler),
-	workflowCase("a new workflow without a session", http.MethodPost, workflowsList, validWorkflow, noDatabaseHandler, http.StatusUnauthorized),
-	workflowCase("a new workflow of an unknown node type", http.MethodPost, workflowsList, unknownNodeWorkflow, asBob, http.StatusUnprocessableEntity),
-	workflowCase("a new workflow while the database fails", http.MethodPost, workflowsList, validWorkflow, failingDatabase, http.StatusInternalServerError),
+	workflowCase("a new valid workflow", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, apitest.AsBob, http.StatusCreated),
+	refusedCase("a new workflow that is not JSON", http.MethodPost, apitest.WorkflowsPath, "name=x", apitest.NoDatabase),
+	workflowCase("a new workflow without a session", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("a new workflow of an unknown node type", http.MethodPost, apitest.WorkflowsPath, unknownNodeWorkflow, apitest.AsBob, http.StatusUnprocessableEntity),
+	workflowCase("a new workflow while the database fails", http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("a workflow of the user", http.MethodGet, storedWorkflow, "", bobWithAWorkflow, http.StatusOK),
-	refusedCase("a workflow id that is not a UUID", http.MethodGet, notAWorkflowID, "", noDatabaseHandler),
-	workflowCase("a workflow without a session", http.MethodGet, storedWorkflow, "", noDatabaseHandler, http.StatusUnauthorized),
-	workflowCase("a workflow the user does not have", http.MethodGet, storedWorkflow, "", asBob, http.StatusNotFound),
+	workflowCase("a workflow of the user", http.MethodGet, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusOK),
+	refusedCase("a workflow id that is not a UUID", http.MethodGet, notAWorkflowID, "", apitest.NoDatabase),
+	workflowCase("a workflow without a session", http.MethodGet, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("a workflow the user does not have", http.MethodGet, storedWorkflow, "", apitest.AsBob, http.StatusNotFound),
 	workflowCase("a workflow while the database fails", http.MethodGet, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("a valid replacement", http.MethodPut, storedWorkflow, validWorkflow, bobWithAWorkflow, http.StatusOK),
-	refusedCase("a replacement that is not JSON", http.MethodPut, storedWorkflow, "name=x", noDatabaseHandler),
-	workflowCase("a replacement without a session", http.MethodPut, storedWorkflow, validWorkflow, noDatabaseHandler, http.StatusUnauthorized),
-	workflowCase("a replacement of a workflow the user does not have", http.MethodPut, storedWorkflow, validWorkflow, asBob, http.StatusNotFound),
-	workflowCase("a replacement of an unknown node type", http.MethodPut, storedWorkflow, unknownNodeWorkflow, bobWithAWorkflow, http.StatusUnprocessableEntity),
-	workflowCase("a replacement while the database fails", http.MethodPut, storedWorkflow, validWorkflow, failingDatabase, http.StatusInternalServerError),
+	workflowCase("a valid replacement", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.BobWithAWorkflow, http.StatusOK),
+	refusedCase("a replacement that is not JSON", http.MethodPut, storedWorkflow, "name=x", apitest.NoDatabase),
+	workflowCase("a replacement without a session", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("a replacement of a workflow the user does not have", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.AsBob, http.StatusNotFound),
+	workflowCase("a replacement of an unknown node type", http.MethodPut, storedWorkflow, unknownNodeWorkflow, apitest.BobWithAWorkflow, http.StatusUnprocessableEntity),
+	workflowCase("a replacement while the database fails", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("enabling a workflow", http.MethodPatch, storedWorkflow, `{"enabled":true}`, bobWithAWorkflow, http.StatusOK),
-	refusedCase("enabling a workflow id that is not a UUID", http.MethodPatch, notAWorkflowID, `{"enabled":true}`, noDatabaseHandler),
-	workflowCase("enabling without a session", http.MethodPatch, storedWorkflow, `{"enabled":true}`, noDatabaseHandler, http.StatusUnauthorized),
-	workflowCase("enabling a workflow the user does not have", http.MethodPatch, storedWorkflow, `{"enabled":true}`, asBob, http.StatusNotFound),
+	workflowCase("enabling a workflow", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.BobWithAWorkflow, http.StatusOK),
+	refusedCase("enabling a workflow id that is not a UUID", http.MethodPatch, notAWorkflowID, `{"enabled":true}`, apitest.NoDatabase),
+	workflowCase("enabling without a session", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("enabling a workflow the user does not have", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.AsBob, http.StatusNotFound),
 	workflowCase("enabling while the database fails", http.MethodPatch, storedWorkflow, `{"enabled":true}`, failingDatabase, http.StatusInternalServerError),
 
-	workflowCase("deleting a workflow", http.MethodDelete, storedWorkflow, "", bobWithAWorkflow, http.StatusNoContent),
-	refusedCase("deleting a workflow id that is not a UUID", http.MethodDelete, notAWorkflowID, "", noDatabaseHandler),
-	workflowCase("deleting without a session", http.MethodDelete, storedWorkflow, "", noDatabaseHandler, http.StatusUnauthorized),
+	workflowCase("deleting a workflow", http.MethodDelete, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusNoContent),
+	refusedCase("deleting a workflow id that is not a UUID", http.MethodDelete, notAWorkflowID, "", apitest.NoDatabase),
+	workflowCase("deleting without a session", http.MethodDelete, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
 	workflowCase("deleting while the database fails", http.MethodDelete, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
 }
 
 // The paths of the workflow cases.
 const (
-	workflowsList  = basePath + "/workflows"
-	storedWorkflow = workflowsList + "/" + storedWorkflowID
-	notAWorkflowID = workflowsList + "/not-a-uuid"
+	storedWorkflow = apitest.WorkflowsPath + "/" + apitest.StoredWorkflowID
+	notAWorkflowID = apitest.WorkflowsPath + "/not-a-uuid"
 )
 
 // unknownNodeWorkflow is a workflow the description allows and the server
@@ -267,7 +272,7 @@ const unknownNodeWorkflow = `{"name":"x","definition":{"trigger":{"id":"trigger"
 
 // failingDatabase serves a session cookie to a server whose database is closed.
 func failingDatabase(t *testing.T) http.Handler {
-	return withSessionCookie(closedDatabaseHandler(t), "any token")
+	return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
 }
 
 // workflowCase is a request to a workflow route the description allows.
@@ -307,12 +312,12 @@ func webhookCase(name, service, event, body, signature string, status int, store
 	return contractCase{
 		name:        "webhook: " + name,
 		method:      http.MethodPost,
-		path:        basePath + "/webhooks/" + service,
+		path:        routes.BasePath + "/webhooks/" + service,
 		body:        body,
 		contentType: "application/octet-stream",
 		header:      http.Header{"X-Hub-Signature-256": {signature}, "X-GitHub-Event": {event}},
 		handler: func(*testing.T) http.Handler {
-			return NewHandler(&Server{
+			return server.NewHandler(&server.Server{
 				Receivers: connectors.Receivers(func(string) string { return contractSecret }),
 				Events:    storeResult{err: storeErr},
 			})
@@ -357,11 +362,11 @@ var validationOptions = &openapi3filter.Options{
 // back/openapi.yaml. A response the description does not allow fails the test,
 // naming the route and the difference.
 func TestContract(t *testing.T) {
-	router := newContractRouter(t, loadDescription(t))
+	router := newContractRouter(t, apitest.LoadDescription(t, descriptionPath))
 
 	for _, tt := range documentedCases {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := NewHandler(&Server{})
+			handler := server.NewHandler(&server.Server{})
 			if tt.handler != nil {
 				handler = tt.handler(t)
 			}
@@ -424,7 +429,7 @@ func TestContract(t *testing.T) {
 // nothing about it, and "a test fails when the implementation and the
 // description disagree" would quietly stop holding for that route.
 func TestContractCoversEveryDocumentedResponse(t *testing.T) {
-	doc := loadDescription(t)
+	doc := apitest.LoadDescription(t, descriptionPath)
 	router := newContractRouter(t, doc)
 
 	called := make(map[string]bool, len(documentedCases))
@@ -482,25 +487,6 @@ func newContractRequest(c contractCase) *http.Request {
 		}
 	}
 	return req
-}
-
-// loadDescription reads back/openapi.yaml and checks it is a valid OpenAPI
-// description. It fails when the file describes no path: the loader returns no
-// error for a file it read as empty, and an empty description would make every
-// check against it pass while checking nothing.
-func loadDescription(t *testing.T) *openapi3.T {
-	t.Helper()
-	doc, err := openapi3.NewLoader().LoadFromFile(descriptionPath)
-	if err != nil {
-		t.Fatalf("loading %s: %v", descriptionPath, err)
-	}
-	if err := doc.Validate(t.Context()); err != nil {
-		t.Fatalf("%s is not a valid OpenAPI description: %v", descriptionPath, err)
-	}
-	if doc.Paths.Len() == 0 {
-		t.Fatalf("%s describes no path", descriptionPath)
-	}
-	return doc
 }
 
 // newContractRouter matches a request against the paths of the description,

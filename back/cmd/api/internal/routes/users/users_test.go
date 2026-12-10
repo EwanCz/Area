@@ -1,69 +1,21 @@
-package api
+package users_test
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-
-	"github.com/EwanCz/Area/back/internal/dbtest"
-	"github.com/EwanCz/Area/back/internal/users"
+	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
 )
-
-// TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
-func newUsersHandler(t *testing.T) http.Handler {
-	t.Helper()
-	return NewHandler(&Server{Users: users.NewStore(dbtest.MigratedDB(t))})
-}
-
-// noDatabaseHandler serves a request that must be refused before the store
-// touches the database: one that reaches it panics on the nil connection.
-func noDatabaseHandler(*testing.T) http.Handler {
-	return NewHandler(&Server{Users: users.NewStore(nil)})
-}
-
-func postUsers(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	return send(t, h, http.MethodPost, "/api/users", body, nil)
-}
-
-// problem is decoded with plain types, so the expected values come from
-// openapi.yaml and not from the generated code under test.
-type problem struct {
-	Type, Code, Title, Detail string
-	Status                    int
-	Errors                    []struct{ Step, Field, Detail string }
-}
-
-func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) problem {
-	t.Helper()
-	if rec.Code != wantStatus {
-		t.Fatalf("status = %d, want %d; body %s", rec.Code, wantStatus, rec.Body)
-	}
-	if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
-		t.Errorf("Content-Type = %q, want application/problem+json", got)
-	}
-	var p problem
-	if err := json.NewDecoder(rec.Body).Decode(&p); err != nil {
-		t.Fatalf("decode problem: %v", err)
-	}
-	if p.Status != wantStatus {
-		t.Errorf("problem status = %d, want %d", p.Status, wantStatus)
-	}
-	return p
-}
 
 func TestCreateUserAnswers201WithTheUnconfirmedAccount(t *testing.T) {
 	t.Parallel()
-	h := newUsersHandler(t)
+	h := apitest.EmptyDatabase(t)
 	password := "correct horse"
-	rec := postUsers(t, h, `{"username":" tristan ","email":"t@example.com","password":"`+password+`"}`)
+	rec := apitest.PostUsers(t, h, `{"username":" tristan ","email":"t@example.com","password":"`+password+`"}`)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body)
@@ -89,8 +41,8 @@ func TestCreateUserAnswers201WithTheUnconfirmedAccount(t *testing.T) {
 
 func TestCreateUserAnswers409ForATakenUsernameOrEmail(t *testing.T) {
 	t.Parallel()
-	h := newUsersHandler(t)
-	if rec := postUsers(t, h, `{"username":"bob","email":"bob@example.com","password":"password1"}`); rec.Code != http.StatusCreated {
+	h := apitest.EmptyDatabase(t)
+	if rec := apitest.PostUsers(t, h, `{"username":"bob","email":"bob@example.com","password":"password1"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("first sign-up: status = %d; body %s", rec.Code, rec.Body)
 	}
 	cases := []struct{ name, body, wantType, wantCode string }{
@@ -98,7 +50,7 @@ func TestCreateUserAnswers409ForATakenUsernameOrEmail(t *testing.T) {
 		{"email", `{"username":"alice","email":"BOB@example.com","password":"password1"}`, "urn:area:problem:user.email_taken", "user.email_taken"},
 	}
 	for _, c := range cases {
-		p := decodeProblem(t, postUsers(t, h, c.body), http.StatusConflict)
+		p := apitest.DecodeProblem(t, apitest.PostUsers(t, h, c.body), http.StatusConflict)
 		if p.Type != c.wantType || p.Code != c.wantCode {
 			t.Errorf("%s: type %q, code %q; want %q, %q", c.name, p.Type, p.Code, c.wantType, c.wantCode)
 		}
@@ -107,7 +59,7 @@ func TestCreateUserAnswers409ForATakenUsernameOrEmail(t *testing.T) {
 
 func TestCreateUserAnswers422NamingTheFieldWithoutItsValue(t *testing.T) {
 	t.Parallel()
-	h := noDatabaseHandler(t)
+	h := apitest.NoDatabase(t)
 	cases := []struct{ name, body, wantField, secret string }{
 		{"password too short", `{"username":"bob","email":"bob@example.com","password":"seven77"}`, "password", "seven77"},
 		{"password missing", `{"username":"bob","email":"bob@example.com"}`, "password", ""},
@@ -115,7 +67,7 @@ func TestCreateUserAnswers422NamingTheFieldWithoutItsValue(t *testing.T) {
 		{"email with a display name", `{"username":"bob","email":"Bob <bob@example.com>","password":"password1"}`, "email", ""},
 	}
 	for _, c := range cases {
-		p := decodeProblem(t, postUsers(t, h, c.body), http.StatusUnprocessableEntity)
+		p := apitest.DecodeProblem(t, apitest.PostUsers(t, h, c.body), http.StatusUnprocessableEntity)
 		if p.Type != "urn:area:problem:user.invalid" || p.Code != "user.invalid" ||
 			len(p.Errors) != 1 || p.Errors[0].Field != c.wantField || p.Errors[0].Detail == "" {
 			t.Errorf("%s: problem = %+v, want user.invalid with one error on %s with a detail", c.name, p, c.wantField)
@@ -128,8 +80,8 @@ func TestCreateUserAnswers422NamingTheFieldWithoutItsValue(t *testing.T) {
 
 func TestCreateUserAnswers400ForABodyThatIsNotTheExpectedJSON(t *testing.T) {
 	t.Parallel()
-	h := noDatabaseHandler(t)
-	padding := strings.Repeat("a", maxBodyBytes)
+	h := apitest.NoDatabase(t)
+	padding := strings.Repeat("a", 64<<10) // the limit of a request body
 	cases := map[string]string{
 		"empty body":          ``,
 		"not JSON":            `username=bob`,
@@ -137,33 +89,62 @@ func TestCreateUserAnswers400ForABodyThatIsNotTheExpectedJSON(t *testing.T) {
 		"body over the limit": `{"username":"bob","email":"bob@example.com","password":"password1","x":"` + padding + `"}`,
 	}
 	for name, body := range cases {
-		p := decodeProblem(t, postUsers(t, h, body), http.StatusBadRequest)
+		p := apitest.DecodeProblem(t, apitest.PostUsers(t, h, body), http.StatusBadRequest)
 		if p.Type != "urn:area:problem:request.malformed" || p.Code != "request.malformed" {
 			t.Errorf("%s: type %q, code %q; want urn:area:problem:request.malformed, request.malformed", name, p.Type, p.Code)
 		}
 	}
 }
 
-// closedDatabaseHandler serves requests with a database that was never
-// connected, then closed: every query fails with "sql: database is closed".
-func closedDatabaseHandler(t *testing.T) http.Handler {
-	t.Helper()
-	db, err := gorm.Open(postgres.Open("postgres://nobody@127.0.0.1:1/none"), &gorm.Config{DisableAutomaticPing: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbtest.Close(db)
-	return NewHandler(&Server{Users: users.NewStore(db)})
-}
-
 func TestCreateUserAnswers500WithoutTheInternalReason(t *testing.T) {
 	t.Parallel()
-	h := closedDatabaseHandler(t)
+	h := apitest.ClosedDatabase(t)
 
-	rec := postUsers(t, h, `{"username":"bob","email":"bob@example.com","password":"password1"}`)
+	rec := apitest.PostUsers(t, h, `{"username":"bob","email":"bob@example.com","password":"password1"}`)
 	raw := rec.Body.Bytes()
-	p := decodeProblem(t, rec, http.StatusInternalServerError)
+	p := apitest.DecodeProblem(t, rec, http.StatusInternalServerError)
 	if p.Type != "urn:area:problem:server.internal" || p.Code != "server.internal" || bytes.Contains(raw, []byte("sql")) {
 		t.Errorf("body %s, want the internal problem without the database error", raw)
+	}
+}
+
+func TestGetMeAnswersTheAccountOfTheSession(t *testing.T) {
+	t.Parallel()
+	h, login := apitest.LoggedIn(t)
+	c := apitest.SessionCookie(t, login)
+
+	rec := apitest.Send(t, h, http.MethodGet, "/api/users/me", "", c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body)
+	}
+	var me struct {
+		Username  string
+		Confirmed bool
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&me); err != nil {
+		t.Fatal(err)
+	}
+	if me.Username != "bob" || !me.Confirmed {
+		t.Errorf("me = %+v, want bob, confirmed", me)
+	}
+}
+
+func TestGetMeAnswers401WithoutALiveSession(t *testing.T) {
+	t.Parallel()
+	h, login := apitest.LoggedIn(t)
+	c := apitest.SessionCookie(t, login)
+	if rec := apitest.Send(t, h, http.MethodDelete, "/api/sessions/current", "", c); rec.Code != http.StatusNoContent {
+		t.Fatalf("log out: status = %d; body %s", rec.Code, rec.Body)
+	}
+
+	for name, cookie := range map[string]*http.Cookie{
+		"no cookie":            nil,
+		"an unknown token":     {Name: "area_session", Value: "not a token"},
+		"a token after logout": c,
+	} {
+		p := apitest.DecodeProblem(t, apitest.Send(t, h, http.MethodGet, "/api/users/me", "", cookie), http.StatusUnauthorized)
+		if p.Type != "urn:area:problem:auth.session_required" || p.Code != "auth.session_required" {
+			t.Errorf("%s: problem = %+v, want auth.session_required", name, p)
+		}
 	}
 }

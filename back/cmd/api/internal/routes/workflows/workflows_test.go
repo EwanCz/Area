@@ -1,0 +1,205 @@
+package workflows_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/internal/api"
+)
+
+// create posts apitest.ValidWorkflow as h's user and returns the workflow
+// answered.
+func create(t *testing.T, h http.Handler) api.Workflow {
+	t.Helper()
+	rec := apitest.CreateWorkflow(t, h)
+	return decode[api.Workflow](t, rec.Body.String())
+}
+
+func decode[T any](t *testing.T, body string) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("decoding %s: %v", body, err)
+	}
+	return v
+}
+
+func TestCreateThenReadAWorkflow(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	rec := apitest.Send(t, h, http.MethodPost, apitest.WorkflowsPath, apitest.ValidWorkflow, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body)
+	}
+	created := decode[api.Workflow](t, rec.Body.String())
+	if loc := rec.Header().Get("Location"); loc != apitest.WorkflowsPath+"/"+created.Id.String() {
+		t.Errorf("Location = %q, want /api/workflows/%s", loc, created.Id)
+	}
+	if created.Name != "Mail me" || created.Enabled || len(created.Definition.Reactions) != 1 {
+		t.Errorf("created = %+v; want Mail me, disabled, one reaction", created)
+	}
+
+	rec = apitest.Send(t, h, http.MethodGet, apitest.WorkflowsPath+"/"+created.Id.String(), "", nil)
+	if rec.Code != http.StatusOK || decode[api.Workflow](t, rec.Body.String()).Name != "Mail me" {
+		t.Errorf("GET: status = %d; body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAnotherUserCanNeitherReadChangeNorDeleteAWorkflow(t *testing.T) {
+	t.Parallel()
+	s := apitest.NewWorkflowsServer(t)
+	bob, eve := s.As("bob"), s.As("eve")
+	w := create(t, bob)
+	path := apitest.WorkflowsPath + "/" + w.Id.String()
+
+	for _, c := range []struct {
+		method, body string
+		want         int
+	}{
+		{http.MethodGet, "", http.StatusNotFound},
+		{http.MethodPut, `{"name":"Stolen","definition":{"trigger":{"id":"trigger","type":"fake.opened"},"reactions":[{"id":"node_1","type":"fake.send","params":{"to":"eve@example.com"}}]}}`, http.StatusNotFound},
+		{http.MethodPatch, `{"enabled":true}`, http.StatusNotFound},
+		{http.MethodDelete, "", http.StatusNoContent},
+	} {
+		rec := apitest.Send(t, eve, c.method, path, c.body, nil)
+		if rec.Code != c.want {
+			t.Errorf("eve %s: status = %d, want %d; body %s", c.method, rec.Code, c.want, rec.Body)
+		}
+		if c.want == http.StatusNotFound && apitest.DecodeProblem(t, rec, c.want).Code != "workflow.not_found" {
+			t.Errorf("eve %s: body %s, want code workflow.not_found", c.method, rec.Body)
+		}
+	}
+	rec := apitest.Send(t, eve, http.MethodGet, apitest.WorkflowsPath, "", nil)
+	if page := decode[api.WorkflowPage](t, rec.Body.String()); page.Total != 0 || len(page.Items) != 0 {
+		t.Errorf("eve lists %+v, want nothing", page)
+	}
+
+	// After all of eve's requests, bob's workflow is as he created it.
+	rec = apitest.Send(t, bob, http.MethodGet, path, "", nil)
+	if got := decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Name != "Mail me" || got.Enabled {
+		t.Errorf("bob reads status %d, %+v; want Mail me, disabled", rec.Code, got)
+	}
+}
+
+func TestListPagesTheWorkflows(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	for range 3 {
+		create(t, h)
+	}
+	cases := map[string]struct {
+		query      string
+		wantStatus int
+		wantItems  int
+	}{
+		"no parameter":           {"", http.StatusOK, 3},
+		"a page of one":          {"?limit=1", http.StatusOK, 1},
+		"the largest page":       {"?limit=100", http.StatusOK, 3},
+		"the last item":          {"?limit=2&offset=2", http.StatusOK, 1},
+		"past the last item":     {"?offset=3", http.StatusOK, 0},
+		"a page of none":         {"?limit=0", http.StatusBadRequest, 0},
+		"a page above the bound": {"?limit=101", http.StatusBadRequest, 0},
+		"a negative offset":      {"?offset=-1", http.StatusBadRequest, 0},
+		"a limit that is no int": {"?limit=ten", http.StatusBadRequest, 0},
+	}
+	for name, c := range cases {
+		rec := apitest.Send(t, h, http.MethodGet, apitest.WorkflowsPath+c.query, "", nil)
+		if c.wantStatus != http.StatusOK {
+			if code := apitest.DecodeProblem(t, rec, c.wantStatus).Code; code != "request.invalid_parameter" {
+				t.Errorf("%s: code = %s, want request.invalid_parameter", name, code)
+			}
+			continue
+		}
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status = %d, want 200; body %s", name, rec.Code, rec.Body)
+			continue
+		}
+		page := decode[api.WorkflowPage](t, rec.Body.String())
+		if len(page.Items) != c.wantItems || page.Total != 3 {
+			t.Errorf("%s: %d items, total %d; want %d items, total 3", name, len(page.Items), page.Total, c.wantItems)
+		}
+	}
+}
+
+func TestAUserWithoutWorkflowListsAnEmptyArray(t *testing.T) {
+	t.Parallel()
+	rec := apitest.Send(t, apitest.AsBob(t), http.MethodGet, apitest.WorkflowsPath, "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"items":[]`) {
+		t.Errorf("status = %d; body %s; want 200 and \"items\":[]", rec.Code, rec.Body)
+	}
+}
+
+func TestAnInvalidWorkflowIsRefusedWithEachRuleItBreaks(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	body := `{"name":"","definition":{"trigger":{"id":"trigger","type":"fake.opened"},` +
+		`"reactions":[{"id":"node_1","type":"fake.send","params":{}}]}}`
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		path := apitest.WorkflowsPath
+		if method == http.MethodPut {
+			path += "/" + create(t, h).Id.String()
+		}
+		rec := apitest.Send(t, h, method, path, body, nil)
+		p := apitest.DecodeProblem(t, rec, http.StatusUnprocessableEntity)
+		if p.Code != "workflow.invalid" || len(p.Errors) != 2 {
+			t.Fatalf("%s: problem %+v; want workflow.invalid with two errors", method, p)
+		}
+		name, to := p.Errors[0], p.Errors[1]
+		if name.Field != "name" || name.Step != "" {
+			t.Errorf("%s: first error %+v, want the field name without a step", method, name)
+		}
+		if to.Field != "to" || to.Step != "node_1" {
+			t.Errorf("%s: second error %+v, want the field to of the step node_1", method, to)
+		}
+	}
+	rec := apitest.Send(t, h, http.MethodGet, apitest.WorkflowsPath, "", nil)
+	if page := decode[api.WorkflowPage](t, rec.Body.String()); page.Total != 1 || page.Items[0].Name != "Mail me" {
+		t.Errorf("after the refusals the workflows are %+v; want only the one created, unchanged", page)
+	}
+}
+
+func TestReplaceKeepsWhetherTheWorkflowIsEnabled(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	path := apitest.WorkflowsPath + "/" + create(t, h).Id.String()
+	apitest.Send(t, h, http.MethodPatch, path, `{"enabled":true}`, nil)
+	replaced := strings.Replace(apitest.ValidWorkflow, "Mail me", "Mail me twice", 1)
+	rec := apitest.Send(t, h, http.MethodPut, path, replaced, nil)
+	if got := decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Name != "Mail me twice" || !got.Enabled {
+		t.Errorf("PUT: status = %d, %+v; want the new name, still enabled", rec.Code, got)
+	}
+}
+
+func TestPatchSetsTheStateItIsGiven(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	path := apitest.WorkflowsPath + "/" + create(t, h).Id.String()
+	// The same state twice gives the same answer, and an empty body changes
+	// nothing.
+	for _, c := range []struct {
+		body string
+		want bool
+	}{{`{"enabled":true}`, true}, {`{"enabled":true}`, true}, {`{}`, true}, {`{"enabled":false}`, false}} {
+		rec := apitest.Send(t, h, http.MethodPatch, path, c.body, nil)
+		if got := decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Enabled != c.want {
+			t.Errorf("PATCH %s: status = %d, enabled %v; want %v", c.body, rec.Code, got.Enabled, c.want)
+		}
+	}
+}
+
+func TestDeleteTwiceSucceedsAndTheWorkflowIsGone(t *testing.T) {
+	t.Parallel()
+	h := apitest.AsBob(t)
+	path := apitest.WorkflowsPath + "/" + create(t, h).Id.String()
+	for range 2 {
+		if rec := apitest.Send(t, h, http.MethodDelete, path, "", nil); rec.Code != http.StatusNoContent {
+			t.Fatalf("DELETE: status = %d; body %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := apitest.Send(t, h, http.MethodGet, path, "", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("GET after DELETE: status = %d, want 404", rec.Code)
+	}
+}
