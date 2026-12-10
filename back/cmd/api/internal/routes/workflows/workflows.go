@@ -60,7 +60,7 @@ func (h Handler) CreateWorkflow(ctx context.Context, req api.CreateWorkflowReque
 func (h Handler) GetWorkflow(ctx context.Context, req api.GetWorkflowRequestObject) (api.GetWorkflowResponseObject, error) {
 	w, err := h.Store.Get(ctx, session.Caller(ctx).ID, req.Id)
 	if err != nil {
-		return nil, workflowError(err, req.Id)
+		return nil, Error(err, req.Id)
 	}
 	return api.GetWorkflow200JSONResponse(workflowBody(w)), nil
 }
@@ -71,7 +71,7 @@ func (h Handler) ReplaceWorkflow(ctx context.Context, req api.ReplaceWorkflowReq
 	}
 	w, err := h.Store.Replace(ctx, session.Caller(ctx).ID, req.Id, req.Body.Name, req.Body.Definition)
 	if err != nil {
-		return nil, workflowError(err, req.Id)
+		return nil, Error(err, req.Id)
 	}
 	return api.ReplaceWorkflow200JSONResponse(workflowBody(w)), nil
 }
@@ -88,7 +88,7 @@ func (h Handler) UpdateWorkflow(ctx context.Context, req api.UpdateWorkflowReque
 		w, err = h.Store.Get(ctx, session.Caller(ctx).ID, req.Id)
 	}
 	if err != nil {
-		return nil, workflowError(err, req.Id)
+		return nil, Error(err, req.Id)
 	}
 	return api.UpdateWorkflow200JSONResponse(workflowBody(w)), nil
 }
@@ -120,9 +120,9 @@ func (h Handler) checkWorkflow(name string, d workflows.Definition) error {
 	return problem.New(http.StatusUnprocessableEntity, api.CodeWorkflowInvalid, "The workflow breaks a rule.", fields...)
 }
 
-// workflowError turns workflows.ErrNotFound into its 404, and leaves any
-// other error to answer 500.
-func workflowError(err error, id uuid.UUID) error {
+// Error turns workflows.ErrNotFound for the workflow id into its 404, and
+// leaves any other error to answer 500.
+func Error(err error, id uuid.UUID) error {
 	if errors.Is(err, workflows.ErrNotFound) {
 		return problem.New(http.StatusNotFound, api.CodeWorkflowNotFound, "You have no workflow "+id.String()+".")
 	}

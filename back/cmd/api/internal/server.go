@@ -10,6 +10,7 @@ import (
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/about"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/health"
+	runroutes "github.com/EwanCz/Area/back/cmd/api/internal/routes/runs"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/sessions"
 	userroutes "github.com/EwanCz/Area/back/cmd/api/internal/routes/users"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/webhooks"
@@ -17,6 +18,7 @@ import (
 	"github.com/EwanCz/Area/back/cmd/api/internal/session"
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/webhook"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -35,6 +37,7 @@ type Server struct {
 	Events    webhooks.EventStore         // used only when a receiver exists
 	Users     *users.Store
 	Workflows *workflows.Store
+	Runs      *runs.Store
 	Nodes     *node.Registry // the node types a workflow may use
 }
 
@@ -42,6 +45,7 @@ type Server struct {
 type (
 	aboutHandler     = about.Handler
 	healthHandler    = health.Handler
+	runsHandler      = runroutes.Handler
 	sessionsHandler  = sessions.Handler
 	usersHandler     = userroutes.Handler
 	webhooksHandler  = webhooks.Handler
@@ -53,6 +57,7 @@ type (
 type operations struct {
 	aboutHandler
 	healthHandler
+	runsHandler
 	sessionsHandler
 	usersHandler
 	webhooksHandler
@@ -66,6 +71,7 @@ type operations struct {
 func NewHandler(s *Server) http.Handler {
 	mux := http.NewServeMux()
 	ops := operations{
+		runsHandler:      runroutes.Handler{Runs: s.Runs, Workflows: s.Workflows},
 		sessionsHandler:  sessions.Handler{Store: s.Users},
 		usersHandler:     userroutes.Handler{Store: s.Users},
 		webhooksHandler:  webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
