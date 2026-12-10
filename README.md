@@ -136,7 +136,7 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
-| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one |
+| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one; `blockedBy` lists the services that keep a workflow from running |
 | `GET /api/connections`; `DELETE /api/connections/{service}` | the services the session's user connected, with their state and never their tokens; disconnect one, which deletes its tokens and revokes them at GitHub or Google. No route connects a service yet |
 | `POST /api/webhooks/{service}` | called by a service, never a client: an event, authenticated by the signature of its body |
 

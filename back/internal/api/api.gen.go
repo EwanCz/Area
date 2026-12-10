@@ -199,6 +199,24 @@ func (e ProblemCode) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowBlockReason.
+const (
+	BlockConnectionBroken  WorkflowBlockReason = "connection.broken"
+	BlockConnectionMissing WorkflowBlockReason = "connection.missing"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowBlockReason enum.
+func (e WorkflowBlockReason) Valid() bool {
+	switch e {
+	case BlockConnectionBroken:
+		return true
+	case BlockConnectionMissing:
+		return true
+	default:
+		return false
+	}
+}
+
 // About defines model for About.
 type About struct {
 	// Services Every service this build registers, with its nodes. Generated from the node registry, never written by hand.
@@ -437,7 +455,9 @@ type User struct {
 
 // Workflow defines model for Workflow.
 type Workflow struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// BlockedBy The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them.
+	BlockedBy []WorkflowBlock `json:"blockedBy"`
+	CreatedAt time.Time       `json:"createdAt"`
 
 	// Definition A trigger, the reactions that follow it in order, then at most one condition whose two branches end the workflow. A parameter may reference a key an earlier step publishes, as `{{ <step id>.<key> }}`.
 	Definition WorkflowDefinition `json:"definition"`
@@ -448,6 +468,20 @@ type Workflow struct {
 	Name      string             `json:"name"`
 	UpdatedAt time.Time          `json:"updatedAt"`
 }
+
+// WorkflowBlock defines model for WorkflowBlock.
+type WorkflowBlock struct {
+	// Reason A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
+	Reason WorkflowBlockReason `json:"reason"`
+
+	// Service Id of the service, as the service discovery lists it.
+	//
+	// Example: github
+	Service string `json:"service"`
+}
+
+// WorkflowBlockReason A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
+type WorkflowBlockReason string
 
 // WorkflowCondition defines model for WorkflowCondition.
 type WorkflowCondition struct {

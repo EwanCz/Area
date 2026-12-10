@@ -702,7 +702,7 @@ components:
           format: date-time
     Workflow:
       type: object
-      required: [id, name, enabled, definition, createdAt, updatedAt]
+      required: [id, name, enabled, blockedBy, definition, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -712,6 +712,13 @@ components:
         enabled:
           type: boolean
           description: False for a new workflow; a disabled workflow does not run when its trigger fires.
+        blockedBy:
+          type: array
+          description: >-
+            The services that keep the workflow from running, even enabled; empty when none does. The workflow runs
+            again once its user has connected each of them.
+          items:
+            $ref: "#/components/schemas/WorkflowBlock"
         definition:
           $ref: "#/components/schemas/WorkflowDefinition"
         createdAt:
@@ -720,6 +727,19 @@ components:
         updatedAt:
           type: string
           format: date-time
+    WorkflowBlock:
+      type: object
+      required: [service, reason]
+      properties:
+        service:
+          type: string
+          description: Id of the service, as the service discovery lists it.
+          example: github
+        reason:
+          type: string
+          enum: [connection.missing, connection.broken]
+          x-enum-varnames: [BlockConnectionMissing, BlockConnectionBroken]
+          description: A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
     WorkflowInput:
       type: object
       required: [name, definition]
