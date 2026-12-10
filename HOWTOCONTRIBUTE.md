@@ -109,8 +109,8 @@ Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is 
 ### Code
 
 - Business rules belong to the application server, never to a client.
-- Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler, and every response it documents gets a case in `documentedCases` (`back/internal/api/contract_test.go`).
-- Every error the API answers is a problem document (RFC 9457, `application/problem+json`): the `Problem` schema of `back/openapi.yaml`, with a stable `code` the clients translate (`route.not_found`: lowercase words, a domain then a cause), a `type` that is `urn:area:problem:` followed by the code, and an English `detail` for developers. The codes are an enum of that schema, so a new code is added there first; `go generate ./...` then gives its Go constant (`api.CodeRouteNotFound`) and the web client its TypeScript value. A handler answers one by returning `api.NewError(http.StatusNotFound, api.CodeRouteNotFound, "…")` as its error, with one `api.ProblemField` (`field`, and `step` for a workflow) per field refused for a 422; it never writes an error body itself. Any other error it returns answers `500` with the code `server.internal`, and its text goes to the log only. An unknown route answers the same shape: with `back/bin/api` running, `curl -i localhost:8080/api/nope` gives `404`, `Content-Type: application/problem+json` and `{"code":"route.not_found","detail":"No route GET /api/nope.","status":404,"title":"Not Found","type":"urn:area:problem:route.not_found"}`. Tests: `TestErrorsAreProblemDocuments` (a 401, a 404 and a 422), `TestAnUnexpectedErrorIsA500ThatHidesItsCause`. An operation of `back/openapi.yaml` needs a session unless it declares `security: []`; `requireSession` in `back/internal/api/sessions.go` answers `401` (`auth.session_required`) without one and gives the handler its user through `caller(ctx)`. A new public operation is also added to `publicOperations` there, which `TestPublicOperationsAreThoseOpenAPIDeclaresPublic` checks against the description.
+- Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler, and every response it documents gets a case in `documentedCases` (`back/cmd/api/internal/contract_test.go`).
+- Every error the API answers is a problem document (RFC 9457, `application/problem+json`): the `Problem` schema of `back/openapi.yaml`, with a stable `code` the clients translate (`route.not_found`: lowercase words, a domain then a cause), a `type` that is `urn:area:problem:` followed by the code, and an English `detail` for developers. The codes are an enum of that schema, so a new code is added there first; `go generate ./...` then gives its Go constant (`api.CodeRouteNotFound`) and the web client its TypeScript value. A handler answers one by returning `problem.New(http.StatusNotFound, api.CodeRouteNotFound, "…")` as its error, with one `api.ProblemField` (`field`, and `step` for a workflow) per field refused for a 422; it never writes an error body itself. Any other error it returns answers `500` with the code `server.internal`, and its text goes to the log only. An unknown route answers the same shape: with `back/bin/api` running, `curl -i localhost:8080/api/nope` gives `404`, `Content-Type: application/problem+json` and `{"code":"route.not_found","detail":"No route GET /api/nope.","status":404,"title":"Not Found","type":"urn:area:problem:route.not_found"}`. Tests: `TestErrorsAreProblemDocuments` (a 401, a 404 and a 422), `TestAnUnexpectedErrorIsA500ThatHidesItsCause`. An operation of `back/openapi.yaml` needs a session unless it declares `security: []`; `session.Require` in `back/cmd/api/internal/session/session.go` answers `401` (`auth.session_required`) without one and gives the handler its user through `session.Caller(ctx)`. A new public operation is also added to `publicOperations` there, which `TestPublicOperationsAreThoseOpenAPIDeclaresPublic` checks against the description.
 - Code comments are in English.
 - Every user-facing text of a client is translated in at least two languages, and both clients target WCAG AA.
 - Never commit secrets, `.env` files or build output.
@@ -139,25 +139,25 @@ docker stop area-test-db
 
 ### The API contract
 
-`back/openapi.yaml` is the contract between the server and the clients, so a test fails when the two disagree. A handler that does not match the generated interface does not compile; `TestContract` (`back/internal/api/contract_test.go`) covers what compiling does not. It calls every exchange the description documents on the handler the server really serves, and checks the request and the response against `back/openapi.yaml` with `kin-openapi`, naming the route and the difference.
+`back/openapi.yaml` is the contract between the server and the clients, so a test fails when the two disagree. A handler that does not match the generated interface does not compile; `TestContract` (`back/cmd/api/internal/contract_test.go`) covers what compiling does not. It calls every exchange the description documents on the handler the server really serves, and checks the request and the response against `back/openapi.yaml` with `kin-openapi`, naming the route and the difference.
 
 `TestContractCoversEveryDocumentedResponse` keeps that coverage complete: it fails when a route or a status of `back/openapi.yaml` has no case in `documentedCases`. Adding a route therefore means adding one case per response it documents, errors included; without it the contract test would stay green while checking nothing about that route.
 
 Observe them:
 
 ```bash
-cd back && go test -run TestContract ./internal/api/
+cd back && go test -run TestContract ./cmd/api/internal/
 ```
 
-→ `ok  github.com/EwanCz/Area/back/internal/api`. Both run inside `make tests` and inside the `back end` job of the CI, on every pull request.
+→ `ok  github.com/EwanCz/Area/back/cmd/api/internal`. Both run inside `make tests` and inside the `back end` job of the CI, on every pull request.
 
 To see them refuse a disagreement, break one on purpose in a scratch checkout:
 
 | Change | Failure |
 |---|---|
-| `GetHealth` (`back/internal/api/server.go`) answers a body without `status` | `GET /api/health: the 200 response does not match openapi.yaml: response body doesn't match schema #/components/schemas/Health: Error at "/status": property "status" is missing` |
-| `GetHealth` answers `503` instead of `200` | `GET /api/health: the 503 response does not match openapi.yaml: status is not supported` |
-| a route is added to `back/openapi.yaml` with no case | `no case of documentedCases calls these responses of openapi.yaml: GET /about.json -> 200` |
+| `GetHealth` (`back/cmd/api/internal/server.go`) answers `api.GetHealth200JSONResponse{}`, leaving `status` empty | `GET /api/health: the 200 response does not match openapi.yaml: response body doesn't match schema #/components/schemas/Health: Error at "/status": value is not one of the allowed values ["pass"]` |
+| `GetHealth` returns an error, so the strict handler answers an undocumented `500` | `GET /api/health: the 500 response does not match openapi.yaml: status is not supported` |
+| a route is added to `back/openapi.yaml` with no case, here `GET /services` | `no case of documentedCases calls these responses of openapi.yaml: GET /services -> 200` |
 
 Every pull request and every push to `main` run the `Checks` workflow (`.github/workflows/checks.yaml`); its last job, `all checks passed`, fails when any check fails. Run the same checks locally before pushing:
 

@@ -134,11 +134,11 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 |---|---|
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 
-The server and the description cannot drift apart unnoticed: `TestContract` (`back/internal/api/contract_test.go`) calls every exchange the description documents on the handler the server really serves and checks both against `back/openapi.yaml`, and `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
+The server and the description cannot drift apart unnoticed: `TestContract` (`back/cmd/api/internal/contract_test.go`) calls every exchange the description documents on the handler the server really serves and checks both against `back/openapi.yaml`, and `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
 
 ```bash
-cd back && go test -run TestContract ./internal/api/
-# ok  github.com/EwanCz/Area/back/internal/api  0.019s
+cd back && go test -run TestContract ./cmd/api/internal/
+# ok  github.com/EwanCz/Area/back/cmd/api/internal  0.019s
 ```
 
 **The API serves no browsable interface yet**: the stack exposes no documentation page, and which renderer to serve is still open ([docs/technology/ci.md](docs/technology/ci.md) keeps Redoc as a candidate). Until it does, build the page from the contract and open the file it writes:

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EwanCz/Area/back/internal/api"
+	api "github.com/EwanCz/Area/back/cmd/api/internal"
 )
 
 // startServe runs serve on a free local port and returns its address, the
