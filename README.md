@@ -128,11 +128,17 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 
 ## The public API
 
-[back/openapi.yaml](back/openapi.yaml) is the contract between the server and both clients, and a route is written there before its handler. It describes one route today:
+[back/openapi.yaml](back/openapi.yaml) is the contract between the server and both clients, and a route is written there before its handler. It describes these routes today, each with every answer and error:
 
-| Route | Answers |
+| Route | Does |
 |---|---|
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
+| `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
+| `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
+| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one |
+| `POST /api/webhooks/{service}` | called by a service, never a client: an event, authenticated by the signature of its body |
+
+Every route except health, sign-up, log-in, logout and webhooks answers `401` without a live session.
 
 The server and the description cannot drift apart unnoticed: `TestContract` (`back/cmd/api/internal/contract_test.go`) calls every exchange the description documents on the handler the server really serves and checks both against `back/openapi.yaml`, and `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
 

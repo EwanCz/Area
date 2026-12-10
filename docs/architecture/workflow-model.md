@@ -4,7 +4,7 @@ A workflow is a trigger, then reactions run one after the other, then at most on
 
 ## Structure checked at save time
 
-`workflows.Validate` (`back/internal/workflows/validate.go`) checks a workflow before it is saved and returns every rule it breaks, each with the id of the step (empty for a rule about the whole workflow, or for a step without id) and, when the rule is about one, the parameter. Once the routes call it on every save, the engine never meets an invalid workflow.
+`workflows.Validate` (`back/internal/workflows/validate.go`) checks a workflow before it is saved and returns the rules it breaks, each with the id of the step (empty for a rule about the whole workflow, or for a step without id) and, when the rule is about one, the parameter. Once the routes call it on every save, the engine never meets an invalid workflow.
 
 Some rules of the subject cannot be broken at all, because the shape of the definition has no way to express the mistake: it has one `trigger`, a `reactions` list, and one optional `condition` with a `then` and an `else` list. So a chain that forks, a second `condition` field, a branch that continues after the condition or two branches that merge cannot be written. A second trigger or a nested condition can be written, as a step whose type is a trigger or a condition node: the kind rule below refuses it.
 
@@ -22,6 +22,8 @@ The other rules are checked:
 
 Two decisions of the team are in this table. **An empty branch is valid**, so "if the pull request targets `main`, mail me; otherwise nothing" can be written; a condition with both branches empty does nothing, so it is refused. **A workflow needs a reaction**, because the subject defines an AREA as an action wired to a reaction.
 
+The answer is bounded, so a small request cannot make the server build a huge one: `Validate` reports the first 100 problems, and cuts the step id and the parameter name each repeats after 64 characters. `TestARefusalStaysSmallWhateverTheWorkflowHolds` (`back/cmd/api/internal/routes/workflows/workflows_test.go`) sends two requests of about 46 KB and fails on an answer over 256 KiB.
+
 ## References between steps
 
 A parameter passes data from an earlier step with `{{ <step id>.<key> }}`, for example `{{ trigger.subject }}`, anywhere in a text and in nested values. `workflows.Validate` refuses a reference unless:
@@ -34,7 +36,7 @@ A parameter passes data from an earlier step with `{{ <step id>.<key> }}`, for e
 
 A problem names the step, the parameter and the reference. Text with single braces or a `{{` never closed is plain text. A reference to a step whose type is unknown is not reported again: the unknown type already is. Replacing a reference with its value is the engine's job when the workflow runs, not written yet; it must substitute data only and never evaluate code.
 
-No route saves a workflow yet. The routes will answer `422` with these problems.
+`POST /api/workflows` and `PUT /api/workflows/{id}` run these checks before anything is stored, and check the name of the workflow too: 1 to 100 characters (`workflows.MaxNameLength`), without the character U+0000. A workflow that breaks a rule answers `422` with the code `workflow.invalid` and one entry of `errors` per problem: `step` names the step and `field` its parameter, or `field` is `name`; both are absent for a rule about the whole workflow. `TestAnInvalidWorkflowIsRefusedWithEachRuleItBreaks` (`back/internal/api/workflows_test.go`) sends an empty name and a reaction without its required parameter, to both routes, and reads the two entries.
 
 ## Running a workflow
 

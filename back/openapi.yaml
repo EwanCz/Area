@@ -17,6 +17,8 @@ tags:
     description: Local accounts.
   - name: sessions
     description: Logging in and out.
+  - name: workflows
+    description: The workflows of the session's user.
   - name: webhooks
     description: Events the services push to the product.
 paths:
@@ -192,6 +194,191 @@ paths:
                 type: string
         "500":
           $ref: "#/components/responses/InternalError"
+  /workflows:
+    get:
+      operationId: listWorkflows
+      summary: List the workflows of the session's user
+      description: >-
+        The workflows of the session's user only, oldest first, one page at a time. `total` counts all of them,
+        so a client knows how many pages there are.
+      tags: [workflows]
+      parameters:
+        - name: limit
+          in: query
+          description: How many workflows the page holds, from 1 to 100; 20 when left out.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: How many workflows to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of the workflows of the session's user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowPage"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createWorkflow
+      summary: Create a workflow
+      description: >-
+        Checks the workflow, then stores it for the session's user, disabled until its user enables it with
+        `PATCH /workflows/{id}`.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowInput"
+      responses:
+        "201":
+          description: The workflow was created, disabled.
+          headers:
+            Location:
+              description: The new workflow, `/api/workflows/<id>`.
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/WorkflowInvalid"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workflows/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The id of a workflow of the session's user.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getWorkflow
+      summary: Read a workflow
+      tags: [workflows]
+      responses:
+        "200":
+          description: The workflow.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      operationId: replaceWorkflow
+      summary: Replace the name and the definition of a workflow
+      description: >-
+        Checks the workflow, then replaces its name and its definition; whether it is enabled does not change.
+        The server chooses the id of a workflow, so an id that names none answers 404 and creates nothing.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowInput"
+      responses:
+        "200":
+          description: The workflow as replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          description: >-
+            The id is not a UUID (`code` is `request.invalid_parameter`), or the body is not the JSON the
+            operation expects (`code` is `request.malformed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "422":
+          $ref: "#/components/responses/WorkflowInvalid"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      operationId: updateWorkflow
+      summary: Enable or disable a workflow
+      description: >-
+        Changes only the members the body holds; a body without `enabled` changes nothing and answers the
+        workflow as it is. A disabled workflow does not run when its trigger fires.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowPatch"
+      responses:
+        "200":
+          description: The workflow as changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          description: >-
+            The id is not a UUID (`code` is `request.invalid_parameter`), or the body is not the JSON the
+            operation expects (`code` is `request.malformed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: deleteWorkflow
+      summary: Delete a workflow
+      description: >-
+        Deletes the workflow if the session's user has it. An id that names no workflow of that user answers
+        204 too: nothing is left to delete, and the answer does not tell whether another user has it.
+      tags: [workflows]
+      responses:
+        "204":
+          description: The session's user has no workflow with this id any more.
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /webhooks/{service}:
     post:
       operationId: receiveWebhook
@@ -276,6 +463,30 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    InvalidParameter:
+      description: A parameter of the path or the query is not of its type or out of its range (`code` is `request.invalid_parameter`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WorkflowNotFound:
+      description: >-
+        The session's user has no workflow with this id (`code` is `workflow.not_found`). Another user's
+        workflow answers the same, so its existence is not revealed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WorkflowInvalid:
+      description: >-
+        The workflow breaks a rule (`code` is `workflow.invalid`). `errors` holds one entry per rule broken,
+        the first 100 of the definition at most, with a step id or a parameter name cut after 64 characters:
+        `step` names the step and `field` its parameter, or `field` is `name` for the name of the workflow;
+        both are absent for a rule about the whole workflow.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     InternalError:
       description: The server failed (`code` is `server.internal`); `detail` gives no internal reason.
       content:
@@ -312,7 +523,8 @@ components:
             `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
             `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
-            `webhook.unreadable` 400, `webhook.unavailable` 503, `server.internal` 500. A new code is added to this list before a handler answers it.
+            `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+            `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
@@ -329,6 +541,8 @@ components:
             - webhook.body_too_large
             - webhook.unreadable
             - webhook.unavailable
+            - workflow.not_found
+            - workflow.invalid
             - server.internal
           x-enum-varnames:
             - CodeRequestMalformed
@@ -346,6 +560,8 @@ components:
             - CodeWebhookBodyTooLarge
             - CodeWebhookUnreadable
             - CodeWebhookUnavailable
+            - CodeWorkflowNotFound
+            - CodeWorkflowInvalid
             - CodeServerInternal
           example: route.not_found
         detail:
@@ -438,6 +654,111 @@ components:
         createdAt:
           type: string
           format: date-time
+    Workflow:
+      type: object
+      required: [id, name, enabled, definition, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        enabled:
+          type: boolean
+          description: False for a new workflow; a disabled workflow does not run when its trigger fires.
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinition"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WorkflowInput:
+      type: object
+      required: [name, definition]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 1 to 100 characters, without the character U+0000.
+          example: Review my pull requests
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinition"
+    WorkflowPatch:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: True to enable the workflow, false to disable it.
+    WorkflowPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Workflow"
+        total:
+          type: integer
+          description: How many workflows the session's user has, on every page.
+    WorkflowDefinition:
+      type: object
+      description: >-
+        A trigger, the reactions that follow it in order, then at most one condition whose two branches end
+        the workflow. A parameter may reference a key an earlier step publishes, as `{{ <step id>.<key> }}`.
+      x-go-type: workflows.Definition
+      x-go-type-import:
+        path: github.com/EwanCz/Area/back/internal/workflows
+      required: [trigger]
+      properties:
+        trigger:
+          $ref: "#/components/schemas/WorkflowStep"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+        condition:
+          $ref: "#/components/schemas/WorkflowCondition"
+    WorkflowStep:
+      type: object
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          description: Lowercase letters, digits and `_`, unique in the workflow; what later steps reference.
+          example: node_1
+        type:
+          type: string
+          description: A node type of the service discovery, `<service>.<name>`.
+          example: gmail.send_email
+        params:
+          type: object
+          additionalProperties: true
+          description: The parameters the node type declares, by name.
+    WorkflowCondition:
+      type: object
+      required: [id, type]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          description: A node type of kind condition.
+        params:
+          type: object
+          additionalProperties: true
+        then:
+          type: array
+          description: The reactions run when the condition publishes true.
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+        else:
+          type: array
+          description: The reactions run when the condition publishes false.
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
     Health:
       type: object
       required: [status]

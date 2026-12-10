@@ -55,7 +55,7 @@ Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON 
 | `definition` | `jsonb` | the shape of the workflow, below |
 | `created_at`, `updated_at` | `timestamptz` | filled by GORM from the back end's clock when `Store.Create` inserts the row; `now()` is only the default of a row inserted without them |
 
-An index on `user_id` serves "the workflows of a user". `Store.Get` reads a workflow by its id **and** its owner, so another user's workflow answers `ErrNotFound` like a missing one.
+An index on `user_id` serves "the workflows of a user". Every operation of `workflows.Store` names the owner in its SQL, never only the id: `Get`, `Replace` and `SetEnabled` answer `ErrNotFound` for another user's workflow as for a missing one, `Delete` deletes nothing and succeeds, and `List` returns the owner's workflows only, oldest first (`created_at`, then `id`), with how many the owner has in all.
 
 ### The definition
 
@@ -81,7 +81,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d workflows'` lists the seven columns above.
-- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`).
+- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`). `List` pages the owner's workflows and no one else's, from a user without workflow to an offset past the last one (`TestListPagesTheWorkflowsOfItsUserOldestFirst`); `Replace`, `SetEnabled` and `Delete` change nothing of another user's workflow (`TestReplaceChangesOnlyTheWorkflowOfItsUser`, `TestSetEnabledChangesOnlyTheWorkflowOfItsUser`, `TestDeleteRemovesOnlyTheWorkflowOfItsUser`).
 
 ## `events`
 

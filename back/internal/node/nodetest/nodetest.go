@@ -56,3 +56,24 @@ func Reaction(name string) Fake {
 		Keys:        []string{"id"},
 	}}
 }
+
+// Registry holds a trigger fake.opened (keys author and subject), a reaction
+// fake.send (required parameter "to", key id) and a condition fake.equals
+// (optional parameter "left", key result), all of the service "fake".
+func Registry(t testing.TB) *node.Registry {
+	t.Helper()
+	opened := Reaction("opened")
+	opened.Def.Kind, opened.Def.Detection, opened.Def.Params = node.KindAction, node.DetectionWebhook, nil
+	opened.Def.Keys = []string{"author", "subject"}
+	equals := Reaction("equals")
+	equals.Def.Kind, equals.Def.Keys = node.KindCondition, []string{node.ResultKey}
+	equals.Def.Params = []node.Param{{Name: "left", Type: node.TypeString}}
+	r, err := node.NewRegistry(
+		[]node.Service{{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}},
+		[]node.Node{opened, Reaction("send"), equals},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
