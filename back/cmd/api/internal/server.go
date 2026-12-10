@@ -1,41 +1,90 @@
+// Package api serves the operations of back/openapi.yaml, whose handlers are in
+// routes, one package per group.
 package api
 
 import (
-	"context"
 	"net/http"
+	"strings"
 
-	"github.com/EwanCz/Area/back/cmd/api/internal/about"
+	"github.com/EwanCz/Area/back/cmd/api/internal/problem"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes/about"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes/health"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes/sessions"
+	userroutes "github.com/EwanCz/Area/back/cmd/api/internal/routes/users"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes/webhooks"
+	"github.com/EwanCz/Area/back/cmd/api/internal/session"
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/users"
+	"github.com/EwanCz/Area/back/internal/webhook"
 )
 
-// basePath prefixes every route of back/openapi.yaml, as its server URL
-// declares, so a proxy in front of the web client and the API can send /api to
-// the API and everything else to the web client.
-const basePath = "/api"
+// webhooksPath prefixes the routes the services call, not the clients.
+const webhooksPath = routes.BasePath + "/webhooks/"
 
-// Server implements the operations of back/openapi.yaml.
-type Server struct{}
+// maxBodyBytes bounds a request body, so a client cannot make the server read
+// and decode an unbounded one. A longer body fails to decode and answers 400.
+const maxBodyBytes = 64 << 10
+
+// Server holds what the operations of back/openapi.yaml depend on.
+type Server struct {
+	Receivers map[string]webhook.Receiver // by service id
+	Events    webhooks.EventStore         // used only when a receiver exists
+	Users     *users.Store
+}
+
+// The handlers of each group, named apart so that operations can embed them all.
+type (
+	aboutHandler    = about.Handler
+	healthHandler   = health.Handler
+	sessionsHandler = sessions.Handler
+	usersHandler    = userroutes.Handler
+	webhooksHandler = webhooks.Handler
+)
+
+// operations implements every operation of back/openapi.yaml by embedding the
+// handler of each group: a new group is embedded here.
+type operations struct {
+	aboutHandler
+	healthHandler
+	sessionsHandler
+	usersHandler
+	webhooksHandler
+}
 
 // NewHandler returns the HTTP handler that routes every operation of
-// back/openapi.yaml, under basePath, to s.
+// back/openapi.yaml, under /api, to s. Every error it answers is a problem
+// document: an unknown route or method, a body or a parameter it cannot read,
+// and the error a handler returns.
 func NewHandler(s *Server) http.Handler {
-	return api.HandlerWithOptions(api.NewStrictHandler(s, nil), api.StdHTTPServerOptions{BaseURL: basePath})
-}
-
-// GetHealth answers as soon as the API process serves requests. It checks no
-// dependency yet.
-func (s *Server) GetHealth(context.Context, api.GetHealthRequestObject) (api.GetHealthResponseObject, error) {
-	return api.GetHealth200JSONResponse{Status: api.Pass}, nil
-}
-
-func (s *Server) GetAbout(context.Context, api.GetAboutRequestObject) (api.GetAboutResponseObject, error) {
-	services, err := about.GenerateServices()
-	response := api.GetAbout200JSONResponse{Version: about.GetVersion()}
-
-	if err != nil {
-		return response, err
+	mux := http.NewServeMux()
+	ops := operations{
+		sessionsHandler: sessions.Handler{Store: s.Users},
+		usersHandler:    userroutes.Handler{Store: s.Users},
+		webhooksHandler: webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
 	}
-	response.Services = services
-
-	return response, nil
+	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			problem.Write(w, r, problem.New(http.StatusBadRequest, api.CodeRequestMalformed, err.Error()))
+		},
+		ResponseErrorHandlerFunc: problem.Write,
+	})
+	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{
+		BaseURL:    routes.BasePath,
+		BaseRouter: mux,
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			problem.Write(w, r, problem.New(http.StatusBadRequest, api.CodeRequestInvalidParameter, err.Error()))
+		},
+	})
+	matched := problem.AnswerUnmatched(mux)
+	limited := http.MaxBytesHandler(matched, maxBodyBytes)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A webhook body is read whole to check its signature and bounded by its
+		// handler at 5 MiB: a service pushes more than a client sends.
+		if strings.HasPrefix(r.URL.Path, webhooksPath) {
+			matched.ServeHTTP(w, r)
+			return
+		}
+		limited.ServeHTTP(w, r)
+	})
 }

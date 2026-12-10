@@ -1,7 +1,13 @@
-package api
+package api_test
 
 import (
 	"bytes"
+	"cmp"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +21,12 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+
+	server "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
+	"github.com/EwanCz/Area/back/internal/connectors"
+	"github.com/EwanCz/Area/back/internal/events"
 )
 
 // descriptionPath is back/openapi.yaml seen from this package. The test reads
@@ -28,13 +40,24 @@ const descriptionPath = "../../../openapi.yaml"
 type contractCase struct {
 	name   string
 	method string
-	// path is the whole path of the request, the basePath prefix of the server
+	// path is the whole path of the request, the /api prefix of the server
 	// url of the description included.
 	path string
 	// body is the request body, empty for a request without one. It is sent as
-	// application/json, the only media type the description uses; a route that
-	// ever documents another one adds the media type to this case.
-	body string
+	// contentType, application/json when that is empty.
+	body        string
+	contentType string
+	// header holds the headers the route reads, such as the signature of a webhook.
+	header http.Header
+	// refusedByDescription marks a request the description does not allow,
+	// sent on purpose to call the response that answers such a request (a
+	// malformed body and its 400). The test checks the description refuses it,
+	// where it fails on any other case the description refuses.
+	refusedByDescription bool
+	// handler serves the case. Nil serves it with an empty Server, which is
+	// enough for a route answering before it reaches a dependency; a case whose
+	// answer depends on stored data or on a failing database builds its own.
+	handler func(t *testing.T) http.Handler
 	// wantStatus is the status the description documents for this exchange. It
 	// is read from the description, never copied from what the handler returned.
 	wantStatus int
@@ -47,15 +70,196 @@ var documentedCases = []contractCase{
 	{
 		name:       "health of a process that serves requests",
 		method:     http.MethodGet,
-		path:       basePath + "/health",
+		path:       routes.BasePath + "/health",
 		wantStatus: http.StatusOK,
 	},
 	{
 		name:       "the catalogue of services this build registers",
 		method:     http.MethodGet,
-		path:       basePath + "/about.json",
+		path:       routes.BasePath + "/about.json",
 		wantStatus: http.StatusOK,
 	},
+	{
+		name:       "sign-up of a new account",
+		method:     http.MethodPost,
+		path:       routes.BasePath + "/users",
+		body:       apitest.SignUpBody,
+		handler:    apitest.EmptyDatabase,
+		wantStatus: http.StatusCreated,
+	},
+	{
+		name:                 "sign-up with a body that is not JSON",
+		method:               http.MethodPost,
+		path:                 routes.BasePath + "/users",
+		body:                 `username=bob`,
+		refusedByDescription: true,
+		handler:              apitest.NoDatabase,
+		wantStatus:           http.StatusBadRequest,
+	},
+	{
+		name:   "sign-up with a username already taken",
+		method: http.MethodPost,
+		path:   routes.BasePath + "/users",
+		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := apitest.SignedUp(t)
+			return h
+		},
+		wantStatus: http.StatusConflict,
+	},
+	{
+		// A space in the username is a rule of the server the schema does not
+		// carry, so the description allows the request and the server refuses it.
+		name:       "sign-up with a username holding a space",
+		method:     http.MethodPost,
+		path:       routes.BasePath + "/users",
+		body:       `{"username":"bo b","email":"bob@example.com","password":"password1"}`,
+		handler:    apitest.NoDatabase,
+		wantStatus: http.StatusUnprocessableEntity,
+	},
+	{
+		name:       "sign-up while the database fails",
+		method:     http.MethodPost,
+		path:       routes.BasePath + "/users",
+		body:       apitest.SignUpBody,
+		handler:    apitest.ClosedDatabase,
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:   "login of a confirmed account",
+		method: http.MethodPost,
+		path:   routes.BasePath + "/sessions",
+		body:   apitest.LogInBody,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := apitest.LoggedIn(t)
+			return h
+		},
+		wantStatus: http.StatusCreated,
+	},
+	{
+		name:                 "login with a body that is not JSON",
+		method:               http.MethodPost,
+		path:                 routes.BasePath + "/sessions",
+		body:                 `username=bob`,
+		refusedByDescription: true,
+		handler:              apitest.NoDatabase,
+		wantStatus:           http.StatusBadRequest,
+	},
+	{
+		name:       "login of an unknown username",
+		method:     http.MethodPost,
+		path:       routes.BasePath + "/sessions",
+		body:       apitest.LogInBody,
+		handler:    apitest.EmptyDatabase,
+		wantStatus: http.StatusUnauthorized,
+	},
+	{
+		name:   "login of an unconfirmed account",
+		method: http.MethodPost,
+		path:   routes.BasePath + "/sessions",
+		body:   apitest.LogInBody,
+		handler: func(t *testing.T) http.Handler {
+			h, _ := apitest.SignedUp(t)
+			return h
+		},
+		wantStatus: http.StatusForbidden,
+	},
+	{
+		name:       "login while the database fails",
+		method:     http.MethodPost,
+		path:       routes.BasePath + "/sessions",
+		body:       apitest.LogInBody,
+		handler:    apitest.ClosedDatabase,
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:   "account of the session",
+		method: http.MethodGet,
+		path:   routes.BasePath + "/users/me",
+		handler: func(t *testing.T) http.Handler {
+			h, login := apitest.LoggedIn(t)
+			return apitest.WithSessionCookie(h, apitest.SessionCookie(t, login).Value)
+		},
+		wantStatus: http.StatusOK,
+	},
+	{
+		name:       "account without a session",
+		method:     http.MethodGet,
+		path:       routes.BasePath + "/users/me",
+		handler:    apitest.NoDatabase,
+		wantStatus: http.StatusUnauthorized,
+	},
+	{
+		name:   "account while the database fails",
+		method: http.MethodGet,
+		path:   routes.BasePath + "/users/me",
+		handler: func(t *testing.T) http.Handler {
+			return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
+		},
+		wantStatus: http.StatusInternalServerError,
+	},
+	{
+		name:       "logout without a session",
+		method:     http.MethodDelete,
+		path:       routes.BasePath + "/sessions/current",
+		handler:    apitest.NoDatabase,
+		wantStatus: http.StatusNoContent,
+	},
+	{
+		name:   "logout while the database fails",
+		method: http.MethodDelete,
+		path:   routes.BasePath + "/sessions/current",
+		handler: func(t *testing.T) http.Handler {
+			return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
+		},
+		wantStatus: http.StatusInternalServerError,
+	},
+	webhookCase("a signed event", "github", "ping", `{}`, signature(`{}`), http.StatusOK, nil),
+	webhookCase("a signed body that is not JSON", "github", "ping", "payload=x", signature("payload=x"), http.StatusBadRequest, nil),
+	webhookCase("a wrong signature", "github", "ping", `{}`, signature("other"), http.StatusUnauthorized, nil),
+	webhookCase("a service with no webhook", "gitlab", "ping", `{}`, signature(`{}`), http.StatusNotFound, nil),
+	webhookCase("a body one byte over 5 MiB", "github", "ping", strings.Repeat("a", 5*1024*1024+1),
+		signature(strings.Repeat("a", 5*1024*1024+1)), http.StatusRequestEntityTooLarge, nil),
+	webhookCase("an event that cannot be stored", "github", "pull_request", pullRequestOpened, signature(pullRequestOpened),
+		http.StatusServiceUnavailable, errors.New("the database is down")),
+}
+
+const (
+	contractSecret    = "contract secret"
+	pullRequestOpened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
+		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+)
+
+// signature is X-Hub-Signature-256 for body, signed with contractSecret.
+func signature(body string) string {
+	mac := hmac.New(sha256.New, []byte(contractSecret))
+	mac.Write([]byte(body))
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// storeResult is an EventStore that stores nothing and answers err.
+type storeResult struct{ err error }
+
+func (s storeResult) Save(context.Context, *events.Event) (bool, error) { return s.err == nil, s.err }
+
+// webhookCase is a delivery of body to POST /webhooks/{service}, the way GitHub
+// sends it: the description declares the payload as bytes.
+func webhookCase(name, service, event, body, signature string, status int, storeErr error) contractCase {
+	return contractCase{
+		name:        "webhook: " + name,
+		method:      http.MethodPost,
+		path:        routes.BasePath + "/webhooks/" + service,
+		body:        body,
+		contentType: "application/octet-stream",
+		header:      http.Header{"X-Hub-Signature-256": {signature}, "X-GitHub-Event": {event}},
+		handler: func(*testing.T) http.Handler {
+			return server.NewHandler(&server.Server{
+				Receivers: connectors.Receivers(func(string) string { return contractSecret }),
+				Events:    storeResult{err: storeErr},
+			})
+		},
+		wantStatus: status,
+	}
 }
 
 // validationOptions makes the validator refuse everything the description does
@@ -85,13 +289,14 @@ var validationOptions = &openapi3filter.Options{
 // back/openapi.yaml. A response the description does not allow fails the test,
 // naming the route and the difference.
 func TestContract(t *testing.T) {
-	router := newContractRouter(t, loadDescription(t))
-	// One handler for every case, as the running server serves one for every
-	// request it receives.
-	handler := NewHandler(&Server{})
+	router := newContractRouter(t, apitest.LoadDescription(t, descriptionPath))
 
 	for _, tt := range documentedCases {
 		t.Run(tt.name, func(t *testing.T) {
+			handler := server.NewHandler(&server.Server{})
+			if tt.handler != nil {
+				handler = tt.handler(t)
+			}
 			req := newContractRequest(tt)
 
 			route, pathParams, err := router.FindRoute(req)
@@ -106,7 +311,17 @@ func TestContract(t *testing.T) {
 			}
 			// ValidateRequest reads the body and puts it back through
 			// req.GetBody, so the handler below still receives it.
-			if err := openapi3filter.ValidateRequest(t.Context(), requestInput); err != nil {
+			err = openapi3filter.ValidateRequest(t.Context(), requestInput)
+			switch {
+			case tt.refusedByDescription && err == nil:
+				t.Fatalf("%s %s: openapi.yaml allows this request, so it cannot call the %d response",
+					tt.method, tt.path, tt.wantStatus)
+			case tt.refusedByDescription:
+				// The refused validation may have read the body without
+				// putting it back: the handler gets a fresh request.
+				req = newContractRequest(tt)
+				requestInput.Request = req
+			case err != nil:
 				t.Fatalf("%s %s: the request does not match openapi.yaml: %v", tt.method, tt.path, err)
 			}
 
@@ -141,7 +356,7 @@ func TestContract(t *testing.T) {
 // nothing about it, and "a test fails when the implementation and the
 // description disagree" would quietly stop holding for that route.
 func TestContractCoversEveryDocumentedResponse(t *testing.T) {
-	doc := loadDescription(t)
+	doc := apitest.LoadDescription(t, descriptionPath)
 	router := newContractRouter(t, doc)
 
 	called := make(map[string]bool, len(documentedCases))
@@ -186,31 +401,19 @@ func responseKey(method, path string, status int) string {
 }
 
 func newContractRequest(c contractCase) *http.Request {
+	var req *http.Request
 	if c.body == "" {
-		return httptest.NewRequest(c.method, c.path, nil)
+		req = httptest.NewRequest(c.method, c.path, nil)
+	} else {
+		req = httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		req.Header.Set("Content-Type", cmp.Or(c.contentType, "application/json"))
 	}
-	req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
-	req.Header.Set("Content-Type", "application/json")
+	for name, values := range c.header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	return req
-}
-
-// loadDescription reads back/openapi.yaml and checks it is a valid OpenAPI
-// description. It fails when the file describes no path: the loader returns no
-// error for a file it read as empty, and an empty description would make every
-// check against it pass while checking nothing.
-func loadDescription(t *testing.T) *openapi3.T {
-	t.Helper()
-	doc, err := openapi3.NewLoader().LoadFromFile(descriptionPath)
-	if err != nil {
-		t.Fatalf("loading %s: %v", descriptionPath, err)
-	}
-	if err := doc.Validate(t.Context()); err != nil {
-		t.Fatalf("%s is not a valid OpenAPI description: %v", descriptionPath, err)
-	}
-	if doc.Paths.Len() == 0 {
-		t.Fatalf("%s describes no path", descriptionPath)
-	}
-	return doc
 }
 
 // newContractRouter matches a request against the paths of the description,

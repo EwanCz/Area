@@ -1,10 +1,29 @@
+// Package about describes the services and nodes of this build.
 package about
 
 import (
+	"context"
+
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/node"
 )
+
+// Handler implements the service-discovery operation.
+type Handler struct{}
+
+// GetAbout answers the catalogue of services, generated from the node registry.
+func (Handler) GetAbout(context.Context, api.GetAboutRequestObject) (api.GetAboutResponseObject, error) {
+	services, err := GenerateServices()
+	response := api.GetAbout200JSONResponse{Version: GetVersion()}
+
+	if err != nil {
+		return response, err
+	}
+	response.Services = services
+
+	return response, nil
+}
 
 func GetVersion() string {
 	return "1.0"
