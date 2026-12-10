@@ -258,6 +258,27 @@ var documentedCases = []contractCase{
 	refusedCase("deleting a workflow id that is not a UUID", http.MethodDelete, notAWorkflowID, "", apitest.NoDatabase),
 	workflowCase("deleting without a session", http.MethodDelete, storedWorkflow, "", apitest.NoDatabase, http.StatusUnauthorized),
 	workflowCase("deleting while the database fails", http.MethodDelete, storedWorkflow, "", failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("the connections of a user", http.MethodGet, connectionsPath, "", bobWithABrokenConnection, http.StatusOK),
+	workflowCase("the connections without a session", http.MethodGet, connectionsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("the connections while the database fails", http.MethodGet, connectionsPath, "", failingDatabase, http.StatusInternalServerError),
+
+	workflowCase("disconnecting a service", http.MethodDelete, connectionsPath+"/secure", "", bobWithABrokenConnection, http.StatusNoContent),
+	workflowCase("disconnecting without a session", http.MethodDelete, connectionsPath+"/secure", "", apitest.NoDatabase, http.StatusUnauthorized),
+	workflowCase("disconnecting while the database fails", http.MethodDelete, connectionsPath+"/secure", "", failingDatabase, http.StatusInternalServerError),
+}
+
+// connectionsPath is the path of the connections of the session's user.
+const connectionsPath = routes.BasePath + "/connections"
+
+// bobWithABrokenConnection serves bob, logged in, whose connection to the
+// service secure is broken: its answer holds every member of a connection.
+func bobWithABrokenConnection(t *testing.T) http.Handler {
+	s := apitest.NewWorkflowsServer(t)
+	h := s.As("bob")
+	s.Connect("bob", "secure")
+	s.Break("bob", "provider.refused")
+	return h
 }
 
 // The paths of the workflow cases.
@@ -275,7 +296,8 @@ func failingDatabase(t *testing.T) http.Handler {
 	return apitest.WithSessionCookie(apitest.ClosedDatabase(t), "any token")
 }
 
-// workflowCase is a request to a workflow route the description allows.
+// workflowCase is a request the description allows to a route that needs a
+// session.
 func workflowCase(name, method, path, body string, handler func(*testing.T) http.Handler, want int) contractCase {
 	return contractCase{name: name, method: method, path: path, body: body, handler: handler, wantStatus: want}
 }

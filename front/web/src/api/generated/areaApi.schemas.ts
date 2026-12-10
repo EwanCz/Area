@@ -183,6 +183,34 @@ export interface WorkflowPage {
 }
 
 /**
+ * `broken` when the connection stopped working: the user must connect the service again.
+ */
+export type ConnectionStatus = typeof ConnectionStatus[keyof typeof ConnectionStatus];
+
+
+export const ConnectionStatus = {
+  connected: 'connected',
+  broken: 'broken',
+} as const;
+
+/**
+ * A service the session's user connected.
+ */
+export interface Connection {
+  /** Id of the service, as the service discovery lists it. */
+  service: string;
+  /** `broken` when the connection stopped working: the user must connect the service again. */
+  status: ConnectionStatus;
+  /** Why the connection is broken, a code clients translate; absent while it works. */
+  reason?: string;
+  connectedAt: string;
+}
+
+export interface ConnectionList {
+  items: Connection[];
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];

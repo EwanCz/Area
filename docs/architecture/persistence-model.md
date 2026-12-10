@@ -59,12 +59,13 @@ Owned by `back/internal/connections`. One row per user and service, holding the 
 
 The tokens never leave the back end: `Connection` leaves both out of its JSON.
 
-A connection works while `broken_reason` is `NULL`, is broken once it holds a code, and is gone once its row is deleted: `Store.Delete` deletes it and returns it in one statement, so of two simultaneous calls only one gets the token. A token refresh must use `UPDATE`, never an upsert, or it could bring a deleted connection back.
+A connection works while `broken_reason` is `NULL`, is broken once it holds a code, and is gone once its row is deleted: `Store.Delete` deletes it and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). A token refresh must use `UPDATE`, never an upsert, or it could bring a deleted connection back.
 
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the nine columns, the primary key and the foreign key.
 - `TEST_DATABASE_URL=… go test -v ./internal/connections/` (from `back/`): a user lists only their own connections (`TestListReturnsTheConnectionsOfItsUserSortedByService`), a delete returns the connection once (`TestDeleteReturnsTheConnectionItDeletedThenNothing`, `TestSimultaneousDeletesReturnTheConnectionOnce`) and never another user's (`TestDeleteLeavesTheConnectionOfAnotherUser`), and no token is encoded (`TestAConnectionIsEncodedWithoutItsTokens`).
+- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/connections/`: a disconnection revokes the token once (`TestDisconnectRevokesAndDeletesOnce`), and one whose revocation fails deletes the row and logs the failure (`TestARevocationThatFailsIsLoggedAndDisconnectsAnyway`).
 
 ## `workflows`
 
