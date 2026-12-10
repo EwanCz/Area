@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/queue"
@@ -83,24 +83,8 @@ func (s *Store) Create(ctx context.Context, w workflows.Workflow, eventID *uuid.
 		trigger = node.Values{} // the column refuses null
 	}
 	r := Run{WorkflowID: w.ID, UserID: w.UserID, EventID: eventID, TriggerData: trigger, Status: StatusQueued}
-	created := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		insert := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "event_id"}, {Name: "workflow_id"}},
-			DoNothing: true,
-		}).Create(&r)
-		if insert.Error != nil {
-			return fmt.Errorf("inserting the run: %w", insert.Error)
-		}
-		if insert.RowsAffected == 0 {
-			return nil
-		}
-		if err := s.queue.InsertTx(ctx, tx, ExecuteArgs{RunID: r.ID}); err != nil {
-			return err
-		}
-		created = true
-		return nil
-	})
+	created, err := s.queue.CreateOnce(ctx, s.db, &r, []string{"event_id", "workflow_id"},
+		func() river.JobArgs { return ExecuteArgs{RunID: r.ID} })
 	if err != nil {
 		return Run{}, false, fmt.Errorf("creating a run: %w", err)
 	}

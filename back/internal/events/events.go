@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/queue"
@@ -54,24 +54,8 @@ func NewStore(db *gorm.DB) (*Store, error) {
 // without the other. It reports false, without an error, when the same
 // occurrence is already stored: nothing is written or queued then.
 func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
-	created := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		insert := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "service"}, {Name: "subscription"}, {Name: "provider_id"}},
-			DoNothing: true,
-		}).Create(e)
-		if insert.Error != nil {
-			return fmt.Errorf("inserting the event: %w", insert.Error)
-		}
-		if insert.RowsAffected == 0 {
-			return nil
-		}
-		if err := s.queue.InsertTx(ctx, tx, ProcessArgs{EventID: e.ID}); err != nil {
-			return err
-		}
-		created = true
-		return nil
-	})
+	created, err := s.queue.CreateOnce(ctx, s.db, e, []string{"service", "subscription", "provider_id"},
+		func() river.JobArgs { return ProcessArgs{EventID: e.ID} })
 	if err != nil {
 		return false, fmt.Errorf("saving an event: %w", err)
 	}
