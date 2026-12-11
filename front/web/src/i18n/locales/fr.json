@@ -119,5 +119,46 @@
   "session": {
     "loading": "Chargement…",
     "retry": "Réessayer"
+  },
+  "services": {
+    "subtitle": "Connectez les comptes sur lesquels vos workflows agissent.",
+    "empty": "Ce serveur ne propose aucun service à connecter.",
+    "descriptions": {
+      "github": "Les pull requests et les issues de vos dépôts.",
+      "gmail": "Les emails que vous recevez et envoyez."
+    },
+    "status": {
+      "none": "Non connecté",
+      "connected": "Connecté",
+      "broken": "Ne fonctionne plus"
+    },
+    "connectedOn": "Connecté le {{date}}.",
+    "connect": "Connecter",
+    "connectName": "Connecter {{name}}",
+    "reconnect": "Reconnecter",
+    "reconnectName": "Reconnecter {{name}}",
+    "disconnect": "Déconnecter",
+    "disconnectName": "Déconnecter {{name}}",
+    "connected": "{{name}} est connecté.",
+    "disconnected": "{{name}} est déconnecté.",
+    "notConnected": "{{name}} n'a pas été connecté.",
+    "confirm": {
+      "title": "Déconnecter {{name}} ?",
+      "body": "AREA perd l'accès à votre compte. Les workflows qui utilisent {{name}} s'arrêtent jusqu'à ce que vous le reconnectiez.",
+      "cancel": "Annuler",
+      "sending": "Déconnexion…"
+    },
+    "broken": {
+      "refresh_refused": "Vous avez retiré l'accès d'AREA, ou il a pris fin chez le fournisseur. Reconnectez le service pour relancer vos workflows.",
+      "expired": "L'accès d'AREA a expiré. Reconnectez le service pour relancer vos workflows.",
+      "scopes_reduced": "AREA a perdu une partie des autorisations nécessaires. Reconnectez le service en les acceptant toutes pour relancer vos workflows.",
+      "other": "La connexion ne fonctionne plus. Reconnectez le service pour relancer vos workflows."
+    },
+    "connectError": {
+      "state_invalid": "La demande a expiré ou a déjà servi. Réessayez.",
+      "consent_refused": "Vous avez refusé l'accès.",
+      "scopes_missing": "Certaines autorisations n'ont pas été accordées. Réessayez en les acceptant toutes.",
+      "failed": "Une erreur est survenue. Réessayez plus tard."
+    }
   }
 }
