@@ -63,6 +63,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	oauth2Configs, returnURL := connectors.OAuth2Configs(os.Getenv), os.Getenv("CONNECTIONS_RETURN_URL")
+	if err := connections.CheckAddresses(oauth2Configs, returnURL); err != nil {
+		slog.Error("connecting services", "err", err)
+		os.Exit(1)
+	}
+
 	receivers := connectors.Receivers(os.Getenv)
 	if len(receivers) == 0 {
 		slog.Warn("no webhook secret is set: every webhook is answered 404")
@@ -82,6 +88,7 @@ func main() {
 		Receivers: receivers, Events: store, Users: users.NewStore(db),
 		Workflows: workflows.NewStore(db), Nodes: nodes,
 		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv),
+		OAuth2: oauth2Configs, ReturnURL: returnURL,
 	})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)

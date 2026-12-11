@@ -346,3 +346,32 @@ func TestAConnectionIsSavedEvenWhenTheBrowserLeaves(t *testing.T) {
 		t.Errorf("stored %+v, want the new tokens", c)
 	}
 }
+
+func TestCheckAddressesRefusesWhereABrowserCannotBeSent(t *testing.T) {
+	t.Parallel()
+	const services = "http://localhost:5173/services"
+	for _, tt := range []struct {
+		redirect, back string
+		want           string // named by the error, empty for none
+	}{
+		{redirectURL, services, ""},
+		{"https://area.example/api/connections/github/callback", "https://area.example/services", ""},
+		{"", "", ""}, // nothing can be connected
+		{"", "nonsense", ""},
+		{redirectURL, "", "CONNECTIONS_RETURN_URL"},
+		{redirectURL, "/services", "CONNECTIONS_RETURN_URL"},
+		{redirectURL, "javascript:alert(1)", "CONNECTIONS_RETURN_URL"},
+		{redirectURL, "//evil.example", "CONNECTIONS_RETURN_URL"},
+		{redirectURL, services + "?x=1", "CONNECTIONS_RETURN_URL"},
+		{redirectURL, "http://:0", "CONNECTIONS_RETURN_URL"},
+		{redirectURL, "http://%zz", "CONNECTIONS_RETURN_URL"},
+		{redirectURL + "#x", services, "github"},
+		{"https://area.example@evil.example/", services, "github"},
+		{"localhost:8080", services, "github"},
+	} {
+		err := connections.CheckAddresses(map[string]*oauth2.Config{"github": {RedirectURL: tt.redirect}}, tt.back)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("CheckAddresses(%q, %q) = %v, want an error naming %q", tt.redirect, tt.back, err, tt.want)
+		}
+	}
+}

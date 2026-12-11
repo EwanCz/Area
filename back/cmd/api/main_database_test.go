@@ -58,6 +58,20 @@ func TestAPIStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
 	}
 }
 
+func TestAPIRefusesToStartWithoutWhereToSendAConnectedUser(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	env := []string{freePort, "DATABASE_URL=" + url, "TOKEN_ENCRYPTION_KEY=" + dbtest.TokenKey, "GITHUB_CLIENT_ID=id",
+		"GITHUB_CLIENT_SECRET=s", "GITHUB_REDIRECT_URL=http://localhost:8080/api/connections/github/callback"}
+	res := maintest.Exit(t, env...)
+	if res.ExitCode != 1 || !strings.Contains(res.Output, "CONNECTIONS_RETURN_URL") || strings.Contains(res.Output, "api listening") {
+		t.Errorf("exit code %d, want 1 naming CONNECTIONS_RETURN_URL; output:\n%s", res.ExitCode, res.Output)
+	}
+	res = maintest.StartThenStop(t, "api listening", append(env, "CONNECTIONS_RETURN_URL=http://localhost:5173/services")...)
+	if res.ExitCode != 0 {
+		t.Errorf("exit code = %d once it is set, want 0; output:\n%s", res.ExitCode, res.Output)
+	}
+}
+
 func TestAPIRefusesToStartWithoutTheKeyOfTheTokens(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 	res := maintest.Exit(t, freePort, "DATABASE_URL="+url)

@@ -22,6 +22,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/google/uuid"
+	"golang.org/x/oauth2"
 
 	server "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
@@ -263,6 +264,18 @@ var documentedCases = []contractCase{
 	sessionCase("the connections without a session", http.MethodGet, apitest.ConnectionsPath, "", apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("the connections while the database fails", http.MethodGet, apitest.ConnectionsPath, "", failingDatabase, http.StatusInternalServerError),
 
+	sessionCase("connecting a service", http.MethodPost, apitest.ConnectionsPath, connectGitHub, bobWhoCanConnectGitHub, http.StatusAccepted),
+	refusedCase("connecting with a body that is not JSON", http.MethodPost, apitest.ConnectionsPath, "service=github", apitest.NoDatabase),
+	sessionCase("connecting without a session", http.MethodPost, apitest.ConnectionsPath, connectGitHub, apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("connecting a service this server does not know", http.MethodPost, apitest.ConnectionsPath, connectGitHub, apitest.AsBob, http.StatusUnprocessableEntity),
+	sessionCase("connecting while the database fails", http.MethodPost, apitest.ConnectionsPath, connectGitHub, failingDatabase, http.StatusInternalServerError),
+
+	sessionCase("a callback of a provider", http.MethodGet, githubCallback+"?state=x&code=x", "", bobWhoCanConnectGitHub, http.StatusSeeOther),
+	// The server refuses a parameter sent twice, which the validator lets pass.
+	sessionCase("a callback with two states", http.MethodGet, githubCallback+"?state=x&state=y", "", apitest.NoDatabase, http.StatusBadRequest),
+	sessionCase("a callback of a service this server does not know", http.MethodGet, githubCallback, "", apitest.AsBob, http.StatusNotFound),
+	sessionCase("a callback while the database fails", http.MethodGet, githubCallback, "", failingDatabase, http.StatusInternalServerError),
+
 	sessionCase("disconnecting a service", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", bobWithABrokenConnection, http.StatusNoContent),
 	sessionCase("disconnecting without a session", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("disconnecting while the database fails", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", failingDatabase, http.StatusInternalServerError),
@@ -276,6 +289,19 @@ func bobWithABrokenConnection(t *testing.T) http.Handler {
 	s.Connect("bob", "secure")
 	s.Break("bob", "provider.refused")
 	return h
+}
+
+const (
+	connectGitHub  = `{"service":"github"}`
+	githubCallback = apitest.ConnectionsPath + "/github/callback"
+)
+
+// bobWhoCanConnectGitHub serves bob, logged in, by a server that connects github.
+func bobWhoCanConnectGitHub(t *testing.T) http.Handler {
+	return apitest.ServeWorkflows(t, server.Server{
+		OAuth2:    map[string]*oauth2.Config{"github": {RedirectURL: "http://localhost:8080" + githubCallback}},
+		ReturnURL: "http://localhost:5173/services",
+	}).As("bob")
 }
 
 // The paths of the workflow cases.

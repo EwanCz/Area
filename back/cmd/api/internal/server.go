@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	"golang.org/x/oauth2"
+
 	"github.com/EwanCz/Area/back/cmd/api/internal/problem"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/about"
@@ -40,6 +42,10 @@ type Server struct {
 	Nodes       *node.Registry // the node types a workflow may use
 	Connections *connections.Store
 	Revokers    map[string]connections.Revoker // by service id
+	// OAuth2 holds the clients of the services users connect, by service id,
+	// and ReturnURL the address of the services screen of the web client.
+	OAuth2    map[string]*oauth2.Config
+	ReturnURL string
 }
 
 // The handlers of each group, named apart so that operations can embed them all.
@@ -72,11 +78,14 @@ type operations struct {
 func NewHandler(s *Server) http.Handler {
 	mux := http.NewServeMux()
 	ops := operations{
-		connectionsHandler: connectionroutes.Handler{Store: s.Connections, Revokers: s.Revokers},
-		sessionsHandler:    sessions.Handler{Store: s.Users},
-		usersHandler:       userroutes.Handler{Store: s.Users},
-		webhooksHandler:    webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
-		workflowsHandler:   workflowroutes.Handler{Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections},
+		connectionsHandler: connectionroutes.Handler{
+			Store: s.Connections, Revokers: s.Revokers,
+			Authorizer: connections.NewAuthorizer(s.Connections, s.OAuth2), ReturnURL: s.ReturnURL,
+		},
+		sessionsHandler:  sessions.Handler{Store: s.Users},
+		usersHandler:     userroutes.Handler{Store: s.Users},
+		webhooksHandler:  webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
+		workflowsHandler: workflowroutes.Handler{Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
