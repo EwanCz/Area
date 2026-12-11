@@ -72,7 +72,7 @@ Before any Go coding, review, debugging, troubleshooting, or setup task, load th
 
 ## Hooks and settings
 
-`.claude/settings.json` (shared) runs two hooks, which need `jq` on the machine: `.claude/hooks/guard-git.sh` refuses a commit on `main` or a detached HEAD and any `--no-verify`; `.claude/hooks/gofmt-edited-file.sh` runs `gofmt -w` on each Go file Claude edits. It also denies reading `.env` files and enables the `gopls-lsp` plugin (needs `go install golang.org/x/tools/gopls@latest`). `.mcp.json` declares the Linear MCP server the `linear-issues` skill uses.
+`.claude/settings.json` (shared) runs two hooks, which need `jq` on the machine: `.claude/hooks/guard-git.sh` refuses a commit on `main` or a detached HEAD and any `--no-verify`; `.claude/hooks/gofmt-edited-file.sh` runs `gofmt -w` on each Go file Claude edits. It also denies reading `.env` files and enables the `gopls-lsp` plugin (needs `go install golang.org/x/tools/gopls@latest`) and the `typescript-lsp` plugin (needs `npm install -g typescript-language-server typescript`). `.mcp.json` declares the Linear MCP server the `linear-issues` skill uses.
 
 Claude Code never edits this file on its own: when a convention or the stack changes, update it in the same pull request.
 

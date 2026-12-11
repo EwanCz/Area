@@ -31,10 +31,11 @@ For the web client, the commands that install its dependencies, start its develo
 
 ### Working with Claude Code
 
-The repository ships a shared Claude Code setup: `.claude/` (instructions in `CLAUDE.md`, rules, skills, the `reviewer` agent, hooks, `settings.json`) and `.mcp.json`. Claude Code reads it on its own when started at the root of the repository. You need two more tools for it:
+The repository ships a shared Claude Code setup: `.claude/` (instructions in `CLAUDE.md`, rules, skills, the `reviewer` agent, hooks, `settings.json`) and `.mcp.json`. Claude Code reads it on its own when started at the root of the repository. You need three more tools for it:
 
 - `jq`, which the hooks of `.claude/hooks/` use to read what Claude is about to run. Without it, a hook fails and checks nothing.
 - `gopls`, for the `gopls-lsp` plugin that `settings.json` enables: `go install golang.org/x/tools/gopls@latest`.
+- `typescript-language-server`, for the `typescript-lsp` plugin, which reads the web client: `npm install -g typescript-language-server typescript`.
 
 On the first start, Claude Code asks you to approve the Linear MCP server of `.mcp.json`, which the `linear-issues` skill needs.
 
