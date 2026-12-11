@@ -17,6 +17,10 @@ Three selected catalog features constrain the shape of the back end, whatever th
 
 The team has four members and a few weeks. The same code must run under Docker Compose and on Kubernetes, and every member must be able to explain it and diagnose it live at the defense.
 
+## Why this deserved a record
+
+It fixes how many processes the back end runs, which binaries exist and how they talk, and every later back-end decision builds on it: the queue, the scheduler, how a reaction is not repeated. Reversing it means splitting or merging deployables, the Compose file and the Kubernetes manifests once they exist. Every member works inside it, whatever part they own.
+
 ## Options considered
 
 ### Option A – A modular monolith run as separate processes
@@ -66,7 +70,7 @@ What the team must respect if this option is chosen:
 
 ### Option B – Microservices
 
-Multiple program serving api, auth, core, etc... plus microservices **Service** of the catalogue.
+Several programs serving the API, the authentication, the core, etc., plus one microservice per **Service** of the catalogue.
 
 How it meets the criteria:
 
@@ -76,22 +80,22 @@ How it meets the criteria:
 
 Pros:
 
-- Easly Scalable thank's to k8s and huge separation
-- The workload can be easly split
-- Error can be traced to a specific part of the system easly
-- Help the charge system be specific to the part which need to
-- Not limited to a single langage
+- Easily scalable thanks to Kubernetes and a strong separation
+- The workload can be easily split
+- An error can be traced to a specific part of the system easily
+- Each part can be scaled for its own load
+- Not limited to a single language
 
 Cons:
 
-- Slow down program and cost more
-- Long to deploy
-- Longer to develop
+- For this product, every call between two parts becomes a network call with its own contract to version and its own failure to handle, and the expected load needs no such split.
+- One image, one deployment and one configuration per service: longer to develop and deploy for a team of four in a few weeks.
+- A run crosses several processes and their logs, which every member must follow live at the defense.
 
 What the team must respect if this option is chosen:
 
-- A k8s system to orchestrate all the env
-- A clear and strict documetation defining how each layer communication
+- A Kubernetes system to orchestrate the whole environment
+- A clear and strict documentation of how each layer communicates
 - Every transfer logged in a database
 
 ## Decision
@@ -125,3 +129,4 @@ Still to decide, in their own records: the queue (Redis with Asynq, PostgreSQL w
 - 2026-11-25 – Accepted: the team chose option A, the modular monolith; file renamed after the decision.
 - 2026-11-28 – Three binaries (`back/cmd/api`, `back/cmd/worker`, `back/cmd/scheduler`) packaged in one image, instead of one binary started in three modes: each `main` wires only what its role needs, and the single image keeps the three on the same version. Team size corrected to four.
 - 2026-11-30 – Context reworded as the product's requirements; no change to the decision.
+- 2026-12-09 – Added why it deserved a record; option B's cons reworded as the reasons that hold for this project, and its spelling fixed; no change to the decision.
