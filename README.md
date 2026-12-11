@@ -151,6 +151,17 @@ With the stack and `npm run dev` running, open `http://localhost:5173`:
 
 The tests of these screens run with `cd front/web && npm test` (`src/router.test.tsx`, `src/auth/*.test.tsx`, `src/auth/schemas.test.ts`).
 
+### Connecting and disconnecting a service
+
+With the stack and `npm run dev` running, and `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in `.env` (any value shows everything except the consent itself, which needs [a registered app](#services-and-their-oauth-apps)):
+
+1. Log in, then open `http://localhost:5173/services`. There is one card per service of `GET /api/about.json` that needs an account: **GitHub** and **Gmail**.
+2. **Connect** on GitHub sends the browser to GitHub's consent page. The provider sends it back to this screen, which says whether the service is connected, and if not, why.
+3. **Connect** on Gmail, without `GMAIL_CLIENT_ID`, answers **This service cannot be connected on this server.**
+4. **Disconnect**, on a connected service, asks for a confirmation first. A connection that stopped working is marked **Not working**, with the reason and a **Reconnect** button.
+
+No page links to this screen yet. Its tests: `cd front/web && npx vitest run src/services`.
+
 Every text of the interface is in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`), and a test fails when a key is missing in one of them. The client always starts in English: choosing the language is not implemented yet.
 
 ## The Android client

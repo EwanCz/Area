@@ -62,4 +62,6 @@ curl -i -b cookies 'http://localhost:8080/api/connections/github/callback?state=
                                   # 303, Location: http://localhost:5173/services?error=connection.state_invalid&service=github
 ```
 
-Not yet shown: a real consent at GitHub and Google, and the screen that starts it, since the services screen of the web client does not exist yet.
+From the browser: [connecting a service in the web client](../../README.md#connecting-and-disconnecting-a-service).
+
+Not yet shown: a real consent at GitHub and Google.
