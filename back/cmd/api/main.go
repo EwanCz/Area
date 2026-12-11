@@ -57,6 +57,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	cipher, err := connections.NewCipher(os.Getenv("TOKEN_ENCRYPTION_KEY"))
+	if err != nil {
+		slog.Error("key of the tokens", "err", err)
+		os.Exit(1)
+	}
+
 	receivers := connectors.Receivers(os.Getenv)
 	if len(receivers) == 0 {
 		slog.Warn("no webhook secret is set: every webhook is answered 404")
@@ -75,7 +81,7 @@ func main() {
 	if err := serve(ctx, ln, api.NewHandler(&api.Server{
 		Receivers: receivers, Events: store, Users: users.NewStore(db),
 		Workflows: workflows.NewStore(db), Nodes: nodes,
-		Connections: connections.NewStore(db), Revokers: connectors.Revokers(os.Getenv),
+		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv),
 	})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)

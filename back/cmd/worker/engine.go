@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 
 	"gorm.io/gorm"
@@ -13,11 +14,16 @@ import (
 
 // newEngine returns the engine that runs the workflows, with the connections
 // of the users stored in db. getenv reads the configuration.
-func newEngine(db *gorm.DB, registry *node.Registry, getenv func(string) string) *engine.Engine {
+func newEngine(db *gorm.DB, registry *node.Registry, getenv func(string) string) (*engine.Engine, error) {
+	cipher, err := connections.NewCipher(getenv("TOKEN_ENCRYPTION_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("reading the key of the tokens: %w", err)
+	}
+	store := connections.NewStore(db, cipher)
 	return &engine.Engine{
 		Registry: registry,
-		Tokens:   connections.NewTokens(db, connectors.OAuth2Configs(getenv)).Token,
-		Ready:    connections.NewStore(db).Ready,
+		Tokens:   connections.NewTokens(store, connectors.OAuth2Configs(getenv)).Token,
+		Ready:    store.Ready,
 		Logger:   slog.Default(),
-	}
+	}, nil
 }

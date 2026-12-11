@@ -49,7 +49,7 @@ Option A. `docker compose up` runs `migrate` once; `api` and `worker` wait for i
 
 ## How to observe it
 
-Run on 2026-12-02 on this branch. Setup: `cp .env.example .env`, then `docker compose up --build -d --wait` (the commands below are run from the root of the repository, with the stack of that command).
+Run on 2026-12-02 on this branch. Setup: `cp .env.example .env`, set `TOKEN_ENCRYPTION_KEY` in it (since [ADR 0010](0010-encrypt-the-tokens-of-the-connected-services.md)), then `docker compose up --build -d --wait` (the commands below are run from the root of the repository, with the stack of that command).
 
 | Claim | Command | Expected result |
 |---|---|---|

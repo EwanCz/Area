@@ -50,7 +50,7 @@ func NewWorkflowsServer(t *testing.T) *WorkflowsServer {
 func ServeWorkflows(t *testing.T, s server.Server) *WorkflowsServer {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	s.Users, s.Workflows, s.Connections = users.NewStore(db), workflows.NewStore(db), connections.NewStore(db)
+	s.Users, s.Workflows, s.Connections = users.NewStore(db), workflows.NewStore(db), dbtest.Connections(t, db)
 	return &WorkflowsServer{t: t, db: db, h: server.NewHandler(&s)}
 }
 
@@ -67,8 +67,15 @@ func (s *WorkflowsServer) Exec(sql string, values ...any) {
 // yet.
 func (s *WorkflowsServer) Connect(name, service string) {
 	s.t.Helper()
-	s.Exec(`INSERT INTO connections (user_id, service, access_token, refresh_token)
-		SELECT id, ?, 'access-secret', 'refresh-secret' FROM users WHERE username = ?`, service, name)
+	var user users.User
+	if err := s.db.Where("username = ?", name).Take(&user).Error; err != nil {
+		s.t.Fatal(err)
+	}
+	refresh := "refresh-secret"
+	c := connections.Connection{UserID: user.ID, Service: service, AccessToken: "access-secret", RefreshToken: &refresh}
+	if err := dbtest.Connections(s.t, s.db).Save(s.t.Context(), c); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // Break marks every connection of the user named name as broken by reason.

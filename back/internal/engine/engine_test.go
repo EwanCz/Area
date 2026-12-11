@@ -398,13 +398,13 @@ func TestABlockedWorkflowRunsNoNodeUntilItsServiceIsConnected(t *testing.T) {
 func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
 	db := dbtest.MigratedDB(t)
 	user := dbtest.User(t, db, "bob")
+	store := dbtest.Connections(t, db)
 	connect := func() {
 		t.Helper()
-		if err := db.Create(&connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}).Error; err != nil {
+		if err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store := connections.NewStore(db)
 	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
 	e := &Engine{Registry: registry(t, trigger(), secure), Ready: store.Ready}
 	d := workflows.Definition{Trigger: step("trigger", "fake.trig"), Reactions: []workflows.Step{step("n1", "secure.send")}}
@@ -430,8 +430,9 @@ func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
 func TestAReactionGetsARefreshedTokenUntilTheUserRevokesIt(t *testing.T) {
 	db := dbtest.MigratedDB(t)
 	user := dbtest.User(t, db, "bob")
+	store := dbtest.Connections(t, db)
 	refresh, expired := "refresh-old", time.Now().Add(-time.Hour)
-	if err := db.Create(&connections.Connection{UserID: user, Service: "secure", AccessToken: "access-old", RefreshToken: &refresh, ExpiresAt: &expired}).Error; err != nil {
+	if err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "access-old", RefreshToken: &refresh, ExpiresAt: &expired}); err != nil {
 		t.Fatal(err)
 	}
 	revoked := false
@@ -445,12 +446,12 @@ func TestAReactionGetsARefreshedTokenUntilTheUserRevokesIt(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"access_token":"access-new","refresh_token":"refresh-new","expires_in":3600}`)
 	}))
 	defer provider.Close()
-	tokens := connections.NewTokens(db, map[string]*oauth2.Config{"secure": {Endpoint: oauth2.Endpoint{TokenURL: provider.URL, AuthStyle: oauth2.AuthStyleInParams}}})
+	tokens := connections.NewTokens(store, map[string]*oauth2.Config{"secure": {Endpoint: oauth2.Endpoint{TokenURL: provider.URL, AuthStyle: oauth2.AuthStyleInParams}}})
 
 	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
 	var token string
 	secure.onCall = func() { token, secure.err = secure.token(t.Context()) }
-	e := &Engine{Registry: registry(t, trigger(), secure), Tokens: tokens.Token, Ready: connections.NewStore(db).Ready}
+	e := &Engine{Registry: registry(t, trigger(), secure), Tokens: tokens.Token, Ready: store.Ready}
 	d := workflows.Definition{Trigger: step("trigger", "fake.trig"), Reactions: []workflows.Step{step("n1", "secure.send")}}
 
 	if res := e.Run(t.Context(), user, d, node.Values{}); res.Status != StatusSucceeded || token != "access-new" {

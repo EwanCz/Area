@@ -45,15 +45,15 @@ var ProviderClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Req
 
 // Tokens gives the connectors valid access tokens.
 type Tokens struct {
-	db             *gorm.DB
+	store          *Store
 	configs        map[string]*oauth2.Config // by service id
 	refreshTimeout time.Duration
 }
 
-// NewTokens returns a Tokens on db that refreshes the tokens of a service with
-// its entry of configs.
-func NewTokens(db *gorm.DB, configs map[string]*oauth2.Config) *Tokens {
-	return &Tokens{db: db, configs: configs, refreshTimeout: defaultRefreshTimeout}
+// NewTokens returns a Tokens that refreshes the tokens of store, those of a
+// service with its entry of configs.
+func NewTokens(store *Store, configs map[string]*oauth2.Config) *Tokens {
+	return &Tokens{store: store, configs: configs, refreshTimeout: defaultRefreshTimeout}
 }
 
 // Token returns a valid access token of the user userID for service. It
@@ -63,7 +63,7 @@ func NewTokens(db *gorm.DB, configs map[string]*oauth2.Config) *Tokens {
 // error holds a token.
 func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (string, error) {
 	// Most calls end here, without a lock.
-	c, err := find(t.db.WithContext(ctx), userID, service)
+	c, err := t.store.find(t.store.db.WithContext(ctx), userID, service)
 	if err != nil {
 		return "", err
 	}
@@ -77,13 +77,13 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 	// one: the caller giving up must not prevent saving it.
 	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshBudget)
 	defer cancel()
-	err = t.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
+	err = t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SET LOCAL lock_timeout = '10s'").Error; err != nil {
 			return fmt.Errorf("bounding the wait for a connection: %w", err)
 		}
 		// The lock makes simultaneous refreshes wait for the first one, then
 		// read what it saved. A deletion waits too, and gets the new tokens.
-		c, err := find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
+		c, err := t.store.find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
 		if err != nil {
 			return err
 		}
@@ -140,7 +140,11 @@ func (t *Tokens) refresh(ctx context.Context, tx *gorm.DB, c *Connection) (token
 			c.Service, answer.Response.StatusCode, answer.ErrorCode)
 	}
 
-	changes := map[string]any{"access_token": got.AccessToken, "refresh_token": got.RefreshToken, "expires_at": nil}
+	changes := map[string]any{
+		columnAccess:  t.store.cipher.seal(c, columnAccess, got.AccessToken),
+		columnRefresh: t.store.cipher.seal(c, columnRefresh, got.RefreshToken),
+		"expires_at":  nil,
+	}
 	if !got.Expiry.IsZero() {
 		changes["expires_at"] = got.Expiry
 	}
@@ -178,9 +182,10 @@ func update(tx *gorm.DB, c *Connection, changes map[string]any) error {
 	return nil
 }
 
-// find reads the connection of the user userID to service. It returns an error
+// find reads the connection of the user userID to service through db, the
+// database of s or a transaction of it, and decrypts its tokens. It returns an error
 // wrapping ErrBlocked when that connection is missing or broken.
-func find(db *gorm.DB, userID uuid.UUID, service string) (*Connection, error) {
+func (s *Store) find(db *gorm.DB, userID uuid.UUID, service string) (*Connection, error) {
 	var found []Connection
 	if err := db.Where("user_id = ? AND service = ?", userID, service).Find(&found).Error; err != nil {
 		return nil, fmt.Errorf("reading a connection: %w", err)
@@ -190,6 +195,9 @@ func find(db *gorm.DB, userID uuid.UUID, service string) (*Connection, error) {
 	}
 	if reason := found[0].BrokenReason; reason != nil {
 		return nil, brokenError(service, *reason)
+	}
+	if err := s.cipher.openTokens(&found[0]); err != nil {
+		return nil, err
 	}
 	return &found[0], nil
 }

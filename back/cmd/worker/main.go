@@ -30,7 +30,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	_ = newEngine(db, registry, os.Getenv) // the jobs of the queue will run it
+	// The jobs of the queue will run this engine.
+	if _, err := newEngine(db, registry, os.Getenv); err != nil {
+		slog.Error("engine", "err", err)
+		os.Exit(1)
+	}
 
 	slog.Info("worker started")
 	<-ctx.Done()

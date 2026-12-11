@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/dbtest"
 )
 
 // provider is the token endpoint of the service "github".
@@ -41,8 +42,9 @@ func newProvider(t *testing.T, answer http.HandlerFunc) *provider {
 	return p
 }
 
-func (p *provider) tokens(db *gorm.DB) *connections.Tokens {
-	return connections.NewTokens(db, map[string]*oauth2.Config{"github": {
+func (p *provider) tokens(t *testing.T, db *gorm.DB) *connections.Tokens {
+	t.Helper()
+	return connections.NewTokens(dbtest.Connections(t, db), map[string]*oauth2.Config{"github": {
 		ClientID: "id", ClientSecret: "client-secret",
 		Endpoint: oauth2.Endpoint{TokenURL: p.url, AuthStyle: oauth2.AuthStyleInParams},
 	}})
@@ -68,7 +70,7 @@ func connectExpiring(t *testing.T, db *gorm.DB, user uuid.UUID, left time.Durati
 	if refresh != "" {
 		c.RefreshToken = &refresh
 	}
-	if err := db.Create(&c).Error; err != nil {
+	if err := dbtest.Connections(t, db).Save(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -78,6 +80,9 @@ func stored(t *testing.T, db *gorm.DB, user uuid.UUID) connections.Connection {
 	t.Helper()
 	var c connections.Connection
 	if err := db.Where("user_id = ? AND service = 'github'", user).Take(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := testCipher(t).OpenTokens(&c); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -106,7 +111,7 @@ func TestTokenOfAnExpiredConnectionIsRefreshedAndSaved(t *testing.T) {
 				grant, sent = r.PostFormValue("grant_type"), r.PostFormValue("refresh_token")
 				answers(200, tt.answer)(w, r)
 			})
-			tokens := p.tokens(db)
+			tokens := p.tokens(t, db)
 
 			got, err := tokens.Token(t.Context(), bob, "github")
 			if err != nil || got != "access-new" {
@@ -141,7 +146,7 @@ func TestARefreshThatGivesATokenWithoutExpiryIsSaved(t *testing.T) {
 		w.Header().Set("Content-Type", "application/x-www-form-urlencoded")
 		_, _ = fmt.Fprint(w, "access_token=access-new&scope=user%2Crepo&token_type=bearer")
 	})
-	if got, err := p.tokens(db).Token(t.Context(), bob, "github"); got != "access-new" || err != nil {
+	if got, err := p.tokens(t, db).Token(t.Context(), bob, "github"); got != "access-new" || err != nil {
 		t.Fatalf("Token() = %q, %v; want access-new", got, err)
 	}
 	if c := stored(t, db, bob); c.ExpiresAt != nil || c.BrokenReason != nil {
@@ -167,7 +172,7 @@ func TestTokenIsRefreshedOnlyCloseToItsExpiry(t *testing.T) {
 			_, db, bob, _ := newStore(t)
 			connectExpiring(t, db, bob, tt.left, tt.refresh, "")
 			p := newProvider(t, answers(200, newTokens))
-			if got, err := p.tokens(db).Token(t.Context(), bob, "github"); got != tt.want || err != nil {
+			if got, err := p.tokens(t, db).Token(t.Context(), bob, "github"); got != tt.want || err != nil {
 				t.Errorf("Token() = %q, %v; want %s", got, err, tt.want)
 			}
 		})
@@ -179,7 +184,7 @@ func TestATokenThatNeverExpiresIsNotRefreshed(t *testing.T) {
 	_, db, bob, _ := newStore(t)
 	connect(t, db, bob, "github")
 	p := newProvider(t, answers(200, newTokens))
-	if got, err := p.tokens(db).Token(t.Context(), bob, "github"); got != "access-github" || err != nil || p.calls.Load() != 0 {
+	if got, err := p.tokens(t, db).Token(t.Context(), bob, "github"); got != "access-github" || err != nil || p.calls.Load() != 0 {
 		t.Errorf("Token() = %q, %v after %d refreshes; want access-github, 0", got, err, p.calls.Load())
 	}
 }
@@ -189,7 +194,7 @@ func TestTokenOfAMissingConnectionIsBlocked(t *testing.T) {
 	_, db, bob, eve := newStore(t)
 	connect(t, db, eve, "github")
 	p := newProvider(t, answers(200, newTokens))
-	got, err := p.tokens(db).Token(t.Context(), bob, "github")
+	got, err := p.tokens(t, db).Token(t.Context(), bob, "github")
 	if got != "" || !errors.Is(err, connections.ErrBlocked) || !strings.Contains(err.Error(), "github: connection.missing") {
 		t.Errorf("Token() = %q, %v; want blocked, connection.missing", got, err)
 	}
@@ -213,7 +218,7 @@ func TestAConnectionThatCannotBeRefreshedIsMarkedBroken(t *testing.T) {
 			store, db, bob, _ := newStore(t)
 			connectExpiring(t, db, bob, -time.Hour, tt.refresh, "read write")
 			p := newProvider(t, tt.answer)
-			tokens := p.tokens(db)
+			tokens := p.tokens(t, db)
 			for range 2 { // the second call must not ask the provider again
 				got, err := tokens.Token(t.Context(), bob, "github")
 				if got != "" || !errors.Is(err, connections.ErrBlocked) || !strings.Contains(err.Error(), "connection.broken ("+tt.want+")") {
@@ -239,7 +244,7 @@ func TestAConnectionWithReducedScopesKeepsItsNewTokens(t *testing.T) {
 	_, db, bob, _ := newStore(t)
 	connectExpiring(t, db, bob, -time.Hour, "refresh-old", "read write")
 	p := newProvider(t, answers(200, `{"access_token":"access-new","refresh_token":"refresh-new","scope":"read"}`))
-	_, _ = p.tokens(db).Token(t.Context(), bob, "github")
+	_, _ = p.tokens(t, db).Token(t.Context(), bob, "github")
 	if c := stored(t, db, bob); c.AccessToken != "access-new" || text(c.RefreshToken) != "refresh-new" || c.Scopes != "read" {
 		t.Errorf("saved %q, %q, scopes %q", c.AccessToken, text(c.RefreshToken), c.Scopes)
 	}
@@ -262,7 +267,7 @@ func TestATemporaryFailureBreaksNothingAndShowsNoToken(t *testing.T) {
 			_, db, bob, _ := newStore(t)
 			connectExpiring(t, db, bob, -time.Hour, "refresh-old", "")
 			p := newProvider(t, answer)
-			tokens := p.tokens(db)
+			tokens := p.tokens(t, db)
 			tokens.SetRefreshTimeout(300 * time.Millisecond)
 			start := time.Now()
 			got, err := tokens.Token(t.Context(), bob, "github")
@@ -293,7 +298,7 @@ func TestAServiceWithoutAnOAuth2ClientBreaksNothing(t *testing.T) {
 	t.Parallel()
 	_, db, bob, _ := newStore(t)
 	connectExpiring(t, db, bob, -time.Hour, "refresh-old", "")
-	got, err := connections.NewTokens(db, nil).Token(t.Context(), bob, "github")
+	got, err := connections.NewTokens(dbtest.Connections(t, db), nil).Token(t.Context(), bob, "github")
 	if got != "" || err == nil || errors.Is(err, connections.ErrBlocked) {
 		t.Errorf("Token() = %q, %v; want an error that is not ErrBlocked", got, err)
 	}
@@ -316,7 +321,7 @@ func TestSimultaneousRefreshesAskTheProviderOnce(t *testing.T) {
 		}
 		answers(200, newTokens)(w, r)
 	})
-	tokens := p.tokens(db)
+	tokens := p.tokens(t, db)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -347,7 +352,7 @@ func TestAConnectionDeletedDuringItsRefreshStaysDeleted(t *testing.T) {
 		time.Sleep(200 * time.Millisecond) // lets the deletion reach the lock
 		answers(200, newTokens)(w, r)
 	})
-	if _, err := p.tokens(db).Token(t.Context(), bob, "github"); err != nil {
+	if _, err := p.tokens(t, db).Token(t.Context(), bob, "github"); err != nil {
 		t.Error(err)
 	}
 	wg.Wait()
@@ -369,7 +374,7 @@ func TestARefreshIsSavedEvenWhenItsCallerGivesUp(t *testing.T) {
 		cancel()
 		answers(200, newTokens)(w, r)
 	})
-	_, _ = p.tokens(db).Token(ctx, bob, "github")
+	_, _ = p.tokens(t, db).Token(ctx, bob, "github")
 	if got := text(stored(t, db, bob).RefreshToken); got != "refresh-new" {
 		t.Errorf("saved the refresh token %s, want refresh-new", got)
 	}
@@ -382,10 +387,10 @@ func TestAFailedSaveLogsNoToken(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(before)
 	_, db, bob, _ := newStore(t)
-	connectExpiring(t, db, bob, -time.Hour, "refresh-old", "")
-	// PostgreSQL refuses U+0000, so saving this token fails.
-	p := newProvider(t, answers(200, `{"access_token":"access-new\u0000","refresh_token":"refresh-new"}`))
-	_, err := p.tokens(db).Token(t.Context(), bob, "github")
+	connectExpiring(t, db, bob, -time.Hour, "refresh-old", "read write")
+	// PostgreSQL refuses U+0000, so saving these scopes fails.
+	p := newProvider(t, answers(200, `{"access_token":"access-new","refresh_token":"refresh-new","scope":"read\u0000"}`))
+	_, err := p.tokens(t, db).Token(t.Context(), bob, "github")
 	if err == nil || !strings.Contains(logs.String(), "UPDATE") {
 		t.Fatalf("Token() = %v, logs %q; want a failed UPDATE that is logged", err, logs.String())
 	}

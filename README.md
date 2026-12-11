@@ -14,11 +14,17 @@ Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web
 cp .env.example .env
 ```
 
-Then set `POSTGRES_PASSWORD` in `.env`, with **letters, digits and `-` only** ([The database](#the-database) says what other characters do). `.env` is ignored by git, and it is the only file to edit before starting.
+Then set in `.env`:
+
+- `POSTGRES_PASSWORD`, with **letters, digits and `-` only** ([The database](#the-database) says what other characters do);
+- `TOKEN_ENCRYPTION_KEY`, to what `openssl rand -base64 32` prints.
+
+`.env` is ignored by git, and it is the only file to edit before starting.
 
 | Variable | Read by | What it sets |
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` | Compose, for `db` and for the `DATABASE_URL` it builds for `migrate`, `api` and `worker` | the database, created the first time the volume is made |
+| `TOKEN_ENCRYPTION_KEY` | Compose, for `api` and `worker`, and both started outside Compose | required: the key that encrypts the tokens of the connected services in the database ([ADR 0010](docs/decisions/0010-encrypt-the-tokens-of-the-connected-services.md)), 32 bytes in base64. Losing or changing it makes every user connect their services again |
 | `API_PORT` | Compose, for `api` | the port the API answers on, on this machine (default `8080`) |
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
