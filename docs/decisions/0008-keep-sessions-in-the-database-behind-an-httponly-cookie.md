@@ -30,7 +30,7 @@ After a login, every request must name its user from a credential the server che
 
 Option A, carried by the cookie `area_session` (`Path=/api; Max-Age=604800; HttpOnly; Secure; SameSite=Lax`). A session lasts `users.SessionLifetime`, **7 days** after the login whatever the activity, **provisional** until the mobile client says whether it needs longer.
 
-`POST /api/sessions` checks the password, then opens a session for a confirmed account only. An unknown username and a wrong password get the same `401`, after the same amount of work: an unknown username is checked against a dummy hash. A right password on an unconfirmed account gets `403`, so only who knows the password learns the account is unconfirmed. `DELETE /api/sessions/current` deletes the row and drops the cookie. It answers `204` even without a live session, since there is nothing left to end.
+`POST /api/sessions` checks the password, then opens a session. An unknown username and a wrong password get the same `401`, after the same amount of work: an unknown username is checked against a dummy hash. When the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION=true`), a right password on an unconfirmed account gets `403`, so only who knows the password learns the account is unconfirmed. The requirement is off by default until a user can confirm an account by email; it must be turned on once that exists, since the subject requires a confirmed account. `DELETE /api/sessions/current` deletes the row and drops the cookie. It answers `204` even without a live session, since there is nothing left to end.
 
 Every operation of `openapi.yaml` needs a session unless it declares `security: []`. The strict middleware `session.Require` refuses by default: an operation missing from `publicOperations` answers `401` to anonymous callers, and a test compares that list with the description.
 
@@ -52,5 +52,8 @@ Every operation of `openapi.yaml` needs a session unless it declares `security: 
 | An expired session is refused | `TEST_DATABASE_URL=… go test -run TestAuthenticateRefusesAnUnknownAnExpiredOrAnEndedSession -v ./internal/users/`, from `back/` | `PASS` |
 | Only `security: []` operations are public | `go test -run TestPublicOperationsAreThoseOpenAPIDeclaresPublic -v ./cmd/api/internal/session/`, from `back/` | `PASS` |
 | The whole flow | the login commands of the README | `201`, `200`, `204`, then `401` |
+| An unconfirmed account logs in only while confirmation is not required | `TEST_DATABASE_URL=… go test -run 'UnconfirmedAccount' -v ./internal/users/ ./cmd/api/internal/routes/sessions/`, from `back/` | `PASS` for each |
 
 ## Revisions
+
+- 2026-12-09 – Account confirmation made a setting, `REQUIRE_ACCOUNT_CONFIRMATION`, off by default: until confirmation emails exist, an unconfirmed account could not log in at all.
