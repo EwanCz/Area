@@ -13,6 +13,7 @@ import (
 	"time"
 
 	api "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
@@ -74,6 +75,7 @@ func main() {
 	if err := serve(ctx, ln, api.NewHandler(&api.Server{
 		Receivers: receivers, Events: store, Users: users.NewStore(db),
 		Workflows: workflows.NewStore(db), Nodes: nodes,
+		Connections: connections.NewStore(db), Revokers: connectors.Revokers(os.Getenv),
 	})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)

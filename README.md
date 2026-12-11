@@ -23,10 +23,11 @@ Then set `POSTGRES_PASSWORD` in `.env`, with **letters, digits and `-` only** ([
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
 | `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` | optional: the client id and secret of the same GitHub App. While either is empty, disconnecting GitHub deletes the stored tokens but does not revoke them at GitHub |
 
 ### Services and their OAuth apps
 
-No Service is registered yet — `back/internal/connectors/connectors.go` lists none — so **the stack needs no third-party account, OAuth application or API key today**, and `.env.example` holds no such variable. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
+No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack needs no third-party account, OAuth application or API key today**, and the GitHub variables of `.env.example` may stay empty. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
 
 ## Running the stack
 
@@ -135,7 +136,8 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
-| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one |
+| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one; `blockedBy` lists the services that keep a workflow from running |
+| `GET /api/connections`; `DELETE /api/connections/{service}` | the services the session's user connected, with their state and never their tokens; disconnect one, which deletes its tokens and revokes them at GitHub or Google. No route connects a service yet |
 | `POST /api/webhooks/{service}` | called by a service, never a client: an event, authenticated by the signature of its body |
 
 Every route except health, sign-up, log-in, logout and webhooks answers `401` without a live session.
