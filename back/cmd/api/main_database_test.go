@@ -27,6 +27,17 @@ func TestAPIRefusesToStartWithoutDatabaseURL(t *testing.T) {
 	}
 }
 
+func TestAPIRefusesAnUnknownValueOfRequireAccountConfirmation(t *testing.T) {
+	res := maintest.Exit(t, freePort, "REQUIRE_ACCOUNT_CONFIRMATION=yes")
+
+	if res.ExitCode != 1 {
+		t.Fatalf("exit code = %d, want 1; output:\n%s", res.ExitCode, res.Output)
+	}
+	if !strings.Contains(res.Output, "REQUIRE_ACCOUNT_CONFIRMATION") {
+		t.Fatalf("output should name REQUIRE_ACCOUNT_CONFIRMATION:\n%s", res.Output)
+	}
+}
+
 // The database tests below need a real PostgreSQL, e.g.
 // TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
 
@@ -63,5 +74,22 @@ func TestAPIRefusesToStartWithoutTheKeyOfTheTokens(t *testing.T) {
 	res := maintest.Exit(t, freePort, "DATABASE_URL="+url)
 	if res.ExitCode != 1 || !strings.Contains(res.Output, "TOKEN_ENCRYPTION_KEY") || strings.Contains(res.Output, "api listening") {
 		t.Errorf("exit code %d, want 1 naming TOKEN_ENCRYPTION_KEY; output:\n%s", res.ExitCode, res.Output)
+	}
+}
+
+// The API says at start-up whether it lets unconfirmed accounts log in.
+func TestAPILogsWhetherItRequiresAccountConfirmation(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	for _, tt := range []struct{ value, want string }{
+		{"", "required=false"},
+		{"false", "required=false"},
+		{"true", "required=true"},
+		{"1", "required=true"},
+	} {
+		res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url,
+			"TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey, "REQUIRE_ACCOUNT_CONFIRMATION="+tt.value)
+		if !strings.Contains(res.Output, "account confirmation") || !strings.Contains(res.Output, tt.want) {
+			t.Errorf("REQUIRE_ACCOUNT_CONFIRMATION=%q: output should say %s:\n%s", tt.value, tt.want, res.Output)
+		}
 	}
 }

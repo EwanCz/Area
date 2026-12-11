@@ -9,6 +9,10 @@
 
 Every trigger, reaction and condition implements one interface (ENG-EXT), so the engine and the save-time validation never know a node type. Each node type must say what the user fills in the builder (its parameters) and what it publishes for the nodes after it (its keys, read as `{{ trigger.author }}`). Three readers use that declaration: the save-time validation (a missing parameter, an undeclared key is refused), `about.json` (the builder and the mobile client draw their forms from it), and the conformance test every node passes. The format must be chosen before the first node is written.
 
+## Why this deserved a record
+
+Every node type of every service declares itself in this format, and three parts of the product read it: the save-time validation, `about.json` and the conformance test. Changing it once nodes exist means rewriting the declaration of each node and the three readers. Every member who writes a connector uses it.
+
 ## Options considered
 
 ### Option A – Go declarations
@@ -45,3 +49,4 @@ Option A. The MVP nodes (a pull request opened, an email sent, a comment posted)
 ## Revisions
 
 - 2026-12-09 – `node.ParamType` gets a fourth type, `any`, accepting a string, a number or a boolean, for the operands of the condition ([0009](0009-compare-strictly-typed-values-in-the-condition.md)). `go test -run TestCheckAcceptsEachParameterType -v ./internal/node/` (from `back/`) passes for `string`, `number`, `boolean` and `any`.
+- 2026-12-09 – Added why it deserved a record; no change to the decision.
