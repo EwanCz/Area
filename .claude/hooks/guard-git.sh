@@ -12,11 +12,15 @@ deny() {
 	exit 0
 }
 
-if grep -qE '\bgit\b.*--no-verify' <<<"$command"; then
+# git as a command: at the start of a line or after a separator, so a mention
+# of git inside a string or a file name does not count.
+git_cmd='(^|[;&|(])[[:space:]]*git[[:space:]][^;&|]*'
+
+if grep -qE "${git_cmd}--no-verify" <<<"$command"; then
 	deny "--no-verify skips the pre-commit hooks; fix what they report instead."
 fi
 
-if grep -qE '\bgit\b([^|;&]*)\bcommit\b' <<<"$command"; then
+if grep -qE "${git_cmd}\bcommit\b" <<<"$command"; then
 	# shortcut: reads the branch of the project root, not of a `cd` or `git -C` in the command.
 	branch=$(git -C "${CLAUDE_PROJECT_DIR:-.}" branch --show-current 2>/dev/null || true)
 	case "$branch" in
