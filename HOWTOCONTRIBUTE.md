@@ -29,6 +29,26 @@ Run the last command once per clone: without it, no hook checks your commits.
 
 For the web client, the commands that install its dependencies, start its development server and build its bundle are in the [README](README.md#the-web-client). After changing `back/openapi.yaml`, regenerate the typed API client with `cd front/web && npm run generate` and commit `front/web/src/api/generated/`. The `mobile` target is still a placeholder.
 
+### Working with Claude Code
+
+The repository ships a shared Claude Code setup: `.claude/` (instructions in `CLAUDE.md`, rules, skills, the `reviewer` agent, hooks, `settings.json`) and `.mcp.json`. Claude Code reads it on its own when started at the root of the repository. You need two more tools for it:
+
+- `jq`, which the hooks of `.claude/hooks/` use to read what Claude is about to run. Without it, a hook fails and checks nothing.
+- `gopls`, for the `gopls-lsp` plugin that `settings.json` enables: `go install golang.org/x/tools/gopls@latest`.
+
+On the first start, Claude Code asks you to approve the Linear MCP server of `.mcp.json`, which the `linear-issues` skill needs.
+
+The hooks act on what Claude runs, never on your own terminal:
+
+| Hook | What it does |
+|---|---|
+| `guard-git.sh`, before each shell command | refuses a `git commit` on `main` or on a detached HEAD, and any git command with `--no-verify` |
+| `gofmt-edited-file.sh`, after each file edit | runs `gofmt -w` on the file when it is a Go file |
+
+Observe it: `echo '{"tool_input":{"command":"git push --no-verify"}}' | .claude/hooks/guard-git.sh | jq -r .hookSpecificOutput.permissionDecision` prints `deny`; with `"git status"` as the command, the hook prints nothing, which lets the command run.
+
+`settings.json` also stops Claude from reading `.env` files with its Read tool. A command such as `cat .env` run through its shell is not blocked.
+
 ## Repository layout
 
 | Path | Holds |
