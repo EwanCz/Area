@@ -1,5 +1,6 @@
 ---
-description: Pull requests — English, the repository's structure, opened as drafts, Closes ARE-<n>, CI followed on the merge with the base, conflicts resolved or escalated, shared text edited only if unchanged
+name: pull-requests
+description: "How AREA pull requests are written, opened, followed and merged. Use before every gh pr create or gh pr edit, before pushing to a branch that has a pull request, when its CI fails, when resolving merge conflicts, and when moving its Linear issue (In Progress, In Review, Done)."
 ---
 
 # RULE: Pull requests
