@@ -6,7 +6,7 @@ AREA is an automation platform in the spirit of IFTTT and Zapier. A user connect
 
 Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations and the database all come from images Compose builds. The commands below were last run with Docker 29.9.3 and Docker Compose 5.6.1.
 
-Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web client was last built with Node 24.22.3 and npm 11.19.1), Make and pre-commit: see [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#setting-up-your-environment).
+Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web client was last built with Node 26.15.0 and npm 12.2.3, and its CI runs Node 26), Make and pre-commit: see [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#setting-up-your-environment).
 
 ## Setup
 
@@ -28,6 +28,7 @@ Then set in `.env`:
 | `API_PORT` | Compose, for `api` | the port the API answers on, on this machine (default `8080`) |
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
+| `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true`: an unconfirmed account cannot log in (`403`). `false` or unset (default): it can, until confirmation emails exist. Any other value stops the API at start-up; its log says `account confirmation required=false` or `required=true` |
 | `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
@@ -58,15 +59,20 @@ curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/js
 docker compose down                     # add -v to also delete the database
 ```
 
-To log in, the account must be confirmed. Confirmation by email does not exist yet, so confirm it in the database, then keep the session cookie in a file with `-c` and send it back with `-b`:
+By default an unconfirmed account logs in (`REQUIRE_ACCOUNT_CONFIRMATION` is `false`). Keep the session cookie in a file with `-c` and send it back with `-b`:
 
 ```bash
-docker compose exec db psql -U area -d area -c "UPDATE users SET confirmed_at = now() WHERE username = 'tristan'"
 curl -c cookies -X POST http://localhost:8080/api/sessions -H 'Content-Type: application/json' \
   -d '{"username":"tristan","password":"correct horse"}'   # 201, Set-Cookie: area_session=…
 curl -b cookies http://localhost:8080/api/users/me          # 200, the account
 curl -b cookies -c cookies -X DELETE http://localhost:8080/api/sessions/current   # 204
 curl -b cookies http://localhost:8080/api/users/me          # 401: the session is over
+```
+
+With `REQUIRE_ACCOUNT_CONFIRMATION=true` in `.env`, the same login answers `403` (`auth.account_unconfirmed`) until the account is confirmed. Confirmation by email does not exist yet, so confirm it in the database:
+
+```bash
+docker compose exec db psql -U area -d area -c "UPDATE users SET confirmed_at = now() WHERE username = 'tristan'"
 ```
 
 The addresses it results in:
@@ -131,7 +137,21 @@ make web
 ls front/web/dist     # assets  favicon.svg  index.html
 ```
 
-The interface is available in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`).
+### Signing up, logging in and out from the browser
+
+With the stack and `npm run dev` running, open `http://localhost:5173`:
+
+1. A page that needs a session (`/workflows`, or `/`) sends you to **Log in**. Follow **Sign up**.
+2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Account created** says you can log in with it now.
+3. Sign up again with the same username, in any case: **This username is already taken.** appears under the username field.
+4. Confirmation emails are not sent yet, and `/confirm?token=…`, the page the link will open, says so. An unconfirmed account logs in unless the server sets `REQUIRE_ACCOUNT_CONFIRMATION=true`; then logging in answers **Confirm your account before logging in.** until the account is confirmed in the database, with the `UPDATE` of [Running the stack](#running-the-stack).
+5. Log in with a wrong password, then with an unknown username: both answer **Wrong username or password.**
+6. Log in with the right password: you land on the page step 1 sent you away from, with **Logged in as** and your username in the header. Reloading keeps you logged in, and `document.cookie` in the browser console is empty: the session cookie is `HttpOnly`.
+7. **Log out** brings you back to **Log in**, and `/workflows` asks you to log in again.
+
+The tests of these screens run with `cd front/web && npm test` (`src/router.test.tsx`, `src/auth/*.test.tsx`, `src/auth/schemas.test.ts`).
+
+Every text of the interface is in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`), and a test fails when a key is missing in one of them. The client always starts in English: choosing the language is not implemented yet.
 
 ## The Android client
 

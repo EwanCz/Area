@@ -1,17 +1,14 @@
+import {
+  ProblemCode,
+  type Problem as ContractProblem,
+  type ProblemField,
+} from './generated/areaApi.schemas'
+
 /**
- * Problem document (RFC 9457) the server answers on an error, plus the `code`
- * extension the client translates.
- *
- * Written by hand until back/openapi.yaml declares the error schema; it is then
- * replaced by the generated type.
+ * Problem document (RFC 9457) as the client reads it: the shape of the
+ * contract, with every member optional since one of the wrong type is dropped.
  */
-export interface Problem {
-  type?: string
-  title?: string
-  status?: number
-  detail?: string
-  code?: string
-}
+export type Problem = Partial<ContractProblem>
 
 /** Error thrown by apiFetch for every response outside 2xx. */
 export class ApiError extends Error {
@@ -26,12 +23,38 @@ export class ApiError extends Error {
   }
 }
 
+const contractCodes: ReadonlySet<string> = new Set(Object.values(ProblemCode))
+
+// The code becomes a translation key: only a code the contract lists may
+// reach i18next, so a server-sent string cannot walk the translation tree.
+const isContractCode = (value: unknown): value is ProblemCode =>
+  typeof value === 'string' && contractCodes.has(value)
+
 const stringField = (body: Record<string, unknown>, key: string): string | undefined =>
   typeof body[key] === 'string' ? body[key] : undefined
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const readFields = (value: unknown): ProblemField[] | undefined => {
+  if (!Array.isArray(value)) {
+    return undefined
+  }
+  return value.flatMap((entry: unknown) => {
+    if (!isObject(entry)) {
+      return []
+    }
+    const detail = stringField(entry, 'detail')
+    if (detail === undefined) {
+      return []
+    }
+    return [{ field: stringField(entry, 'field'), step: stringField(entry, 'step'), detail }]
+  })
+}
+
 /**
  * Reads the problem document of an error response. A body that is not JSON, or
- * a field of the wrong type, is dropped rather than trusted: the status alone
+ * a member of the wrong type, is dropped rather than trusted: the status alone
  * still identifies the error.
  */
 export const readProblem = async (response: Response): Promise<Problem> => {
@@ -41,15 +64,15 @@ export const readProblem = async (response: Response): Promise<Problem> => {
   } catch {
     return {}
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+  if (!isObject(body)) {
     return {}
   }
-  const fields = body as Record<string, unknown>
   return {
-    type: stringField(fields, 'type'),
-    title: stringField(fields, 'title'),
-    status: typeof fields.status === 'number' ? fields.status : undefined,
-    detail: stringField(fields, 'detail'),
-    code: stringField(fields, 'code'),
+    type: stringField(body, 'type'),
+    title: stringField(body, 'title'),
+    status: typeof body.status === 'number' ? body.status : undefined,
+    detail: stringField(body, 'detail'),
+    code: isContractCode(body.code) ? body.code : undefined,
+    errors: readFields(body.errors),
   }
 }

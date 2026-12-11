@@ -25,11 +25,13 @@ const SignUpBody = `{"username":"bob","email":"bob@example.com","password":"pass
 const LogInBody = `{"username":"bob","password":"password1"}`
 
 // SignedUp serves a database holding bob, unconfirmed, signed up
-// with SignUpBody.
-func SignedUp(t *testing.T) (http.Handler, *gorm.DB) {
+// with SignUpBody, from a server that requires confirmation or not.
+func SignedUp(t *testing.T, requireConfirmation bool) (http.Handler, *gorm.DB) {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	h := server.NewHandler(&server.Server{Users: users.NewStore(db)})
+	accounts := users.NewStore(db)
+	accounts.RequireConfirmation = requireConfirmation
+	h := server.NewHandler(&server.Server{Users: accounts})
 	if rec := PostUsers(t, h, SignUpBody); rec.Code != http.StatusCreated {
 		t.Fatalf("sign-up: status = %d; body %s", rec.Code, rec.Body)
 	}
@@ -40,7 +42,7 @@ func SignedUp(t *testing.T) (http.Handler, *gorm.DB) {
 // answer to bob's login.
 func LoggedIn(t *testing.T) (http.Handler, *httptest.ResponseRecorder) {
 	t.Helper()
-	h, db := SignedUp(t)
+	h, db := SignedUp(t, true)
 	// The confirmation route belongs to another issue: the test sets the
 	// column it will set.
 	if err := db.Exec("UPDATE users SET confirmed_at = now()").Error; err != nil {
