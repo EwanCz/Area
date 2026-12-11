@@ -22,11 +22,13 @@ Then set `POSTGRES_PASSWORD` in `.env`, with **letters, digits and `-` only** ([
 | `API_PORT` | Compose, for `api` | the port the API answers on, on this machine (default `8080`) |
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
+| `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true`: an unconfirmed account cannot log in (`403`). `false` or unset (default): it can, until confirmation emails exist. Any other value stops the API at start-up; its log says `account confirmation required=false` or `required=true` |
 | `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` | optional: the client id and secret of the same GitHub App. While either is empty, disconnecting GitHub deletes the stored tokens but does not revoke them at GitHub |
 
 ### Services and their OAuth apps
 
-No Service is registered yet — `back/internal/connectors/connectors.go` lists none — so **the stack needs no third-party account, OAuth application or API key today**, and `.env.example` holds no such variable. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
+No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack needs no third-party account, OAuth application or API key today**, and the GitHub variables of `.env.example` may stay empty. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
 
 ## Running the stack
 
@@ -41,15 +43,20 @@ curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/js
 docker compose down                     # add -v to also delete the database
 ```
 
-To log in, the account must be confirmed. Confirmation by email does not exist yet, so confirm it in the database, then keep the session cookie in a file with `-c` and send it back with `-b`:
+By default an unconfirmed account logs in (`REQUIRE_ACCOUNT_CONFIRMATION` is `false`). Keep the session cookie in a file with `-c` and send it back with `-b`:
 
 ```bash
-docker compose exec db psql -U area -d area -c "UPDATE users SET confirmed_at = now() WHERE username = 'tristan'"
 curl -c cookies -X POST http://localhost:8080/api/sessions -H 'Content-Type: application/json' \
   -d '{"username":"tristan","password":"correct horse"}'   # 201, Set-Cookie: area_session=…
 curl -b cookies http://localhost:8080/api/users/me          # 200, the account
 curl -b cookies -c cookies -X DELETE http://localhost:8080/api/sessions/current   # 204
 curl -b cookies http://localhost:8080/api/users/me          # 401: the session is over
+```
+
+With `REQUIRE_ACCOUNT_CONFIRMATION=true` in `.env`, the same login answers `403` (`auth.account_unconfirmed`) until the account is confirmed. Confirmation by email does not exist yet, so confirm it in the database:
+
+```bash
+docker compose exec db psql -U area -d area -c "UPDATE users SET confirmed_at = now() WHERE username = 'tristan'"
 ```
 
 The addresses it results in:
@@ -135,7 +142,8 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
-| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one |
+| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one; `blockedBy` lists the services that keep a workflow from running |
+| `GET /api/connections`; `DELETE /api/connections/{service}` | the services the session's user connected, with their state and never their tokens; disconnect one, which deletes its tokens and revokes them at GitHub or Google. No route connects a service yet |
 | `POST /api/webhooks/{service}` | called by a service, never a client: an event, authenticated by the signature of its body |
 
 Every route except health, sign-up, log-in, logout and webhooks answers `401` without a live session.

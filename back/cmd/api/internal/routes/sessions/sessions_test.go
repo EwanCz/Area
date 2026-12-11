@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/internal/api"
 )
 
 func TestCreateSessionSetsAnHttpOnlyCookieOfSevenDays(t *testing.T) {
@@ -67,14 +68,32 @@ func TestCreateSessionAnswersTheSame401ForAnUnknownUsernameAndAWrongPassword(t *
 	}
 }
 
-func TestCreateSessionAnswers403ForAnUnconfirmedAccount(t *testing.T) {
+func TestCreateSessionAnswers403ForAnUnconfirmedAccountWhenConfirmationIsRequired(t *testing.T) {
 	t.Parallel()
-	h, _ := apitest.SignedUp(t)
+	h, _ := apitest.SignedUp(t, true)
 
 	p := apitest.DecodeProblem(t, apitest.Send(t, h, http.MethodPost, "/api/sessions", apitest.LogInBody, nil), http.StatusForbidden)
 	if p.Type != "urn:area:problem:auth.account_unconfirmed" || p.Code != "auth.account_unconfirmed" {
 		t.Errorf("problem = %+v, want auth.account_unconfirmed", p)
 	}
+}
+
+func TestCreateSessionLetsAnUnconfirmedAccountInWhenConfirmationIsNotRequired(t *testing.T) {
+	t.Parallel()
+	h, _ := apitest.SignedUp(t, false)
+
+	rec := apitest.Send(t, h, http.MethodPost, "/api/sessions", apitest.LogInBody, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body %s", rec.Code, http.StatusCreated, rec.Body)
+	}
+	var s api.Session
+	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.User.Username != "bob" || s.User.Confirmed {
+		t.Errorf("session user = %+v, want bob, unconfirmed", s.User)
+	}
+	apitest.SessionCookie(t, rec)
 }
 
 func TestDeleteSessionDropsTheCookieEvenWithoutASession(t *testing.T) {

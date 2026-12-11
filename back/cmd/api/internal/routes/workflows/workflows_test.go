@@ -1,12 +1,16 @@
 package workflows_test
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
 
+	server "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/node/nodetest"
 )
 
 // create posts apitest.ValidWorkflow as h's user and returns the workflow
@@ -215,5 +219,127 @@ func TestDeleteTwiceSucceedsAndTheWorkflowIsGone(t *testing.T) {
 	}
 	if rec := apitest.Send(t, h, http.MethodGet, path, "", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("GET after DELETE: status = %d, want 404", rec.Code)
+	}
+}
+
+// workflow is a valid workflow whose only reaction is of service, a service
+// of nodetest.OAuth2Registry.
+func workflow(name, service string) string {
+	return fmt.Sprintf(`{"name":%q,"definition":{"trigger":{"id":"trigger","type":"fake.opened"},`+
+		`"reactions":[{"id":"node_1","type":"%s.send","params":{"to":"x"}}]}}`, name, service)
+}
+
+// blocks reads the services that block each workflow of h's user, as
+// "service: reason", by name of the workflow.
+func blocks(t *testing.T, h http.Handler) map[string]string {
+	t.Helper()
+	rec := apitest.Send(t, h, http.MethodGet, apitest.WorkflowsPath, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: status = %d; body %s", rec.Code, rec.Body)
+	}
+	got := map[string]string{}
+	for _, w := range apitest.Decode[api.WorkflowPage](t, rec.Body.String()).Items {
+		var list []string
+		for _, b := range w.BlockedBy {
+			list = append(list, b.Service+": "+string(b.Reason))
+		}
+		got[w.Name] = strings.Join(list, ", ")
+	}
+	return got
+}
+
+func TestADisconnectedServiceBlocksEveryWorkflowThatUsesIt(t *testing.T) {
+	t.Parallel()
+	s := apitest.ServeWorkflows(t, server.Server{Nodes: nodetest.OAuth2Registry(t)})
+	bob := s.As("bob")
+	s.As("eve")
+	s.Connect("eve", "secure") // another user's connections do not count
+	s.Connect("bob", "secure")
+	s.Connect("bob", "vault")
+	for name, service := range map[string]string{"one": "secure", "two": "secure", "other": "vault", "free": "fake"} {
+		if rec := apitest.Send(t, bob, http.MethodPost, apitest.WorkflowsPath, workflow(name, service), nil); rec.Code != http.StatusCreated {
+			t.Fatalf("create %s: status = %d; body %s", name, rec.Code, rec.Body)
+		}
+	}
+	check := func(when string, want map[string]string) {
+		t.Helper()
+		if got := blocks(t, bob); !maps.Equal(got, want) {
+			t.Errorf("%s, the workflows are blocked by %v, want %v", when, got, want)
+		}
+	}
+	running := map[string]string{"one": "", "two": "", "other": "", "free": ""}
+
+	check("with every service connected", running)
+	if rec := apitest.Send(t, bob, http.MethodDelete, apitest.ConnectionsPath+"/secure", "", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("disconnect: status = %d; body %s", rec.Code, rec.Body)
+	}
+	const missing = "secure: connection.missing"
+	check("once secure is disconnected", map[string]string{"one": missing, "two": missing, "other": "", "free": ""})
+	s.Break("bob", "provider.refused") // only vault is left
+	check("once vault is broken", map[string]string{"one": missing, "two": missing, "other": "vault: connection.broken", "free": ""})
+	s.Exec("UPDATE connections SET broken_reason = NULL")
+	s.Connect("bob", "secure")
+	check("once both are connected again", running)
+}
+
+// Each route that answers a workflow says what blocks it, and changes nothing
+// of whether it is enabled.
+func TestEveryRouteShowsWhatBlocksAWorkflow(t *testing.T) {
+	t.Parallel()
+	bob := apitest.ServeWorkflows(t, server.Server{Nodes: nodetest.OAuth2Registry(t)}).As("bob")
+	rec := apitest.Send(t, bob, http.MethodPost, apitest.WorkflowsPath, workflow("w", "secure"), nil)
+	path := apitest.WorkflowsPath + "/" + apitest.Decode[api.Workflow](t, rec.Body.String()).Id.String()
+	check := func(route string, body string, enabled bool) {
+		t.Helper()
+		w := apitest.Decode[api.Workflow](t, body)
+		if len(w.BlockedBy) != 1 || w.BlockedBy[0].Service != "secure" || w.BlockedBy[0].Reason != "connection.missing" || w.Enabled != enabled {
+			t.Errorf("%s answers %s; want blocked by secure, enabled %v", route, body, enabled)
+		}
+	}
+	check("POST", rec.Body.String(), false)
+	for _, c := range []struct {
+		method, body string
+		enabled      bool
+	}{
+		{http.MethodGet, "", false},
+		{http.MethodPut, workflow("w", "secure"), false},
+		{http.MethodPatch, `{"enabled":true}`, true},
+		{http.MethodPatch, `{}`, true},
+	} {
+		check(c.method+" "+c.body, apitest.Send(t, bob, c.method, path, c.body, nil).Body.String(), c.enabled)
+	}
+}
+
+func TestAWorkflowNothingBlocksAnswersAnEmptyArray(t *testing.T) {
+	t.Parallel()
+	rec := apitest.CreateWorkflow(t, apitest.AsBob(t))
+	if !strings.Contains(rec.Body.String(), `"blockedBy":[]`) {
+		t.Errorf("body %s, want \"blockedBy\":[]", rec.Body)
+	}
+}
+
+// A client that gets a 500 sends its request again: nothing must have been
+// saved.
+func TestAFailureToReadTheConnectionsSavesNothing(t *testing.T) {
+	t.Parallel()
+	s := apitest.NewWorkflowsServer(t)
+	bob := s.As("bob")
+	path := apitest.WorkflowsPath + "/" + create(t, bob).Id.String()
+	s.Exec("ALTER TABLE connections RENAME TO hidden")
+	replaced := strings.Replace(apitest.ValidWorkflow, "Mail me", "Replaced", 1)
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, apitest.WorkflowsPath, replaced},
+		{http.MethodPut, path, replaced},
+		{http.MethodPatch, path, `{"enabled":true}`},
+	} {
+		if rec := apitest.Send(t, bob, c.method, c.path, c.body, nil); rec.Code != http.StatusInternalServerError {
+			t.Errorf("%s: status = %d, want 500; body %s", c.method, rec.Code, rec.Body)
+		}
+	}
+	s.Exec("ALTER TABLE hidden RENAME TO connections")
+	rec := apitest.Send(t, bob, http.MethodGet, apitest.WorkflowsPath, "", nil)
+	page := apitest.Decode[api.WorkflowPage](t, rec.Body.String())
+	if page.Total != 1 || page.Items[0].Name != "Mail me" || page.Items[0].Enabled {
+		t.Errorf("after the failures the workflows are %+v; want Mail me only, disabled", page)
 	}
 }

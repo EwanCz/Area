@@ -13,6 +13,7 @@ import (
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
 	"github.com/EwanCz/Area/back/cmd/api/internal/session"
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -23,12 +24,17 @@ const workflowsPath = routes.BasePath + "/workflows/"
 
 // Handler implements the operations on workflows.
 type Handler struct {
-	Store *workflows.Store
-	Nodes *node.Registry // the node types a workflow may use
+	Store       *workflows.Store
+	Nodes       *node.Registry // the node types a workflow may use
+	Connections *connections.Store
 }
 
 func (h Handler) ListWorkflows(ctx context.Context, req api.ListWorkflowsRequestObject) (api.ListWorkflowsResponseObject, error) {
 	limit, offset, err := routes.Page(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return nil, err
+	}
+	connected, err := h.connected(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +44,7 @@ func (h Handler) ListWorkflows(ctx context.Context, req api.ListWorkflowsRequest
 	}
 	items := make([]api.Workflow, len(list))
 	for i, w := range list {
-		items[i] = workflowBody(w)
+		items[i] = h.workflowBody(w, connected)
 	}
 	return api.ListWorkflows200JSONResponse{Items: items, Total: int(total)}, nil
 }
@@ -47,41 +53,54 @@ func (h Handler) CreateWorkflow(ctx context.Context, req api.CreateWorkflowReque
 	if err := h.checkWorkflow(req.Body.Name, req.Body.Definition); err != nil {
 		return nil, err
 	}
+	connected, err := h.connected(ctx)
+	if err != nil {
+		return nil, err
+	}
 	w := workflows.Workflow{UserID: session.Caller(ctx).ID, Name: req.Body.Name, Definition: req.Body.Definition}
 	if err := h.Store.Create(ctx, &w); err != nil {
 		return nil, err
 	}
 	return api.CreateWorkflow201JSONResponse{
-		Body:    workflowBody(w),
+		Body:    h.workflowBody(w, connected),
 		Headers: api.CreateWorkflow201ResponseHeaders{Location: workflowsPath + w.ID.String()},
 	}, nil
 }
 
 func (h Handler) GetWorkflow(ctx context.Context, req api.GetWorkflowRequestObject) (api.GetWorkflowResponseObject, error) {
+	connected, err := h.connected(ctx)
+	if err != nil {
+		return nil, err
+	}
 	w, err := h.Store.Get(ctx, session.Caller(ctx).ID, req.Id)
 	if err != nil {
 		return nil, Error(err, req.Id)
 	}
-	return api.GetWorkflow200JSONResponse(workflowBody(w)), nil
+	return api.GetWorkflow200JSONResponse(h.workflowBody(w, connected)), nil
 }
 
 func (h Handler) ReplaceWorkflow(ctx context.Context, req api.ReplaceWorkflowRequestObject) (api.ReplaceWorkflowResponseObject, error) {
 	if err := h.checkWorkflow(req.Body.Name, req.Body.Definition); err != nil {
 		return nil, err
 	}
+	connected, err := h.connected(ctx)
+	if err != nil {
+		return nil, err
+	}
 	w, err := h.Store.Replace(ctx, session.Caller(ctx).ID, req.Id, req.Body.Name, req.Body.Definition)
 	if err != nil {
 		return nil, Error(err, req.Id)
 	}
-	return api.ReplaceWorkflow200JSONResponse(workflowBody(w)), nil
+	return api.ReplaceWorkflow200JSONResponse(h.workflowBody(w, connected)), nil
 }
 
 // UpdateWorkflow changes the members the body holds, today only enabled.
 func (h Handler) UpdateWorkflow(ctx context.Context, req api.UpdateWorkflowRequestObject) (api.UpdateWorkflowResponseObject, error) {
-	var (
-		w   workflows.Workflow
-		err error
-	)
+	connected, err := h.connected(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var w workflows.Workflow
 	if req.Body.Enabled != nil {
 		w, err = h.Store.SetEnabled(ctx, session.Caller(ctx).ID, req.Id, *req.Body.Enabled)
 	} else {
@@ -90,7 +109,7 @@ func (h Handler) UpdateWorkflow(ctx context.Context, req api.UpdateWorkflowReque
 	if err != nil {
 		return nil, Error(err, req.Id)
 	}
-	return api.UpdateWorkflow200JSONResponse(workflowBody(w)), nil
+	return api.UpdateWorkflow200JSONResponse(h.workflowBody(w, connected)), nil
 }
 
 func (h Handler) DeleteWorkflow(ctx context.Context, req api.DeleteWorkflowRequestObject) (api.DeleteWorkflowResponseObject, error) {
@@ -129,11 +148,22 @@ func Error(err error, id uuid.UUID) error {
 	return err
 }
 
-// workflowBody is w as the API shows it: without the id of its user, who is
-// always the caller.
-func workflowBody(w workflows.Workflow) api.Workflow {
+// connected returns the connections of the caller, which workflowBody needs.
+// It is called before a write: a failure after it would answer 500 for a
+// workflow that was saved, and the client would send it again.
+func (h Handler) connected(ctx context.Context) ([]connections.Connection, error) {
+	return h.Connections.List(ctx, session.Caller(ctx).ID)
+}
+
+// workflowBody is w as the API shows it to its user, who has the connections
+// connected: without the id of that user, who is always the caller.
+func (h Handler) workflowBody(w workflows.Workflow, connected []connections.Connection) api.Workflow {
+	blockedBy := []api.WorkflowBlock{} // sent as [], not null
+	for _, b := range connections.Blocks(connected, w.Definition.OAuth2Services(h.Nodes)) {
+		blockedBy = append(blockedBy, api.WorkflowBlock{Service: b.Service, Reason: api.WorkflowBlockReason(b.Reason)})
+	}
 	return api.Workflow{
-		Id: w.ID, Name: w.Name, Enabled: w.Enabled, Definition: w.Definition,
+		Id: w.ID, Name: w.Name, Enabled: w.Enabled, BlockedBy: blockedBy, Definition: w.Definition,
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }

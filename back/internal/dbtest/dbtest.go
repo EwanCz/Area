@@ -125,6 +125,17 @@ func MigratedDB(t testing.TB) *gorm.DB {
 	return db
 }
 
+// User stores in db a user named name who cannot log in, for a test of what
+// belongs to a user, and returns its id.
+func User(t testing.TB, db *gorm.DB, name string) uuid.UUID {
+	t.Helper()
+	u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by the tests"}
+	if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
+}
+
 // Migrated creates an empty database that holds Atlas's table of applied
 // migrations with the given rows, and returns its url.
 func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {

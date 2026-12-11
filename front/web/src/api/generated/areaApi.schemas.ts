@@ -117,6 +117,24 @@ export interface Session {
 }
 
 /**
+ * A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
+ */
+export type WorkflowBlockReason = typeof WorkflowBlockReason[keyof typeof WorkflowBlockReason];
+
+
+export const WorkflowBlockReason = {
+  BlockConnectionMissing: 'connection.missing',
+  BlockConnectionBroken: 'connection.broken',
+} as const;
+
+export interface WorkflowBlock {
+  /** Id of the service, as the service discovery lists it. */
+  service: string;
+  /** A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again. */
+  reason: WorkflowBlockReason;
+}
+
+/**
  * The parameters the node type declares, by name.
  */
 export type WorkflowStepParams = { [key: string]: unknown };
@@ -157,6 +175,8 @@ export interface Workflow {
   name: string;
   /** False for a new workflow; a disabled workflow does not run when its trigger fires. */
   enabled: boolean;
+  /** The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them. */
+  blockedBy: WorkflowBlock[];
   definition: WorkflowDefinition;
   createdAt: string;
   updatedAt: string;
@@ -218,6 +238,34 @@ export interface RunPage {
   items: Run[];
   /** How many runs the workflow has, on every page. */
   total: number;
+}
+
+/**
+ * `broken` when the connection stopped working: the user must connect the service again.
+ */
+export type ConnectionStatus = typeof ConnectionStatus[keyof typeof ConnectionStatus];
+
+
+export const ConnectionStatus = {
+  connected: 'connected',
+  broken: 'broken',
+} as const;
+
+/**
+ * A service the session's user connected.
+ */
+export interface Connection {
+  /** Id of the service, as the service discovery lists it. */
+  service: string;
+  /** `broken` when the connection stopped working: the user must connect the service again. */
+  status: ConnectionStatus;
+  /** Why the connection is broken, a code clients translate; absent while it works. */
+  reason?: string;
+  connectedAt: string;
+}
+
+export interface ConnectionList {
+  items: Connection[];
 }
 
 /**
