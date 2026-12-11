@@ -51,8 +51,9 @@ var dummyHash = sync.OnceValues(func() (string, error) {
 })
 
 // LogIn checks the password of the account named username, whatever its case,
-// and opens a session of SessionLifetime. It returns ErrInvalidCredentials, or
-// ErrUnconfirmed once the password is known to be right.
+// and opens a session of SessionLifetime. It returns ErrInvalidCredentials, or,
+// when the Store requires it, ErrUnconfirmed once the password is known to be
+// right.
 func (s *Store) LogIn(ctx context.Context, username, password string) (Login, error) {
 	var u User
 	err := s.db.WithContext(ctx).Where("lower(username) = lower(?)", strings.TrimSpace(username)).Take(&u).Error
@@ -75,7 +76,7 @@ func (s *Store) LogIn(ctx context.Context, username, password string) (Login, er
 		return Login{}, err
 	case !ok:
 		return Login{}, ErrInvalidCredentials
-	case !u.Confirmed():
+	case s.RequireConfirmation && !u.Confirmed():
 		return Login{}, ErrUnconfirmed
 	}
 

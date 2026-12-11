@@ -103,7 +103,7 @@ var documentedCases = []contractCase{
 		path:   routes.BasePath + "/users",
 		body:   `{"username":"Bob","email":"other@example.com","password":"password1"}`,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := apitest.SignedUp(t)
+			h, _ := apitest.SignedUp(t, true)
 			return h
 		},
 		wantStatus: http.StatusConflict,
@@ -160,7 +160,7 @@ var documentedCases = []contractCase{
 		path:   routes.BasePath + "/sessions",
 		body:   apitest.LogInBody,
 		handler: func(t *testing.T) http.Handler {
-			h, _ := apitest.SignedUp(t)
+			h, _ := apitest.SignedUp(t, true)
 			return h
 		},
 		wantStatus: http.StatusForbidden,
