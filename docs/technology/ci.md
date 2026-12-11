@@ -60,8 +60,8 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 ### Go version in the CI: `1.26.x`
 
 - **Options:** `go-version-file: back/go.mod`; `stable`; `1.26.x`.
-- **Choice:** `go-version: "1.26.x"` in `actions/setup-go` v7.1.0, the newest patch of the minimum version `back/go.mod` declares (`go 1.26.0`).
-- **Why:** with `go-version-file`, setup-go installs exactly 1.26.0, without the security fixes of later patches, and govulncheck would report the standard library of that version forever. `stable` would build with a newer Go, so a function added after 1.26 would pass the CI and break for a member on 1.26.
+- **Choice:** `go-version: "1.26.x"` with `check-latest: true` in `actions/setup-go` v7.1.0, the newest patch of the minimum version `back/go.mod` declares (`go 1.26.0`).
+- **Why:** with `go-version-file`, setup-go installs exactly 1.26.0, without the security fixes of later patches, and govulncheck would report the standard library of that version forever. `stable` would build with a newer Go, so a function added after 1.26 would pass the CI and break for a member on 1.26. Without `check-latest`, setup-go keeps the patch preinstalled on the runner: on 2026-12-11 that was 1.26.11, and govulncheck failed on three flaws of `net/http` that 1.26.12 fixes.
 - **What we give up:** the minor version is written twice, in `back/go.mod` and in the workflow; raising one means raising the other (the workflow says so next to the value).
 
 ### Go linter: golangci-lint with its default linters
