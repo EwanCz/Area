@@ -271,6 +271,10 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
 2. **Test it with `nodetest.Conformance(t, sendEmail{})`** (`back/internal/node/nodetest`): it fails when the definition breaks a rule of `node.Check` or when `Validate` accepts a missing required parameter. Then test what `Execute` sends against a fake of the service's API.
 3. **Register it**: add it to `nodes` in `back/internal/connectors/connectors.go`, and its service to `services` the first time (`node.Service` with its id, name, description and `node.AuthOAuth2` or `node.AuthNone`). Nothing else lists node types. `TestEveryRegisteredNodeKeepsTheContract` then runs the conformance test on it, and `back/bin/api` and `back/bin/worker` refuse to start, logging `node registry`, when two nodes share a type id, a node breaks a rule of `node.Check`, or its service is not registered.
 
+### Letting users connect a service
+
+A service whose nodes need the account of the user, `node.AuthOAuth2`, gets its line in `OAuth2Configs` (`back/internal/connectors/oauth2.go`): its id, the prefix of its variables, the addresses of the provider and the narrowest scopes its nodes need. Add `<PREFIX>_CLIENT_ID`, `<PREFIX>_CLIENT_SECRET` and `<PREFIX>_REDIRECT_URL` to `.env.example`, the three of them to the `api` service of `compose.yaml` and the first two to `worker`, then extend `TestOAuth2ConfigsAskEachProviderForWhatItsServiceNeeds`. The routes need no change ([how it works](docs/architecture/connecting-a-service.md)). If the provider offers revocation, add a revoker to `Revokers` (`revokers.go`) too.
+
 ### Receiving the webhooks of a service
 
 A service that pushes events implements `webhook.Receiver` (`back/internal/webhook`) in `back/internal/connectors/internal/<service>`: `Verify` checks the signature on the raw body, `Parse` turns the payload into a delivery or returns `webhook.ErrIgnored`. Register it in `Receivers` (`back/internal/connectors/webhooks.go`) only when its secret is set, and add that variable to `.env.example` and to the `api` service of `compose.yaml`. The route, `POST /api/webhooks/<service>`, needs no change.

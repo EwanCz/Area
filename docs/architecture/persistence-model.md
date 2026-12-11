@@ -44,7 +44,7 @@ Owned by `back/internal/users`. One row per open session, created by `POST /api/
 
 ## `connections`
 
-Owned by `back/internal/connections`. One row per user and service, holding the OAuth2 tokens the product acts for the user with. Nothing inserts a row yet: connecting a service is planned.
+Owned by `back/internal/connections`. One row per user and service, holding the OAuth2 tokens the product acts for the user with. A row is inserted when the user [connects the service](connecting-a-service.md).
 
 | Column | Type | Holds |
 |---|---|---|
@@ -71,7 +71,7 @@ A connector never reads a token here: `node.Input.Token` asks `connections.Token
 
 | State | How a connection gets there | What a run gets |
 |---|---|---|
-| obtained | the user connects the service: planned, no route does it yet | the stored access token |
+| obtained | the user [connects the service](connecting-a-service.md) | the stored access token |
 | expired | `expires_at` is less than `expiryMargin` (1 minute) away | a refreshed token |
 | refreshed | the provider answered a new access token; it is saved, with its expiry and the new refresh token if the provider rotated it | the new access token |
 | broken | `broken_reason` holds one of the codes below | fails with `connections.ErrBlocked`, before its first node if the connection was already broken; the provider is not asked again |
@@ -99,6 +99,19 @@ Any other failure of a refresh breaks nothing: a provider that is unavailable, a
 - The same command shows the refresh: an expired token is refreshed and saved (`TestTokenOfAnExpiredConnectionIsRefreshedAndSaved`), eight simultaneous refreshes ask the provider once (`TestSimultaneousRefreshesAskTheProviderOnce`), each cause breaks the connection (`TestAConnectionThatCannotBeRefreshedIsMarkedBroken`), a temporary failure does not and shows no token (`TestATemporaryFailureBreaksNothingAndShowsNoToken`), a deletion wins over a refresh (`TestAConnectionDeletedDuringItsRefreshStaysDeleted`), the caller may give up (`TestARefreshIsSavedEvenWhenItsCallerGivesUp`), and a failed save logs no token (`TestAFailedSaveLogsNoToken`). It shows the encryption too: the table holds no token in clear (`TestTheTableHoldsNoTokenInClear`), and a token opens only in its place and with its key (`TestATokenOpensOnlyInItsPlaceAndWithItsKey`).
 - `TEST_DATABASE_URL=… go test -v -run TestAReactionGetsARefreshedToken ./internal/engine/`: a reaction runs with a refreshed token, then fails with the reason once the user revoked the access.
 - `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/connections/`: a disconnection revokes the token once (`TestDisconnectRevokesAndDeletesOnce`), and one whose revocation fails deletes the row and logs the failure (`TestARevocationThatFailsIsLoggedAndDisconnectsAnyway`).
+
+## `authorizations`
+
+Owned by `back/internal/connections`. One row per user and service the user is [connecting](connecting-a-service.md), from `POST /api/connections` until the provider sends them back. Starting again replaces the row; one that is never finished stays, unusable, until the user starts again.
+
+| Column | Type | Holds |
+|---|---|---|
+| `user_id`, `service` | `uuid`, `text` | the primary key; `user_id` is a foreign key to [`users`](#users) (`ON DELETE CASCADE`) |
+| `state_hash` | `bytea` | the SHA-256 of the `state` sent to the provider, which is not stored |
+| `verifier` | `text` | the PKCE secret of the exchange, useless without the code of the provider |
+| `expires_at` | `timestamptz` | 10 minutes after the start (`authorizationLifetime`) |
+
+Observe it: `docker compose exec db psql -U area -d area -c '\d authorizations'` lists the five columns and the primary key.
 
 ## `workflows`
 

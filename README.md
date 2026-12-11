@@ -29,12 +29,21 @@ Then set in `.env`:
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
 | `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, disconnecting GitHub deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
-| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, an expired Gmail token cannot be refreshed |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
+| `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` | Compose, for `api` | where GitHub and Google send a user back (default `http://localhost:<API_PORT>/api/connections/github/callback`, and the same with `gmail`) |
+| `CONNECTIONS_RETURN_URL` | Compose, for `api` | the services screen of the web client, where a user ends up after connecting a service (default `http://localhost:5173/services`) |
 
 ### Services and their OAuth apps
 
-No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack needs no third-party account, OAuth application or API key today**, and the GitHub and Gmail variables of `.env.example` may stay empty. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
+No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack starts without any third-party account, OAuth application or API key**, and the GitHub and Gmail variables of `.env.example` may stay empty. Users can connect GitHub and Gmail once their app is set up:
+
+- **GitHub**: in the settings of the GitHub App ([docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md)), add the *Callback URL* `http://localhost:8080/api/connections/github/callback`, generate a client secret, and put the client id and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+- **Gmail**: in a Google Cloud project, enable the Gmail API, then create an OAuth client of type *Web application* with the authorized redirect URI `http://localhost:8080/api/connections/gmail/callback`. Put its id and secret in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`, and add your account to the test users of the project.
+
+The address registered must be the one of `GITHUB_REDIRECT_URL` or `GMAIL_REDIRECT_URL`, character for character. How a service gets connected: [docs/architecture/connecting-a-service.md](docs/architecture/connecting-a-service.md).
+
+The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
 
 ## Running the stack
 
@@ -144,10 +153,11 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
 | `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one; `blockedBy` lists the services that keep a workflow from running |
-| `GET /api/connections`; `DELETE /api/connections/{service}` | the services the session's user connected, with their state and never their tokens; disconnect one, which deletes its tokens and revokes them at GitHub or Google. No route connects a service yet |
+| `GET`, `POST /api/connections`; `DELETE /api/connections/{service}` | the services the session's user connected, with their state and never their tokens; start connecting one, which answers the page of the provider where the user consents; disconnect one, which deletes its tokens and revokes them at GitHub or Google |
+| `GET /api/connections/{service}/callback` | called by the browser the provider sends back, never by a client: stores the connection, then sends the browser to the services screen |
 | `POST /api/webhooks/{service}` | called by a service, never a client: an event, authenticated by the signature of its body |
 
-Every route except health, sign-up, log-in, logout and webhooks answers `401` without a live session.
+Every route except health, sign-up, log-in, logout, webhooks and the callback answers `401` without a live session. The callback sends the browser to the services screen with an error instead.
 
 The server and the description cannot drift apart unnoticed: `TestContract` (`back/cmd/api/internal/contract_test.go`) calls every exchange the description documents on the handler the server really serves and checks both against `back/openapi.yaml`, and `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
 
