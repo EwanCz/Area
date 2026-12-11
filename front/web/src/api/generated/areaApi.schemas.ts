@@ -221,7 +221,7 @@ export interface Connection {
   service: string;
   /** `broken` when the connection stopped working: the user must connect the service again. */
   status: ConnectionStatus;
-  /** Why the connection is broken, a code clients translate; absent while it works. */
+  /** Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. */
   reason?: string;
   connectedAt: string;
 }
