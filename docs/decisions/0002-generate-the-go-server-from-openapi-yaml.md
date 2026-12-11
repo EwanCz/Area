@@ -110,7 +110,7 @@ What the team must now respect:
 
 - A route is written in `back/openapi.yaml` before its handler, then the code is regenerated (`go generate`).
 - Handlers implement the generated strict server interface; no route is registered by hand outside it.
-- Every response a route documents gets a case in `documentedCases` (`back/internal/api/contract_test.go`): compiling does not check a missing field, a wrong value or an undocumented status, and `TestContract` does. `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
+- Every response a route documents gets a case in `documentedCases` (`back/cmd/api/internal/contract_test.go`): compiling does not check a missing field, a wrong value or an undocumented status, and `TestContract` does. `TestContractCoversEveryDocumentedResponse` fails when a documented response has no case.
 - The CI regenerates the code and fails when the result differs from what is committed.
 - `oapi-codegen` runs as a Go tool dependency (`go get -tool`), so every member and the CI use the same version; it needs Go 1.25 or later.
 
@@ -118,8 +118,9 @@ What the team must now respect:
 
 - 2026-11-25 – First draft: options A and B from the documentation of `oapi-codegen` v2.8.1 and `huma` v2.39.1, proposed to the team.
 - 2026-11-25 – Accepted: the team chose option A, spec first with `oapi-codegen`, before the trial; the first two operations serve as its trial. File renamed after the decision.
-- 2026-12-08 – Unchanged, completed: the "covers most of the required check" of the Decision is now whole. `TestContract` (`back/internal/api/contract_test.go`) checks every documented exchange against `back/openapi.yaml` with `kin-openapi`, which catches the disagreements compiling cannot see (a missing required field, a value outside an enum, an undocumented status). Request validation at run time still needs the separate middleware, as "Harder" says; the test validates requests only in the test.
 - 2026-11-30 – Context and decision reworded as the product's requirements; no change to the decision.
 - 2026-12-01 – Renumbered from 0004 to 0002, so the records are numbered without gaps; no change to the decision.
 - 2026-12-01 – The back-end skeleton pins `oapi-codegen` v2.9.0, which requires Go 1.26 or later to build and for the generated code (this record was written from v2.8.1, which required 1.25); no change to the decision.
+- 2026-12-08 – Unchanged, completed: the "covers most of the required check" of the Decision is now whole. `TestContract` (`back/cmd/api/internal/contract_test.go`) checks every documented exchange against `back/openapi.yaml` with `kin-openapi`, which catches the disagreements compiling cannot see (a missing required field, a value outside an enum, an undocumented status). Request validation at run time still needs the separate middleware, as "Harder" says; the test validates requests only in the test.
+- 2026-12-09 – Unchanged: the handler moved to `back/cmd/api/internal`, so `contract_test.go` followed it; `back/internal/api` now holds only the generated code. The test still reads the committed `back/openapi.yaml` and still calls the handler the server really serves, which is what makes it a contract test.
 - 2026-12-09 – Added why it deserved a record; no change to the decision.

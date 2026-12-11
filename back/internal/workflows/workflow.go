@@ -25,21 +25,21 @@ type Workflow struct {
 // each step holds.
 type Definition struct {
 	Trigger   Step       `json:"trigger"`
-	Reactions []Step     `json:"reactions"`
+	Reactions []Step     `json:"reactions,omitzero"`
 	Condition *Condition `json:"condition,omitempty"`
 }
 
 // Step is one node of a workflow.
 type Step struct {
-	ID     string         `json:"id"`     // what later steps reference: {{ <id>.<key> }}
-	Type   string         `json:"type"`   // a type id of the node registry
-	Params map[string]any `json:"params"` // as encoding/json decodes them
+	ID     string         `json:"id"`              // what later steps reference: {{ <id>.<key> }}
+	Type   string         `json:"type"`            // a type id of the node registry
+	Params map[string]any `json:"params,omitzero"` // as encoding/json decodes them
 }
 
 // Condition is the step that chooses a branch: Then when its node publishes
 // true under the key "result", Else otherwise.
 type Condition struct {
 	Step
-	Then []Step `json:"then"`
-	Else []Step `json:"else"`
+	Then []Step `json:"then,omitzero"`
+	Else []Step `json:"else,omitzero"`
 }

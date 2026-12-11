@@ -32,7 +32,7 @@ Option A, carried by the cookie `area_session` (`Path=/api; Max-Age=604800; Http
 
 `POST /api/sessions` checks the password, then opens a session for a confirmed account only. An unknown username and a wrong password get the same `401`, after the same amount of work: an unknown username is checked against a dummy hash. A right password on an unconfirmed account gets `403`, so only who knows the password learns the account is unconfirmed. `DELETE /api/sessions/current` deletes the row and drops the cookie. It answers `204` even without a live session, since there is nothing left to end.
 
-Every operation of `openapi.yaml` needs a session unless it declares `security: []`. The strict middleware `requireSession` refuses by default: an operation missing from `publicOperations` answers `401` to anonymous callers, and a test compares that list with the description.
+Every operation of `openapi.yaml` needs a session unless it declares `security: []`. The strict middleware `session.Require` refuses by default: an operation missing from `publicOperations` answers `401` to anonymous callers, and a test compares that list with the description.
 
 ## Consequences
 
@@ -45,12 +45,12 @@ Every operation of `openapi.yaml` needs a session unless it declares `security: 
 
 | Claim | Command | Expected |
 |---|---|---|
-| The cookie carries these attributes | `TEST_DATABASE_URL=… go test -run TestCreateSessionSetsAnHttpOnlyCookieOfSevenDays -v ./internal/api/`, from `back/` | `PASS` |
+| The cookie carries these attributes | `TEST_DATABASE_URL=… go test -run TestCreateSessionSetsAnHttpOnlyCookieOfSevenDays -v ./cmd/api/internal/routes/sessions/`, from `back/` | `PASS` |
 | Only the hash of the token is stored | `TEST_DATABASE_URL=… go test -run TestLogInOpensASessionOfSevenDaysStoringOnlyTheTokenHash -v ./internal/users/`, from `back/` | `PASS` |
-| An unknown username and a wrong password get the same answer | `TEST_DATABASE_URL=… go test -run TestCreateSessionAnswersTheSame401 -v ./internal/api/`, from `back/` | `PASS` |
-| No cookie, an unknown token or a token after logout gets `401` | `TEST_DATABASE_URL=… go test -run TestGetMeAnswers401WithoutALiveSession -v ./internal/api/`, from `back/` | `PASS` |
+| An unknown username and a wrong password get the same answer | `TEST_DATABASE_URL=… go test -run TestCreateSessionAnswersTheSame401 -v ./cmd/api/internal/routes/sessions/`, from `back/` | `PASS` |
+| No cookie, an unknown token or a token after logout gets `401` | `TEST_DATABASE_URL=… go test -run TestGetMeAnswers401WithoutALiveSession -v ./cmd/api/internal/routes/users/`, from `back/` | `PASS` |
 | An expired session is refused | `TEST_DATABASE_URL=… go test -run TestAuthenticateRefusesAnUnknownAnExpiredOrAnEndedSession -v ./internal/users/`, from `back/` | `PASS` |
-| Only `security: []` operations are public | `go test -run TestPublicOperationsAreThoseOpenAPIDeclaresPublic -v ./internal/api/`, from `back/` | `PASS` |
+| Only `security: []` operations are public | `go test -run TestPublicOperationsAreThoseOpenAPIDeclaresPublic -v ./cmd/api/internal/session/`, from `back/` | `PASS` |
 | The whole flow | the login commands of the README | `201`, `200`, `204`, then `401` |
 
 ## Revisions
