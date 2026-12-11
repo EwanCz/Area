@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/database/querylog"
+	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/migrations"
+	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -120,6 +122,17 @@ func MigratedDB(t testing.TB) *gorm.DB {
 	db := open(t, MigratedLikeThisBuild(t, BaseURL(t)))
 	t.Cleanup(func() { Close(db) })
 	return db
+}
+
+// User stores in db a user named name who cannot log in, for a test of what
+// belongs to a user, and returns its id.
+func User(t testing.TB, db *gorm.DB, name string) uuid.UUID {
+	t.Helper()
+	u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by the tests"}
+	if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
 }
 
 // Migrated creates an empty database that holds Atlas's table of applied

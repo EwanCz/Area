@@ -19,6 +19,8 @@ tags:
     description: Logging in and out.
   - name: workflows
     description: The workflows of the session's user.
+  - name: connections
+    description: The services the session's user connected.
   - name: webhooks
     description: Events the services push to the product.
 paths:
@@ -379,6 +381,50 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
+  /connections:
+    get:
+      operationId: listConnections
+      summary: List the services the session's user connected
+      description: >-
+        The connections of the session's user only, sorted by service, on one page: there is at most one per service.
+        Their tokens are never sent.
+      tags: [connections]
+      responses:
+        "200":
+          description: The connections of the session's user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /connections/{service}:
+    delete:
+      operationId: deleteConnection
+      summary: Disconnect a service
+      description: >-
+        Deletes the stored tokens of the session's user for the service, and revokes them at the provider when it offers
+        revocation; a revocation that fails does not change the answer. A service that is not connected, or does
+        not exist, answers 204 too: nothing is left to disconnect. The workflows that use the service stop running until
+        it is connected again.
+      tags: [connections]
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service to disconnect.
+          schema:
+            type: string
+          example: github
+      responses:
+        "204":
+          description: The service is not connected any more.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /webhooks/{service}:
     post:
       operationId: receiveWebhook
@@ -656,7 +702,7 @@ components:
           format: date-time
     Workflow:
       type: object
-      required: [id, name, enabled, definition, createdAt, updatedAt]
+      required: [id, name, enabled, blockedBy, definition, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -666,6 +712,13 @@ components:
         enabled:
           type: boolean
           description: False for a new workflow; a disabled workflow does not run when its trigger fires.
+        blockedBy:
+          type: array
+          description: >-
+            The services that keep the workflow from running, even enabled; empty when none does. The workflow runs
+            again once its user has connected each of them.
+          items:
+            $ref: "#/components/schemas/WorkflowBlock"
         definition:
           $ref: "#/components/schemas/WorkflowDefinition"
         createdAt:
@@ -674,6 +727,19 @@ components:
         updatedAt:
           type: string
           format: date-time
+    WorkflowBlock:
+      type: object
+      required: [service, reason]
+      properties:
+        service:
+          type: string
+          description: Id of the service, as the service discovery lists it.
+          example: github
+        reason:
+          type: string
+          enum: [connection.missing, connection.broken]
+          x-enum-varnames: [BlockConnectionMissing, BlockConnectionBroken]
+          description: A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
     WorkflowInput:
       type: object
       required: [name, definition]
@@ -759,6 +825,33 @@ components:
           description: The reactions run when the condition publishes false.
           items:
             $ref: "#/components/schemas/WorkflowStep"
+    ConnectionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+    Connection:
+      type: object
+      description: A service the session's user connected.
+      required: [service, status, connectedAt]
+      properties:
+        service:
+          type: string
+          description: Id of the service, as the service discovery lists it.
+          example: github
+        status:
+          type: string
+          enum: [connected, broken]
+          description: "`broken` when the connection stopped working: the user must connect the service again."
+        reason:
+          type: string
+          description: Why the connection is broken, a code clients translate; absent while it works.
+        connectedAt:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status]

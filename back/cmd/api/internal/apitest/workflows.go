@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	server "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/users"
@@ -17,6 +18,9 @@ import (
 
 // WorkflowsPath is the path of the workflows of the session's user.
 const WorkflowsPath = "/api/workflows"
+
+// ConnectionsPath is the path of the connections of the session's user.
+const ConnectionsPath = "/api/connections"
 
 // ValidWorkflow is a workflow of the nodes of nodetest.Registry that the
 // description and the server both accept.
@@ -27,21 +31,50 @@ const ValidWorkflow = `{"name":"Mail me","definition":{"trigger":{"id":"trigger"
 // contract case can name it in its path.
 const StoredWorkflowID = "6f1d2b9e-3c4a-4e5f-8a7b-9c0d1e2f3a4b"
 
-// WorkflowsServer serves a database of its own with the nodes of
-// nodetest.Registry.
+// WorkflowsServer serves a database of its own.
 type WorkflowsServer struct {
 	t  *testing.T
 	db *gorm.DB
 	h  http.Handler
 }
 
-// NewWorkflowsServer returns a WorkflowsServer whose database holds nothing.
+// NewWorkflowsServer returns a WorkflowsServer whose database holds nothing,
+// with the nodes of nodetest.Registry.
 func NewWorkflowsServer(t *testing.T) *WorkflowsServer {
 	t.Helper()
+	return ServeWorkflows(t, server.Server{Nodes: nodetest.Registry(t)})
+}
+
+// ServeWorkflows returns a WorkflowsServer of s, whose stores it sets to a
+// database that holds nothing.
+func ServeWorkflows(t *testing.T, s server.Server) *WorkflowsServer {
+	t.Helper()
 	db := dbtest.MigratedDB(t)
-	return &WorkflowsServer{t: t, db: db, h: server.NewHandler(&server.Server{
-		Users: users.NewStore(db), Workflows: workflows.NewStore(db), Nodes: nodetest.Registry(t),
-	})}
+	s.Users, s.Workflows, s.Connections = users.NewStore(db), workflows.NewStore(db), connections.NewStore(db)
+	return &WorkflowsServer{t: t, db: db, h: server.NewHandler(&s)}
+}
+
+// Exec runs an SQL statement on the database of the server: what no route
+// does yet, or a failure of the database.
+func (s *WorkflowsServer) Exec(sql string, values ...any) {
+	s.t.Helper()
+	if err := s.db.Exec(sql, values...).Error; err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// Connect connects the user named name to service. No route connects a service
+// yet.
+func (s *WorkflowsServer) Connect(name, service string) {
+	s.t.Helper()
+	s.Exec(`INSERT INTO connections (user_id, service, access_token, refresh_token)
+		SELECT id, ?, 'access-secret', 'refresh-secret' FROM users WHERE username = ?`, service, name)
+}
+
+// Break marks every connection of the user named name as broken by reason.
+func (s *WorkflowsServer) Break(name, reason string) {
+	s.t.Helper()
+	s.Exec("UPDATE connections SET broken_reason = ? WHERE user_id = (SELECT id FROM users WHERE username = ?)", reason, name)
 }
 
 // As signs name up, confirms the account and logs it in, and returns a
@@ -54,9 +87,7 @@ func (s *WorkflowsServer) As(name string) http.Handler {
 	}
 	// The confirmation route belongs to another issue: the test sets the
 	// column it will set.
-	if err := s.db.Exec("UPDATE users SET confirmed_at = now() WHERE username = ?", name).Error; err != nil {
-		s.t.Fatal(err)
-	}
+	s.Exec("UPDATE users SET confirmed_at = now() WHERE username = ?", name)
 	logIn := fmt.Sprintf(`{"username":%q,"password":"password1"}`, name)
 	rec := Send(s.t, s.h, http.MethodPost, "/api/sessions", logIn, nil)
 	if rec.Code != http.StatusCreated {
@@ -87,8 +118,6 @@ func BobWithAWorkflow(t *testing.T) http.Handler {
 	s := NewWorkflowsServer(t)
 	h := s.As("bob")
 	CreateWorkflow(t, h)
-	if err := s.db.Exec("UPDATE workflows SET id = ?", StoredWorkflowID).Error; err != nil {
-		t.Fatal(err)
-	}
+	s.Exec("UPDATE workflows SET id = ?", StoredWorkflowID)
 	return h
 }

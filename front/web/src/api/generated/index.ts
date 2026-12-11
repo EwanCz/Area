@@ -1,4 +1,5 @@
 export * from './about/about';
+export * from './connections/connections';
 export * from './health/health';
 export * from './sessions/sessions';
 export * from './users/users';

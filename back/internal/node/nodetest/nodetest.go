@@ -5,6 +5,7 @@ package nodetest
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/node"
@@ -72,6 +73,28 @@ func Registry(t testing.TB) *node.Registry {
 		[]node.Service{{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}},
 		[]node.Node{opened, Reaction("send"), equals},
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// OAuth2Registry is Registry with two more services, "secure" and "vault",
+// that hold the same nodes and need the user to connect them.
+func OAuth2Registry(t testing.TB) *node.Registry {
+	t.Helper()
+	fake := Registry(t)
+	services, nodes := fake.Services(), fake.Nodes()
+	for _, id := range []string{"secure", "vault"} {
+		services = append(services, node.Service{ID: id, Name: id, Description: "Exists only in tests.", Auth: node.AuthOAuth2})
+		for _, n := range fake.Nodes() {
+			d := n.Definition()
+			_, name, _ := strings.Cut(d.Type, ".")
+			d.Type = id + "." + name
+			nodes = append(nodes, Fake{Def: d})
+		}
+	}
+	r, err := node.NewRegistry(services, nodes)
 	if err != nil {
 		t.Fatal(err)
 	}

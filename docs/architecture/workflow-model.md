@@ -42,8 +42,12 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 `engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing: no table of runs exists yet, and the job queue that calls it is not written.
 
+Before the first node, `Engine.Ready` checks that the user has a working connection to every OAuth2 service the workflow names (`Definition.OAuth2Services`: the trigger, the reactions, the condition and both branches). When one is missing or broken, the run ends `failed` with an error that wraps `connections.ErrBlocked` and names it, `workflow blocked: secure: connection.missing`, and no node runs, not even one before the node that needs the service. Nothing is stored and `enabled` does not change, so the workflow runs again once the user reconnects the service. The worker must set `Ready` to `connections.Store.Ready` when it calls the engine: with a nil `Ready`, nothing is checked.
+
+Every route that answers a workflow says so in `blockedBy`: one entry per service that blocks it, with the reason `connection.missing` or `connection.broken`, and `[]` when none does. It is computed at each request from the connections of the user, by the same `connections.Blocks` as the run, so the two cannot disagree. `TestADisconnectedServiceBlocksEveryWorkflowThatUsesIt` (`back/cmd/api/internal/routes/workflows/workflows_test.go`) follows four workflows through a disconnection, a broken connection and the reconnection.
+
 1. The trigger's data is kept as the keys of the step `trigger`; it is the first entry of `Result.Steps`.
-2. Each reaction runs in order. The registry gives the node's code, which receives its parameters and the user's credentials, and the keys it returns are kept under the step's id (`node_2`). A service with no account (`core`) gets no token; an OAuth2 service gets a function that asks the credential source, which fails with `ErrNoCredentialSource` when there is none.
+2. Each reaction runs in order. The registry gives the node's code, which receives its parameters and the user's credentials, and the keys it returns are kept under the step's id (`node_2`). A service with no account (`core`) gets no token; an OAuth2 service gets a function that asks the credential source for the token of the workflow's user, which fails with `ErrNoCredentialSource` when there is none.
 3. At the condition, the engine runs the node and reads the boolean it publishes under `result`: `true` runs `then`, `false` runs `else`, and that branch ends the run. `Result.Branch` says which was taken, even when it is empty, which succeeds.
 4. A node that fails, an unknown node type, a condition that publishes no boolean or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error and no keys, even if its node returned some; the steps after it are absent, so they never ran.
 
@@ -69,7 +73,13 @@ cd back
 go test -count=1 -v -run 'TestThenBranchTaken|TestElseBranchTaken|TestSecondNodeFailsThirdNeverRuns|TestConditionFailsNoBranch' ./internal/engine/
 ```
 
-Expected: four `--- PASS` lines then `ok  github.com/EwanCz/Area/back/internal/engine`. `TestThenBranchTaken` and `TestElseBranchTaken` check that the nodes of the other branch ran zero times; `TestSecondNodeFailsThirdNeverRuns` checks that the third node is never called and that the run is `failed`; `TestConditionFailsNoBranch` checks that a failing condition takes no branch. The other cases of the engine (no reaction, no condition, an empty chosen branch, an unknown type, a context cancelled before or between steps, tokens by auth mode) run with `go test -count=1 ./internal/engine/`.
+Expected: four `--- PASS` lines then `ok  github.com/EwanCz/Area/back/internal/engine`. `TestThenBranchTaken` and `TestElseBranchTaken` check that the nodes of the other branch ran zero times; `TestSecondNodeFailsThirdNeverRuns` checks that the third node is never called and that the run is `failed`; `TestConditionFailsNoBranch` checks that a failing condition takes no branch. The other cases of the engine (no reaction, no condition, an empty chosen branch, an unknown type, a context cancelled before or between steps, tokens by auth mode, a service that is not connected) run with `go test -count=1 ./internal/engine/`.
+
+```bash
+TEST_DATABASE_URL=… go test -count=1 -v -run 'TestABlockedWorkflow|TestAWorkflowOfADisconnectedService' ./internal/engine/
+```
+
+Expected: two `--- PASS` lines then `ok`. `TestABlockedWorkflowRunsNoNodeUntilItsServiceIsConnected` checks that a blocked run calls no node; `TestAWorkflowOfADisconnectedServiceFailsWithItsReason` runs a workflow while its service is connected, after it is disconnected, and once it is connected again. The second needs a database, and is skipped without `TEST_DATABASE_URL`.
 
 ```bash
 go test -count=1 -v -run 'TestExecute|TestValidate' ./internal/connectors/core/
