@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
-	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
@@ -19,12 +18,20 @@ import (
 // TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
 func newStore(t *testing.T) (*workflows.Store, uuid.UUID) {
 	t.Helper()
+	store, ids := newStoreWithUsers(t, "owner")
+	return store, ids[0]
+}
+
+// newStoreWithUsers returns a store on a database of its own, and the ids of
+// the users it creates there, one per name.
+func newStoreWithUsers(t *testing.T, names ...string) (*workflows.Store, []uuid.UUID) {
+	t.Helper()
 	db := dbtest.MigratedDB(t)
-	owner := users.User{Username: "owner", Email: "owner@example.com", PasswordHash: "not read by these tests"}
-	if err := users.NewStore(db).Create(t.Context(), &owner); err != nil {
-		t.Fatal(err)
+	ids := make([]uuid.UUID, len(names))
+	for i, name := range names {
+		ids[i] = dbtest.User(t, db, name)
 	}
-	return workflows.NewStore(db), owner.ID
+	return workflows.NewStore(db), ids
 }
 
 func step(id, typ string, params map[string]any) workflows.Step {

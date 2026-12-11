@@ -1,7 +1,8 @@
-h1:ncQTtkvV/GzBzVUtWu+4OO1O0qrb0yH8itRAKBUlDHY=
+h1:mjv7iDWQCDCIqw2hyVh1HmKLNOXOaNziLPDFqhepsPM=
 20261207132126_create_workflows.sql h1:Poyaf5nlxpO5act388W3VFbuPyqhuqUl7++2QuCipq0=
 20261207133705_river.sql h1:szyxe+thlFDLpgEZqhPhgBlz32vtAoUnwd8kDh3wCkA=
 20261207133706_river_pending.sql h1:p+Hx3FxaF70P9D1HO2dvehFlAMZLZHPy1PK+yuHb/q0=
 20261207174003_create_events.sql h1:s6VD61GXa7aX/q9RmVs4vEaiFlZzA35tS4CwR7jMaLI=
 20261208142405_create_users.sql h1:tgVLi3HA/IHaGkOvIbS1XDtzQ4opE8GtxvC2RFUfmDI=
 20261209151055_create_sessions.sql h1:nzwZ0qSn1h1HJJ/0gl3hWeHQ5t0gPRfvpafMIGdUqt0=
+20261210153125_create_connections.sql h1:nVx2HYVi/zZStD3ISkdyrtMBZl4q9vTA7TQpqEFjvvA=
