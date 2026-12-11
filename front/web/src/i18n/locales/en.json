@@ -42,6 +42,10 @@
         "unreadable": "The webhook body cannot be read.",
         "unavailable": "The event could not be stored. Try again later."
       },
+      "workflow": {
+        "not_found": "This workflow does not exist or is not yours.",
+        "invalid": "The workflow breaks a rule. Check its steps."
+      },
       "server": {
         "internal": "The server failed. Try again later."
       }

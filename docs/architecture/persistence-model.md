@@ -42,6 +42,31 @@ Owned by `back/internal/users`. One row per open session, created by `POST /api/
 - After a login (README), `docker compose exec db psql -U area -d area -c "SELECT encode(token_hash, 'hex'), expires_at - created_at FROM sessions"` shows 64 hexadecimal characters and `7 days`, while the cookie holds a 26-character token.
 - `TEST_DATABASE_URL=… go test -v -run 'LogIn|Authenticate|DeletingAUser' ./internal/users/` (from `back/`): only the hash is stored (`TestLogInOpensASessionOfSevenDaysStoringOnlyTheTokenHash`); an unknown, expired or ended session is refused (`TestAuthenticateRefusesAnUnknownAnExpiredOrAnEndedSession`); a login deletes only the expired sessions (`TestLogInRemovesTheExpiredSessionsOnly`); deleting a user ends their sessions (`TestDeletingAUserEndsItsSessions`).
 
+## `connections`
+
+Owned by `back/internal/connections`. One row per user and service, holding the OAuth2 tokens the product acts for the user with. Nothing inserts a row yet: connecting a service is planned, and so is refreshing its tokens.
+
+| Column | Type | Holds |
+|---|---|---|
+| `user_id` | `uuid` | the user, a foreign key to [`users`](#users); deleting a user deletes their connections (`ON DELETE CASCADE`) |
+| `service` | `text` | the service id, e.g. `github`; the primary key is `(user_id, service)`, so a user has one connection per service |
+| `access_token` | `text` | the token, in clear: whether to encrypt it is not decided yet |
+| `refresh_token` | `text` | `NULL` when the provider issued none |
+| `expires_at` | `timestamptz` | when the access token expires, `NULL` when it does not |
+| `scopes` | `text` | what the user granted |
+| `broken_reason` | `text` | `NULL` while the connection works, otherwise a code clients translate |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM when a row is inserted |
+
+The tokens never leave the back end: `Connection` leaves both out of its JSON.
+
+A connection works while `broken_reason` is `NULL`, is broken once it holds a code, and is gone once its row is deleted: `Store.Delete` deletes it and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). A token refresh must use `UPDATE`, never an upsert, or it could bring a deleted connection back.
+
+### Observe it
+
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the nine columns, the primary key and the foreign key.
+- `TEST_DATABASE_URL=… go test -v ./internal/connections/` (from `back/`): a user lists only their own connections (`TestListReturnsTheConnectionsOfItsUserSortedByService`), a delete returns the connection once (`TestDeleteReturnsTheConnectionItDeletedThenNothing`, `TestSimultaneousDeletesReturnTheConnectionOnce`) and never another user's (`TestDeleteLeavesTheConnectionOfAnotherUser`), and no token is encoded (`TestAConnectionIsEncodedWithoutItsTokens`).
+- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/connections/`: a disconnection revokes the token once (`TestDisconnectRevokesAndDeletesOnce`), and one whose revocation fails deletes the row and logs the failure (`TestARevocationThatFailsIsLoggedAndDisconnectsAnyway`).
+
 ## `workflows`
 
 Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON column, as n8n keeps a workflow ([n8n database structure](https://docs.n8n.io/hosting/databases/structure)).
@@ -55,7 +80,7 @@ Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON 
 | `definition` | `jsonb` | the shape of the workflow, below |
 | `created_at`, `updated_at` | `timestamptz` | filled by GORM from the back end's clock when `Store.Create` inserts the row; `now()` is only the default of a row inserted without them |
 
-An index on `user_id` serves "the workflows of a user". `Store.Get` reads a workflow by its id **and** its owner, so another user's workflow answers `ErrNotFound` like a missing one.
+An index on `user_id` serves "the workflows of a user". Every operation of `workflows.Store` names the owner in its SQL, never only the id: `Get`, `Replace` and `SetEnabled` answer `ErrNotFound` for another user's workflow as for a missing one, `Delete` deletes nothing and succeeds, and `List` returns the owner's workflows only, oldest first (`created_at`, then `id`), with how many the owner has in all.
 
 ### The definition
 
@@ -66,7 +91,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
   "trigger": {"id": "trigger", "type": "github.pull_request_opened", "params": {"repository": "EwanCz/Area"}},
   "reactions": [],
   "condition": {
-    "id": "node_1", "type": "core.equals", "params": {"left": "{{ trigger.base_branch }}", "right": "main"},
+    "id": "node_1", "type": "core.condition", "params": {"left": "{{ trigger.base_branch }}", "operator": "equals", "right": "main"},
     "then": [
       {"id": "node_2", "type": "gmail.send_email", "params": {"to": "me@example.com", "subject": "{{ trigger.title }}"}},
       {"id": "node_3", "type": "github.comment", "params": {"number": "{{ trigger.number }}", "text": "Thanks {{ trigger.author }}"}}
@@ -76,12 +101,12 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-The node types in this example are planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition` is registered; the `github.*` and `gmail.*` node types of this example are planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d workflows'` lists the seven columns above.
-- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`).
+- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`). `List` pages the owner's workflows and no one else's, from a user without workflow to an offset past the last one (`TestListPagesTheWorkflowsOfItsUserOldestFirst`); `Replace`, `SetEnabled` and `Delete` change nothing of another user's workflow (`TestReplaceChangesOnlyTheWorkflowOfItsUser`, `TestSetEnabledChangesOnlyTheWorkflowOfItsUser`, `TestDeleteRemovesOnlyTheWorkflowOfItsUser`).
 
 ## `events`
 

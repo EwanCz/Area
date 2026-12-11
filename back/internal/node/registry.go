@@ -23,6 +23,10 @@ type Service struct {
 	Auth        AuthMode
 }
 
+// ValidServiceID reports whether id can be the id of a service: a lowercase
+// letter, then lowercase letters, digits and _.
+func ValidServiceID(id string) bool { return namePattern.MatchString(id) }
+
 // ErrUnknownType is returned for a type id no node registered.
 var ErrUnknownType = errors.New("unknown node type")
 
@@ -43,7 +47,7 @@ func NewRegistry(services []Service, nodes []Node) (*Registry, error) {
 	known := make(map[string]bool, len(services))
 	for _, s := range services {
 		switch {
-		case !namePattern.MatchString(s.ID):
+		case !ValidServiceID(s.ID):
 			errs = append(errs, fmt.Errorf("service id %q is not lowercase letters, digits and _", s.ID))
 		case known[s.ID]:
 			errs = append(errs, fmt.Errorf("service %q is registered twice", s.ID))

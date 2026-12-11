@@ -13,11 +13,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EwanCz/Area/back/internal/api"
+	api "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/users"
+	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
 // shutdownTimeout bounds how long requests in flight may run once the process
@@ -56,7 +58,8 @@ func main() {
 	}
 
 	// A broken node type stops the start-up rather than a user's run.
-	if _, err := connectors.Registry(); err != nil {
+	nodes, err := connectors.Registry()
+	if err != nil {
 		slog.Error("node registry", "err", err)
 		os.Exit(1)
 	}
@@ -79,7 +82,11 @@ func main() {
 	accounts := users.NewStore(db)
 	accounts.RequireConfirmation = requireConfirmation
 	slog.Info("account confirmation", "required", accounts.RequireConfirmation)
-	if err := serve(ctx, ln, api.NewHandler(&api.Server{Receivers: receivers, Events: store, Users: accounts})); err != nil {
+	if err := serve(ctx, ln, api.NewHandler(&api.Server{
+		Receivers: receivers, Events: store, Users: accounts,
+		Workflows: workflows.NewStore(db), Nodes: nodes,
+		Connections: connections.NewStore(db), Revokers: connectors.Revokers(os.Getenv),
+	})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
 	}

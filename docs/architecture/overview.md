@@ -7,7 +7,7 @@ A service that pushes events calls `POST /api/webhooks/{service}`. The API check
 | You want to… | Look at |
 |---|---|
 | see the answers of the route | `back/openapi.yaml` |
-| change the order of the checks | `back/internal/api/webhooks.go` |
+| change the order of the checks | `back/cmd/api/internal/routes/webhooks/webhooks.go` |
 | read the webhooks of a service | `webhook.Receiver` (`back/internal/webhook`), implemented under `back/internal/connectors` |
 | change how an event is stored | `back/internal/events` |
 
@@ -20,4 +20,4 @@ Limits:
 - A save that takes more than 5 s (`saveTimeout`) is answered `503`.
 - GitHub signs the body only, not the `X-GitHub-Delivery` and `X-GitHub-Event` headers. The identity of an event is therefore read in the body (`pull_request.id`), so a signed body sent again under a new delivery id is still one event. What is not covered: a signed body is a valid request for as long as the secret does not change, so HTTPS between GitHub and the server is what keeps it from being captured. See [GitHub webhooks](github-webhooks.md#what-identifies-an-event).
 
-Observe it, from `back/`: `TEST_DATABASE_URL=… go test ./internal/api/ ./internal/events/ ./internal/connectors/...`. `TestWebhookAnswers` covers each refusal and both sides of the 5 MiB limit, `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` the duplicate, even under a new `X-GitHub-Delivery`, `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` the single transaction, and `go test ./cmd/api/` the slow body (`TestServeGivesUpOnABodyThatNeverEnds`).
+Observe it, from `back/`: `TEST_DATABASE_URL=… go test ./cmd/api/internal/... ./internal/events/ ./internal/connectors/...`. `TestWebhookAnswers` covers each refusal and both sides of the 5 MiB limit, `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` the duplicate, even under a new `X-GitHub-Delivery`, `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` the single transaction, and `go test ./cmd/api/` the slow body (`TestServeGivesUpOnABodyThatNeverEnds`).

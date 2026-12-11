@@ -42,6 +42,10 @@
         "unreadable": "Le corps du webhook est illisible.",
         "unavailable": "L'événement n'a pas pu être enregistré. Réessayez plus tard."
       },
+      "workflow": {
+        "not_found": "Ce workflow n'existe pas ou ne vous appartient pas.",
+        "invalid": "Le workflow ne respecte pas une règle. Vérifiez ses étapes."
+      },
       "server": {
         "internal": "Le serveur a échoué. Réessayez plus tard."
       }

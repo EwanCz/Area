@@ -1,4 +1,4 @@
-package api_test
+package webhooks_test
 
 import (
 	"context"
@@ -16,6 +16,8 @@ import (
 
 	"github.com/google/uuid"
 
+	server "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes/webhooks"
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/dbtest"
@@ -47,9 +49,9 @@ func (f *fakeStore) Save(ctx context.Context, e *events.Event) (bool, error) {
 	return true, nil
 }
 
-func handler(store api.EventStore) http.Handler {
+func handler(store webhooks.EventStore) http.Handler {
 	receivers := connectors.Receivers(func(string) string { return secret })
-	return api.NewHandler(&api.Server{Receivers: receivers, Events: store})
+	return server.NewHandler(&server.Server{Receivers: receivers, Events: store})
 }
 
 func sign(body string) string {
@@ -152,7 +154,7 @@ func TestAnUnreadablePayloadIsRefusedWithoutTheDecoderError(t *testing.T) {
 }
 
 func TestWithoutASecretTheWebhookIsNotFound(t *testing.T) {
-	h := api.NewHandler(&api.Server{Receivers: connectors.Receivers(func(string) string { return "" })})
+	h := server.NewHandler(&server.Server{Receivers: connectors.Receivers(func(string) string { return "" })})
 	if rec := deliver(h, "github", "ping", sign(`{}`), strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
