@@ -47,8 +47,6 @@ jobs:
               - 'back/go.mod'
               - 'back/go.sum'
               - 'back/migrations/**'
-              - 'front/web/package.json'
-              - 'front/web/package-lock.json'
               - '.github/workflows/checks.yaml'
 
   conventions:

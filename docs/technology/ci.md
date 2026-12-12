@@ -82,7 +82,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 ### Web dependencies: npm audit
 
 - **Options:** OSV-Scanner v2.7.1, one scanner for every lockfile; `npm audit`, built into npm.
-- **Choice:** `npm audit --audit-level=high` in the web job, right after `npm ci`, on every pull request that touches the web client, every push to `main` and every Monday.
+- **Choice:** `npm audit --audit-level=high` in the web job, right after `npm ci`, so it runs whenever that job does.
 - **Why:** Go keeps govulncheck, which reports only the flaws our code can reach; OSV-Scanner would add a second scanner for Go without that filter. `npm audit` needs nothing installed, and `--audit-level` sets "the minimum level of vulnerability for npm audit to exit with a non-zero exit code" ([npm docs](https://docs.npmjs.com/cli/v11/commands/npm-audit/)). The threshold is `high`: a `high` or `critical` advisory fails the pull request; `low` and `moderate` ones are printed only. Dev dependencies are included: they run in the CI and on every member's machine. Measured on 2026-12-12: `found 0 vulnerabilities`.
 - **What we give up:** a `moderate` advisory does not block; Dependabot's weekly pull requests still bring its fix.
 
@@ -124,7 +124,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 ### Docker images: hadolint and `docker compose build`
 
 - **Options:** `docker compose build`; `docker buildx bake` on `compose.yaml` with the GitHub Actions cache ([Docker docs](https://docs.docker.com/build/ci/github-actions/cache/)).
-- **Choice:** a `docker stack` job that runs hadolint 2.16.1 (its Docker image) on every tracked `Dockerfile`, then `docker compose --env-file .env.example build`. On a pull request it runs only when `compose.yaml`, `.env.example`, a `Dockerfile` or `.dockerignore`, `back/go.mod`, `back/go.sum`, `back/migrations/`, the web `package.json` or `package-lock.json`, or the workflow change; it always runs on `main` and every Monday.
+- **Choice:** a `docker stack` job that runs hadolint 2.16.1 (its Docker image) on every tracked `Dockerfile`, then `docker compose --env-file .env.example build`. On a pull request it runs only when a file that shapes the images changes (the `stack` filter of `checks.yaml`); it always runs on `main` and every Monday.
 - **Why:** the same command as the README. `compose.yaml` refuses to start without the `POSTGRES_*` variables (measured: `required variable POSTGRES_DB is missing a value`), so building with `.env.example` also fails when a required variable is missing from it. Bake would cache the layers between runs, but it is a second way to build that no member runs. hadolint's default threshold fails on any finding: on 2026-12-12 it refused `back/Dockerfile` twice, an unpinned `apk add git` (ignored on that line, with the reason) and `USER nobody` (now `USER 65534`, the same user by its uid, which Kubernetes' `runAsNonRoot` can check).
 - **What we give up:** no layer cache, so each run builds Atlas from source. A back-end change that builds with `go build` but not in the image is caught on `main`, not on its pull request.
 

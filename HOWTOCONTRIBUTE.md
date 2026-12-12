@@ -179,7 +179,7 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `docker compose --env-file .env.example build` |
 | no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
 
-The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, the Go module files, the migrations, the web `package*.json` or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
+The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 
