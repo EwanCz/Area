@@ -18,6 +18,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -54,6 +55,11 @@ func main() {
 	store, err := events.NewStore(db)
 	if err != nil {
 		slog.Error("event store", "err", err)
+		os.Exit(1)
+	}
+	runStore, err := runs.NewStore(db)
+	if err != nil {
+		slog.Error("run store", "err", err)
 		os.Exit(1)
 	}
 
@@ -96,7 +102,7 @@ func main() {
 	slog.Info("account confirmation", "required", accounts.RequireConfirmation)
 	if err := serve(ctx, ln, api.NewHandler(&api.Server{
 		Receivers: receivers, Events: store, Users: accounts,
-		Workflows: workflows.NewStore(db), Nodes: nodes,
+		Workflows: workflows.NewStore(db), Runs: runStore, Nodes: nodes,
 		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv),
 		OAuth2: oauth2Configs, ReturnURL: returnURL,
 	})); err != nil {

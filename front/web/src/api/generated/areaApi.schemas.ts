@@ -12,7 +12,7 @@
  * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
  * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
  * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
- * `connection.service_unknown` 422, or 404 when the path names the service,
+ * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
  * `server.internal` 500. A new code is added to this list before a handler answers it.
  */
 export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
@@ -37,6 +37,7 @@ export const ProblemCode = {
   CodeWorkflowNotFound: 'workflow.not_found',
   CodeWorkflowInvalid: 'workflow.invalid',
   CodeConnectionServiceUnknown: 'connection.service_unknown',
+  CodeRunNotFound: 'run.not_found',
   CodeServerInternal: 'server.internal',
 } as const;
 
@@ -74,7 +75,7 @@ export interface Problem {
      * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
      * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
      * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-     * `connection.service_unknown` 422, or 404 when the path names the service,
+     * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
      * `server.internal` 500. A new code is added to this list before a handler answers it.
      */
   code: ProblemCode;
@@ -202,6 +203,43 @@ export interface WorkflowPatch {
 export interface WorkflowPage {
   items: Workflow[];
   /** How many workflows the session's user has, on every page. */
+  total: number;
+}
+
+/**
+ * `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+ */
+export type RunStatus = typeof RunStatus[keyof typeof RunStatus];
+
+
+export const RunStatus = {
+  queued: 'queued',
+  running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+} as const;
+
+/**
+ * The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
+ */
+export type RunTriggerData = { [key: string]: unknown };
+
+export interface Run {
+  id: string;
+  workflowId: string;
+  /** `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`. */
+  status: RunStatus;
+  /** The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`. */
+  triggerData: RunTriggerData;
+  /** Why the run failed; only on a `failed` run. */
+  error?: string;
+  /** When the trigger fired and the run was recorded. */
+  createdAt: string;
+}
+
+export interface RunPage {
+  items: Run[];
+  /** How many runs the workflow has, on every page. */
   total: number;
 }
 
@@ -397,6 +435,20 @@ export type ListWorkflowsParams = {
   limit?: number;
   /**
    * How many workflows to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+   * @minimum 0
+   */
+  offset?: number;
+};
+
+export type ListWorkflowRunsParams = {
+  /**
+   * How many runs the page holds, from 1 to 100; 20 when left out.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
    * @minimum 0
    */
   offset?: number;

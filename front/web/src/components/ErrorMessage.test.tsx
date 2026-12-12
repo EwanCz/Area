@@ -1,17 +1,11 @@
 import { render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
-import { ApiError } from '../api/problem'
+import { describe, expect, it } from 'vitest'
+import { ProblemCode } from '../api/generated/areaApi.schemas'
+import { ApiError, readProblem } from '../api/problem'
 import i18n from '../i18n'
-import en from '../i18n/locales/en.json'
-import fr from '../i18n/locales/fr.json'
 import { ErrorMessage } from './ErrorMessage'
 
 describe('ErrorMessage', () => {
-  afterEach(() => {
-    i18n.addResourceBundle('en', 'translation', structuredClone(en), false, true)
-    i18n.addResourceBundle('fr', 'translation', structuredClone(fr), false, true)
-  })
-
   it('renders nothing when error is null or undefined', () => {
     const { container, rerender } = render(<ErrorMessage error={null} />)
     expect(container).toBeEmptyDOMElement()
@@ -20,55 +14,44 @@ describe('ErrorMessage', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('translates a known problem code in the active language', async () => {
-    i18n.addResource('en', 'translation', 'errors.codes.INVALID_CREDENTIALS', 'Wrong email or password.')
-    i18n.addResource('fr', 'translation', 'errors.codes.INVALID_CREDENTIALS', 'Email ou mot de passe incorrect.')
-
-    const error = new ApiError(401, {
-      title: 'Unauthorized',
-      detail: 'Raw server detail that must not be shown',
-      code: 'INVALID_CREDENTIALS',
-    })
+  it('translates a dotted code of the contract in the active language', async () => {
+    const response = new Response(
+      JSON.stringify({
+        status: 409,
+        code: 'user.username_taken',
+        detail: 'Raw server detail that must not be shown',
+      }),
+      { status: 409 },
+    )
+    const error = new ApiError(409, await readProblem(response))
 
     const { rerender } = render(<ErrorMessage error={error} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Wrong email or password.')
+    expect(screen.getByRole('alert')).toHaveTextContent('This username is already taken.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Raw server detail')
 
     await i18n.changeLanguage('fr')
     rerender(<ErrorMessage error={error} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Email ou mot de passe incorrect.')
+    expect(screen.getByRole('alert')).toHaveTextContent("Ce nom d'utilisateur est déjà pris.")
   })
 
-  it('falls back to the generic status message when the code is unknown or absent', () => {
-    const unknownCode = new ApiError(409, {
-      title: 'Conflict',
-      detail: 'Email already exists',
-      code: 'UNMAPPED_CODE',
-    })
-    const { rerender } = render(<ErrorMessage error={unknownCode} />)
+  it.each(['en', 'fr'])('has a %s translation for every code of the contract', (language) => {
+    for (const code of Object.values(ProblemCode)) {
+      expect(i18n.exists(`errors.codes.${code}`, { lng: language }), code).toBe(true)
+    }
+  })
+
+  it('falls back to the generic status message when the code is absent or outside the contract', async () => {
+    const outside = new Response(JSON.stringify({ code: 'user' }), { status: 409 })
+    const { rerender } = render(
+      <ErrorMessage error={new ApiError(409, await readProblem(outside))} />,
+    )
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The server could not complete the request (error 409). Try again later.',
     )
 
-    const noCode = new ApiError(500, { title: 'Internal Server Error' })
-    rerender(<ErrorMessage error={noCode} />)
+    rerender(<ErrorMessage error={new ApiError(500, { title: 'Internal Server Error' })} />)
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The server could not complete the request (error 500). Try again later.',
-    )
-  })
-
-  it('rejects dotted or empty server codes so they cannot traverse the translation tree', () => {
-    i18n.addResource('en', 'translation', 'errors.codes.nested.secret', 'Must not be looked up')
-
-    const dottedCode = new ApiError(400, { code: 'nested.secret' })
-    const { rerender } = render(<ErrorMessage error={dottedCode} />)
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'The server could not complete the request (error 400). Try again later.',
-    )
-
-    const emptyCode = new ApiError(400, { code: '' })
-    rerender(<ErrorMessage error={emptyCode} />)
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'The server could not complete the request (error 400). Try again later.',
     )
   })
 

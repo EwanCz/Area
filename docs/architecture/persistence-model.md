@@ -174,3 +174,26 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the seven columns above and the unique constraint.
 - `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.
+
+## `runs`
+
+Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. Nothing creates a run in the product yet: `runs.Store.Create` is ready for the worker that turns an event into runs, which is not written.
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `workflow_id` | `uuid` | the workflow, a foreign key to [`workflows`](#workflows); deleting a workflow deletes its runs (`ON DELETE CASCADE`) |
+| `user_id` | `uuid` | the owner of the workflow, a foreign key to [`users`](#users) (`ON DELETE CASCADE`) |
+| `event_id` | `uuid` | the event that started the run, a foreign key to [`events`](#events); `NULL` once that event is deleted (`ON DELETE SET NULL`) |
+| `trigger_data` | `jsonb` | the values the trigger published, copied from the event, so the history stays readable once the event is gone |
+| `status` | `text` | `queued`, `running`, `succeeded` or `failed` (`CHECK`); `Create` writes `queued` |
+| `error` | `text` | why a failed run failed; `NULL` otherwise |
+| `created_at` | `timestamptz` | set by the database at insert |
+
+`(event_id, workflow_id)` is unique, so an event starts each workflow once however many times its `process-event` job runs ([ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)); two runs without an event never collide, since PostgreSQL never finds two `NULL` equal. `Create` writes the row and its `run-workflow` job in one transaction, and the job holds `{"run_id": …}` only: the worker will read the rest from this table, so no trigger data travels through the queue. `Get` and `List` name the owner in their SQL, an index on `(workflow_id, created_at DESC, id DESC)` serves the history, newest first, and an index on `user_id` serves the cascade from `users`. Clients read the runs with `GET /api/workflows/{id}/runs` and `GET /api/runs/{id}` ([`openapi.yaml`](../../back/openapi.yaml)).
+
+### Observe it
+
+- `TEST_DATABASE_URL=… go test -v ./internal/runs/` (from `back/`): a run is recorded `queued` with one `run-workflow` job holding its id alone, still `available` and never attempted (`TestCreateRecordsAQueuedRunAndQueuesItsJobWithoutExecutingIt`); the same event starts a workflow once (`TestCreateStartsAWorkflowOncePerEvent`) and every workflow it matches once each (`TestCreateStartsEveryWorkflowOfAnEvent`); when the job cannot be queued no run is kept, and when the run cannot be written no job is (`TestCreateWritesNeitherTheRunNorTheJobAlone`); a run keeps its trigger data after its event is deleted and goes with its workflow (`TestARunOutlivesItsEventButNotItsWorkflow`); `List` pages from 0 runs to an offset past the last one, newest first (`TestListPagesTheRunsNewestFirst`), and shows nothing of another user (`TestListShowsNoRunOfAnotherUser`, `TestGetOnlyFindsTheRunsOfItsUser`).
+- `docker compose exec db psql -U area -d area -c '\d runs'` lists the eight columns, the three foreign keys, and four indexes: `runs_pkey`, `runs_event_id_workflow_id_key`, `runs_user_id_idx` and `runs_workflow_id_created_at_idx`.
+- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/runs/`: another user's run answers `404` `run.not_found` and the runs of their workflow `404` `workflow.not_found` (`TestAnotherUserSeesNeitherTheRunNorTheRunsOfTheWorkflow`); a workflow that never ran answers `{"items":[],"total":0}` (`TestListWorkflowRunsOfAWorkflowThatNeverRanIsEmpty`).

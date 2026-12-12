@@ -5,7 +5,6 @@ package workflows
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -23,13 +22,6 @@ import (
 // gives it.
 const workflowsPath = routes.BasePath + "/workflows/"
 
-// The page of GET /workflows: defaultPageSize when the client sets no limit,
-// at most maxPageSize, as back/openapi.yaml documents.
-const (
-	defaultPageSize = 20
-	maxPageSize     = 100
-)
-
 // Handler implements the operations on workflows.
 type Handler struct {
 	Store       *workflows.Store
@@ -38,17 +30,9 @@ type Handler struct {
 }
 
 func (h Handler) ListWorkflows(ctx context.Context, req api.ListWorkflowsRequestObject) (api.ListWorkflowsResponseObject, error) {
-	limit, offset := defaultPageSize, 0
-	if req.Params.Limit != nil {
-		limit = *req.Params.Limit
-	}
-	if req.Params.Offset != nil {
-		offset = *req.Params.Offset
-	}
-	// The generated code checks the type of a parameter, not its range.
-	if limit < 1 || limit > maxPageSize || offset < 0 {
-		return nil, problem.New(http.StatusBadRequest, api.CodeRequestInvalidParameter,
-			fmt.Sprintf("limit is 1 to %d, and offset 0 or more.", maxPageSize))
+	limit, offset, err := routes.Page(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return nil, err
 	}
 	connected, err := h.connected(ctx)
 	if err != nil {
@@ -90,7 +74,7 @@ func (h Handler) GetWorkflow(ctx context.Context, req api.GetWorkflowRequestObje
 	}
 	w, err := h.Store.Get(ctx, session.Caller(ctx).ID, req.Id)
 	if err != nil {
-		return nil, workflowError(err, req.Id)
+		return nil, Error(err, req.Id)
 	}
 	return api.GetWorkflow200JSONResponse(h.workflowBody(w, connected)), nil
 }
@@ -105,7 +89,7 @@ func (h Handler) ReplaceWorkflow(ctx context.Context, req api.ReplaceWorkflowReq
 	}
 	w, err := h.Store.Replace(ctx, session.Caller(ctx).ID, req.Id, req.Body.Name, req.Body.Definition)
 	if err != nil {
-		return nil, workflowError(err, req.Id)
+		return nil, Error(err, req.Id)
 	}
 	return api.ReplaceWorkflow200JSONResponse(h.workflowBody(w, connected)), nil
 }
@@ -123,7 +107,7 @@ func (h Handler) UpdateWorkflow(ctx context.Context, req api.UpdateWorkflowReque
 		w, err = h.Store.Get(ctx, session.Caller(ctx).ID, req.Id)
 	}
 	if err != nil {
-		return nil, workflowError(err, req.Id)
+		return nil, Error(err, req.Id)
 	}
 	return api.UpdateWorkflow200JSONResponse(h.workflowBody(w, connected)), nil
 }
@@ -155,9 +139,9 @@ func (h Handler) checkWorkflow(name string, d workflows.Definition) error {
 	return problem.New(http.StatusUnprocessableEntity, api.CodeWorkflowInvalid, "The workflow breaks a rule.", fields...)
 }
 
-// workflowError turns workflows.ErrNotFound into its 404, and leaves any
-// other error to answer 500.
-func workflowError(err error, id uuid.UUID) error {
+// Error turns workflows.ErrNotFound for the workflow id into its 404, and
+// leaves any other error to answer 500.
+func Error(err error, id uuid.UUID) error {
 	if errors.Is(err, workflows.ErrNotFound) {
 		return problem.New(http.StatusNotFound, api.CodeWorkflowNotFound, "You have no workflow "+id.String()+".")
 	}

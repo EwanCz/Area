@@ -1,7 +1,6 @@
 package workflows_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -19,16 +18,7 @@ import (
 func create(t *testing.T, h http.Handler) api.Workflow {
 	t.Helper()
 	rec := apitest.CreateWorkflow(t, h)
-	return decode[api.Workflow](t, rec.Body.String())
-}
-
-func decode[T any](t *testing.T, body string) T {
-	t.Helper()
-	var v T
-	if err := json.Unmarshal([]byte(body), &v); err != nil {
-		t.Fatalf("decoding %s: %v", body, err)
-	}
-	return v
+	return apitest.Decode[api.Workflow](t, rec.Body.String())
 }
 
 func TestCreateThenReadAWorkflow(t *testing.T) {
@@ -38,7 +28,7 @@ func TestCreateThenReadAWorkflow(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d; body %s", rec.Code, rec.Body)
 	}
-	created := decode[api.Workflow](t, rec.Body.String())
+	created := apitest.Decode[api.Workflow](t, rec.Body.String())
 	if loc := rec.Header().Get("Location"); loc != apitest.WorkflowsPath+"/"+created.Id.String() {
 		t.Errorf("Location = %q, want /api/workflows/%s", loc, created.Id)
 	}
@@ -47,7 +37,7 @@ func TestCreateThenReadAWorkflow(t *testing.T) {
 	}
 
 	rec = apitest.Send(t, h, http.MethodGet, apitest.WorkflowsPath+"/"+created.Id.String(), "", nil)
-	if rec.Code != http.StatusOK || decode[api.Workflow](t, rec.Body.String()).Name != "Mail me" {
+	if rec.Code != http.StatusOK || apitest.Decode[api.Workflow](t, rec.Body.String()).Name != "Mail me" {
 		t.Errorf("GET: status = %d; body %s", rec.Code, rec.Body)
 	}
 }
@@ -77,13 +67,13 @@ func TestAnotherUserCanNeitherReadChangeNorDeleteAWorkflow(t *testing.T) {
 		}
 	}
 	rec := apitest.Send(t, eve, http.MethodGet, apitest.WorkflowsPath, "", nil)
-	if page := decode[api.WorkflowPage](t, rec.Body.String()); page.Total != 0 || len(page.Items) != 0 {
+	if page := apitest.Decode[api.WorkflowPage](t, rec.Body.String()); page.Total != 0 || len(page.Items) != 0 {
 		t.Errorf("eve lists %+v, want nothing", page)
 	}
 
 	// After all of eve's requests, bob's workflow is as he created it.
 	rec = apitest.Send(t, bob, http.MethodGet, path, "", nil)
-	if got := decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Name != "Mail me" || got.Enabled {
+	if got := apitest.Decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Name != "Mail me" || got.Enabled {
 		t.Errorf("bob reads status %d, %+v; want Mail me, disabled", rec.Code, got)
 	}
 }
@@ -121,7 +111,7 @@ func TestListPagesTheWorkflows(t *testing.T) {
 			t.Errorf("%s: status = %d, want 200; body %s", name, rec.Code, rec.Body)
 			continue
 		}
-		page := decode[api.WorkflowPage](t, rec.Body.String())
+		page := apitest.Decode[api.WorkflowPage](t, rec.Body.String())
 		if len(page.Items) != c.wantItems || page.Total != 3 {
 			t.Errorf("%s: %d items, total %d; want %d items, total 3", name, len(page.Items), page.Total, c.wantItems)
 		}
@@ -160,7 +150,7 @@ func TestAnInvalidWorkflowIsRefusedWithEachRuleItBreaks(t *testing.T) {
 		}
 	}
 	rec := apitest.Send(t, h, http.MethodGet, apitest.WorkflowsPath, "", nil)
-	if page := decode[api.WorkflowPage](t, rec.Body.String()); page.Total != 1 || page.Items[0].Name != "Mail me" {
+	if page := apitest.Decode[api.WorkflowPage](t, rec.Body.String()); page.Total != 1 || page.Items[0].Name != "Mail me" {
 		t.Errorf("after the refusals the workflows are %+v; want only the one created, unchanged", page)
 	}
 }
@@ -196,7 +186,7 @@ func TestReplaceKeepsWhetherTheWorkflowIsEnabled(t *testing.T) {
 	apitest.Send(t, h, http.MethodPatch, path, `{"enabled":true}`, nil)
 	replaced := strings.Replace(apitest.ValidWorkflow, "Mail me", "Mail me twice", 1)
 	rec := apitest.Send(t, h, http.MethodPut, path, replaced, nil)
-	if got := decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Name != "Mail me twice" || !got.Enabled {
+	if got := apitest.Decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Name != "Mail me twice" || !got.Enabled {
 		t.Errorf("PUT: status = %d, %+v; want the new name, still enabled", rec.Code, got)
 	}
 }
@@ -212,7 +202,7 @@ func TestPatchSetsTheStateItIsGiven(t *testing.T) {
 		want bool
 	}{{`{"enabled":true}`, true}, {`{"enabled":true}`, true}, {`{}`, true}, {`{"enabled":false}`, false}} {
 		rec := apitest.Send(t, h, http.MethodPatch, path, c.body, nil)
-		if got := decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Enabled != c.want {
+		if got := apitest.Decode[api.Workflow](t, rec.Body.String()); rec.Code != http.StatusOK || got.Enabled != c.want {
 			t.Errorf("PATCH %s: status = %d, enabled %v; want %v", c.body, rec.Code, got.Enabled, c.want)
 		}
 	}
@@ -248,7 +238,7 @@ func blocks(t *testing.T, h http.Handler) map[string]string {
 		t.Fatalf("list: status = %d; body %s", rec.Code, rec.Body)
 	}
 	got := map[string]string{}
-	for _, w := range decode[api.WorkflowPage](t, rec.Body.String()).Items {
+	for _, w := range apitest.Decode[api.WorkflowPage](t, rec.Body.String()).Items {
 		var list []string
 		for _, b := range w.BlockedBy {
 			list = append(list, b.Service+": "+string(b.Reason))
@@ -298,10 +288,10 @@ func TestEveryRouteShowsWhatBlocksAWorkflow(t *testing.T) {
 	t.Parallel()
 	bob := apitest.ServeWorkflows(t, server.Server{Nodes: nodetest.OAuth2Registry(t)}).As("bob")
 	rec := apitest.Send(t, bob, http.MethodPost, apitest.WorkflowsPath, workflow("w", "secure"), nil)
-	path := apitest.WorkflowsPath + "/" + decode[api.Workflow](t, rec.Body.String()).Id.String()
+	path := apitest.WorkflowsPath + "/" + apitest.Decode[api.Workflow](t, rec.Body.String()).Id.String()
 	check := func(route string, body string, enabled bool) {
 		t.Helper()
-		w := decode[api.Workflow](t, body)
+		w := apitest.Decode[api.Workflow](t, body)
 		if len(w.BlockedBy) != 1 || w.BlockedBy[0].Service != "secure" || w.BlockedBy[0].Reason != "connection.missing" || w.Enabled != enabled {
 			t.Errorf("%s answers %s; want blocked by secure, enabled %v", route, body, enabled)
 		}
@@ -348,7 +338,7 @@ func TestAFailureToReadTheConnectionsSavesNothing(t *testing.T) {
 	}
 	s.Exec("ALTER TABLE hidden RENAME TO connections")
 	rec := apitest.Send(t, bob, http.MethodGet, apitest.WorkflowsPath, "", nil)
-	page := decode[api.WorkflowPage](t, rec.Body.String())
+	page := apitest.Decode[api.WorkflowPage](t, rec.Body.String())
 	if page.Total != 1 || page.Items[0].Name != "Mail me" || page.Items[0].Enabled {
 		t.Errorf("after the failures the workflows are %+v; want Mail me only, disabled", page)
 	}

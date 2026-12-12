@@ -46,6 +46,7 @@ Easier:
 - No relay to write, and no event left without its job.
 - Backing up the database also backs up the pending jobs.
 - The length of the queue is a query on `river_job`.
+- A queue that cannot be reached is a database that cannot be reached: a run and its `run-workflow` job are written in one transaction, like an event and its `process-event` job, so a failure writes neither. No run is left `queued` without its job, so none needs queueing again at start-up (`TestCreateWritesNeitherTheRunNorTheJobAlone`).
 
 Harder:
 
@@ -71,3 +72,4 @@ The CI runs it against a PostgreSQL service. The API queues a `process-event` jo
 ## Revisions
 
 - 2026-12-07 – First version.
+- 2026-12-10 – A run and its job are written in one transaction: a queue that cannot be reached leaves no run behind, so nothing is queued again at start-up.

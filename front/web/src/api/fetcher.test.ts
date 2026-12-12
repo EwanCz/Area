@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { apiFetch } from './fetcher'
 import { getHealth } from './generated/health/health'
 import { ApiError, readProblem } from './problem'
@@ -7,21 +7,22 @@ describe('readProblem', () => {
   it('parses an RFC 9457 problem document with the code extension', async () => {
     const response = new Response(
       JSON.stringify({
-        type: 'https://area.example/problems/unauthorized',
+        type: 'urn:area:problem:auth.session_required',
         title: 'Unauthorized',
         status: 401,
         detail: 'Session expired',
-        code: 'AUTH_SESSION_EXPIRED',
+        code: 'auth.session_required',
       }),
       { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
     )
 
     await expect(readProblem(response)).resolves.toEqual({
-      type: 'https://area.example/problems/unauthorized',
+      type: 'urn:area:problem:auth.session_required',
       title: 'Unauthorized',
       status: 401,
       detail: 'Session expired',
-      code: 'AUTH_SESSION_EXPIRED',
+      code: 'auth.session_required',
+      errors: undefined,
     })
   })
 
@@ -50,6 +51,7 @@ describe('readProblem', () => {
         status: '422',
         detail: ['not a string'],
         code: 42,
+        errors: 'not a list',
       }),
       { status: 422 },
     )
@@ -60,15 +62,44 @@ describe('readProblem', () => {
       status: undefined,
       detail: undefined,
       code: undefined,
+      errors: undefined,
     })
+  })
+
+  it.each(['nested.secret', 'AUTH_SESSION_EXPIRED', '', 'user'])(
+    'drops the code %j, which the contract does not list',
+    async (code) => {
+      const response = new Response(JSON.stringify({ status: 400, code }), { status: 400 })
+
+      expect((await readProblem(response)).code).toBeUndefined()
+    },
+  )
+
+  it('keeps each refused field and drops the entries without a detail', async () => {
+    const response = new Response(
+      JSON.stringify({
+        status: 422,
+        code: 'user.invalid',
+        errors: [
+          { field: 'password', detail: 'is 8 to 64 characters' },
+          { step: 'node_1', detail: 'is required' },
+          { field: 'email' },
+          'not an object',
+          { field: 3, detail: 'has a field of the wrong type' },
+        ],
+      }),
+      { status: 422 },
+    )
+
+    expect((await readProblem(response)).errors).toEqual([
+      { field: 'password', step: undefined, detail: 'is 8 to 64 characters' },
+      { field: undefined, step: 'node_1', detail: 'is required' },
+      { field: undefined, step: undefined, detail: 'has a field of the wrong type' },
+    ])
   })
 })
 
 describe('apiFetch and generated client', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it('calls GET /api/health through the generated client and returns the typed body', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
@@ -107,7 +138,7 @@ describe('apiFetch and generated client', () => {
         JSON.stringify({
           title: 'Service Unavailable',
           status: 503,
-          code: 'DEPENDENCY_DOWN',
+          code: 'server.internal',
         }),
         { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
       ),
@@ -123,7 +154,8 @@ describe('apiFetch and generated client', () => {
       title: 'Service Unavailable',
       status: 503,
       detail: undefined,
-      code: 'DEPENDENCY_DOWN',
+      code: 'server.internal',
+      errors: undefined,
     })
   })
 

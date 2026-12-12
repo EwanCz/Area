@@ -12,13 +12,14 @@ import (
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/database/querylog"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/migrations"
-	"github.com/google/uuid"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 // Revision is a row of Atlas's table of applied migrations.
@@ -187,4 +188,30 @@ func Close(db *gorm.DB) {
 	if sqlDB, err := db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
+}
+
+// Count returns the number query counts in db, failing t if it cannot.
+func Count(t testing.TB, db *gorm.DB, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := db.Raw(query, args...).Scan(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Users signs up one user per name in db, whose password no test reads, and
+// returns their ids in the order of names.
+func Users(t testing.TB, db *gorm.DB, names ...string) []uuid.UUID {
+	t.Helper()
+	store := users.NewStore(db)
+	ids := make([]uuid.UUID, len(names))
+	for i, name := range names {
+		u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by these tests"}
+		if err := store.Create(t.Context(), &u); err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = u.ID
+	}
+	return ids
 }
