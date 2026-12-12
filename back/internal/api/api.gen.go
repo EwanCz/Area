@@ -143,6 +143,7 @@ const (
 	CodeRequestInvalidParameter  ProblemCode = "request.invalid_parameter"
 	CodeRequestMalformed         ProblemCode = "request.malformed"
 	CodeRouteNotFound            ProblemCode = "route.not_found"
+	CodeRunNotFound              ProblemCode = "run.not_found"
 	CodeServerInternal           ProblemCode = "server.internal"
 	CodeUserEmailTaken           ProblemCode = "user.email_taken"
 	CodeUserInvalid              ProblemCode = "user.invalid"
@@ -175,6 +176,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case CodeRouteNotFound:
 		return true
+	case CodeRunNotFound:
+		return true
 	case CodeServerInternal:
 		return true
 	case CodeUserEmailTaken:
@@ -196,6 +199,30 @@ func (e ProblemCode) Valid() bool {
 	case CodeWorkflowInvalid:
 		return true
 	case CodeWorkflowNotFound:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunStatus.
+const (
+	Failed    RunStatus = "failed"
+	Queued    RunStatus = "queued"
+	Running   RunStatus = "running"
+	Succeeded RunStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the RunStatus enum.
+func (e RunStatus) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Queued:
+		return true
+	case Running:
+		return true
+	case Succeeded:
 		return true
 	default:
 		return false
@@ -380,7 +407,7 @@ type Problem struct {
 	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 	// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 	// `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-	// `connection.service_unknown` 422, or 404 when the path names the service,
+	// `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
 	// `server.internal` 500. A new code is added to this list before a handler answers it.
 	//
 	//
@@ -417,7 +444,7 @@ type Problem struct {
 // `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 // `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 // `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-// `connection.service_unknown` 422, or 404 when the path names the service,
+// `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
 // `server.internal` 500. A new code is added to this list before a handler answers it.
 //
 // Example: route.not_found
@@ -439,6 +466,34 @@ type ProblemField struct {
 	//
 	// Example: node_1
 	Step *string `json:"step,omitempty"`
+}
+
+// Run defines model for Run.
+type Run struct {
+	// CreatedAt When the trigger fired and the run was recorded.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Error Why the run failed; only on a `failed` run.
+	Error *string            `json:"error,omitempty"`
+	Id    openapi_types.UUID `json:"id"`
+
+	// Status `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+	Status RunStatus `json:"status"`
+
+	// TriggerData The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
+	TriggerData map[string]any     `json:"triggerData"`
+	WorkflowId  openapi_types.UUID `json:"workflowId"`
+}
+
+// RunStatus `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+type RunStatus string
+
+// RunPage defines model for RunPage.
+type RunPage struct {
+	Items []Run `json:"items"`
+
+	// Total How many runs the workflow has, on every page.
+	Total int `json:"total"`
 }
 
 // Session defines model for Session.
@@ -618,6 +673,15 @@ type ListWorkflowsParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListWorkflowRunsParams defines parameters for ListWorkflowRuns.
+type ListWorkflowRunsParams struct {
+	// Limit How many runs the page holds, from 1 to 100; 20 when left out.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // StartConnectionJSONRequestBody defines body for StartConnection for application/json ContentType.
 type StartConnectionJSONRequestBody = ConnectionInput
 
@@ -656,6 +720,9 @@ type ServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetRun Read a run
+	// (GET /runs/{id})
+	GetRun(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// CreateSession Log in with a username and a password
 	// (POST /sessions)
 	CreateSession(w http.ResponseWriter, r *http.Request)
@@ -689,6 +756,9 @@ type ServerInterface interface {
 	// ReplaceWorkflow Replace the name and the definition of a workflow
 	// (PUT /workflows/{id})
 	ReplaceWorkflow(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListWorkflowRuns List the runs of a workflow
+	// (GET /workflows/{id}/runs)
+	ListWorkflowRuns(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListWorkflowRunsParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -841,6 +911,32 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRun operation middleware
+func (siw *ServerInterfaceWrapper) GetRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRun(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1117,6 +1213,61 @@ func (siw *ServerInterfaceWrapper) ReplaceWorkflow(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkflowRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflowRuns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkflowRunsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflowRuns(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1249,6 +1400,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{id}", wrapper.GetWorkflow)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/workflows/{id}", wrapper.UpdateWorkflow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/workflows/{id}", wrapper.ReplaceWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{id}/runs", wrapper.ListWorkflowRuns)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}", wrapper.GetRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections", wrapper.ListConnections)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/connections", wrapper.StartConnection)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/connections/{service}", wrapper.DeleteConnection)
@@ -1568,6 +1721,90 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetRunResponseObject interface {
+	VisitGetRunResponse(w http.ResponseWriter) error
+}
+
+type GetRun200JSONResponse Run
+
+func (response GetRun200JSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRun400ApplicationProblemPlusJSONResponse struct {
+	InvalidParameterApplicationProblemPlusJSONResponse
+}
+
+func (response GetRun400ApplicationProblemPlusJSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InvalidParameterApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRun401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRun401ApplicationProblemPlusJSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRun404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetRun404ApplicationProblemPlusJSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRun500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetRun500ApplicationProblemPlusJSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2466,6 +2703,93 @@ func (response ReplaceWorkflow500ApplicationProblemPlusJSONResponse) VisitReplac
 	return err
 }
 
+type ListWorkflowRunsRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListWorkflowRunsParams
+}
+
+type ListWorkflowRunsResponseObject interface {
+	VisitListWorkflowRunsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflowRuns200JSONResponse RunPage
+
+func (response ListWorkflowRuns200JSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowRuns400ApplicationProblemPlusJSONResponse struct {
+	InvalidParameterApplicationProblemPlusJSONResponse
+}
+
+func (response ListWorkflowRuns400ApplicationProblemPlusJSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InvalidParameterApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowRuns401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListWorkflowRuns401ApplicationProblemPlusJSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowRuns404ApplicationProblemPlusJSONResponse struct {
+	WorkflowNotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListWorkflowRuns404ApplicationProblemPlusJSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.WorkflowNotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowRuns500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListWorkflowRuns500ApplicationProblemPlusJSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAbout Services + Nodes informations
@@ -2486,6 +2810,9 @@ type StrictServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// GetRun Read a run
+	// (GET /runs/{id})
+	GetRun(ctx context.Context, request GetRunRequestObject) (GetRunResponseObject, error)
 	// CreateSession Log in with a username and a password
 	// (POST /sessions)
 	CreateSession(ctx context.Context, request CreateSessionRequestObject) (CreateSessionResponseObject, error)
@@ -2519,6 +2846,9 @@ type StrictServerInterface interface {
 	// ReplaceWorkflow Replace the name and the definition of a workflow
 	// (PUT /workflows/{id})
 	ReplaceWorkflow(ctx context.Context, request ReplaceWorkflowRequestObject) (ReplaceWorkflowResponseObject, error)
+	// ListWorkflowRuns List the runs of a workflow
+	// (GET /workflows/{id}/runs)
+	ListWorkflowRuns(ctx context.Context, request ListWorkflowRunsRequestObject) (ListWorkflowRunsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2712,6 +3042,32 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRun operation middleware
+func (sh *strictHandler) GetRun(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetRunRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRun(ctx, request.(GetRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunResponseObject); ok {
+		if err := validResponse.VisitGetRunResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3027,6 +3383,33 @@ func (sh *strictHandler) ReplaceWorkflow(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplaceWorkflowResponseObject); ok {
 		if err := validResponse.VisitReplaceWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkflowRuns operation middleware
+func (sh *strictHandler) ListWorkflowRuns(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListWorkflowRunsParams) {
+	var request ListWorkflowRunsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflowRuns(ctx, request.(ListWorkflowRunsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflowRuns")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowRunsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowRunsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

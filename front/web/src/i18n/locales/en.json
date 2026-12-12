@@ -49,6 +49,9 @@
       "connection": {
         "service_unknown": "This service cannot be connected on this server."
       },
+      "run": {
+        "not_found": "This run does not exist or is not yours."
+      },
       "server": {
         "internal": "The server failed. Try again later."
       }

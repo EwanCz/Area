@@ -49,6 +49,9 @@
       "connection": {
         "service_unknown": "Ce service ne peut pas être connecté sur ce serveur."
       },
+      "run": {
+        "not_found": "Cette exécution n'existe pas ou ne vous appartient pas."
+      },
       "server": {
         "internal": "Le serveur a échoué. Réessayez plus tard."
       }

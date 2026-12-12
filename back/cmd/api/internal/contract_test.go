@@ -279,6 +279,18 @@ var documentedCases = []contractCase{
 	sessionCase("disconnecting a service", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", bobWithABrokenConnection, http.StatusNoContent),
 	sessionCase("disconnecting without a session", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("disconnecting while the database fails", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", failingDatabase, http.StatusInternalServerError),
+
+	sessionCase("the runs of a workflow", http.MethodGet, storedWorkflowRuns, "", apitest.BobWithARun, http.StatusOK),
+	refusedCase("a page of no run", http.MethodGet, storedWorkflowRuns+"?limit=0", "", apitest.BobWithAWorkflow),
+	sessionCase("the runs without a session", http.MethodGet, storedWorkflowRuns, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("the runs of a workflow the user does not have", http.MethodGet, storedWorkflowRuns, "", apitest.AsBob, http.StatusNotFound),
+	sessionCase("the runs while the database fails", http.MethodGet, storedWorkflowRuns, "", failingDatabase, http.StatusInternalServerError),
+
+	sessionCase("a run of the user", http.MethodGet, storedRun, "", apitest.BobWithARun, http.StatusOK),
+	refusedCase("a run id that is not a UUID", http.MethodGet, routes.BasePath+"/runs/not-a-uuid", "", apitest.NoDatabase),
+	sessionCase("a run without a session", http.MethodGet, storedRun, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("a run the user does not have", http.MethodGet, storedRun, "", apitest.BobWithAWorkflow, http.StatusNotFound),
+	sessionCase("a run while the database fails", http.MethodGet, storedRun, "", failingDatabase, http.StatusInternalServerError),
 }
 
 // bobWithABrokenConnection serves bob, logged in, whose connection to the
@@ -306,8 +318,10 @@ func bobWhoCanConnectGitHub(t *testing.T) http.Handler {
 
 // The paths of the workflow cases.
 const (
-	storedWorkflow = apitest.WorkflowsPath + "/" + apitest.StoredWorkflowID
-	notAWorkflowID = apitest.WorkflowsPath + "/not-a-uuid"
+	storedWorkflow     = apitest.WorkflowsPath + "/" + apitest.StoredWorkflowID
+	notAWorkflowID     = apitest.WorkflowsPath + "/not-a-uuid"
+	storedWorkflowRuns = storedWorkflow + "/runs"
+	storedRun          = routes.BasePath + "/runs/" + apitest.StoredRunID
 )
 
 // unknownNodeWorkflow is a workflow the description allows and the server
