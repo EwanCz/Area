@@ -23,7 +23,7 @@ Each need below says why AREA has it, what each option does, and the option prop
 
 | Criterion | Why it matters here | How it was measured |
 |---|---|---|
-| Security | The client renders data from third-party services (email subjects, issue titles), so it must not turn them into HTML; its dependencies must be audited | Documentation read; `npm audit` must run in the CI once the project exists |
+| Security | The client renders data from third-party services (email subjects, issue titles), so it must not turn them into HTML; its dependencies must be audited | Documentation read; `npm audit` runs in the CI ([`ci.md`](ci.md#web-dependencies-npm-audit)) |
 | Fit with the requirements | Builder, WCAG AA, two languages, no full-stack framework | Documentation read; proofs of concept not done yet |
 | Team knowledge and learning curve | Several members work on the client against the same contract | Not measured yet: must be asked to the team |
 | Ecosystem and maintenance | The project lasts several months and the libraries must stay maintained | Documentation and repositories read |
