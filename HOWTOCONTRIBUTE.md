@@ -25,9 +25,30 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one). Both also need `TOKEN_ENCRYPTION_KEY`, which `openssl rand -base64 32` generates. `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result.
 
 For the web client, the commands that install its dependencies, start its development server and build its bundle are in the [README](README.md#the-web-client). After changing `back/openapi.yaml`, regenerate the typed API client with `cd front/web && npm run generate` and commit `front/web/src/api/generated/`. The `mobile` target is still a placeholder.
+
+### Working with Claude Code
+
+The repository ships a shared Claude Code setup: `.claude/` (instructions in `CLAUDE.md`, rules, skills, the `reviewer` agent, hooks, `settings.json`) and `.mcp.json`. Claude Code reads it on its own when started at the root of the repository. You need three more tools for it:
+
+- `jq`, which the hooks of `.claude/hooks/` use to read what Claude is about to run. Without it, a hook fails and checks nothing.
+- `gopls`, for the `gopls-lsp` plugin that `settings.json` enables: `go install golang.org/x/tools/gopls@latest`.
+- `typescript-language-server`, for the `typescript-lsp` plugin, which reads the web client: `npm install -g typescript-language-server typescript`.
+
+On the first start, Claude Code asks you to approve the Linear MCP server of `.mcp.json`, which the `linear-issues` skill needs.
+
+The hooks act on what Claude runs, never on your own terminal:
+
+| Hook | What it does |
+|---|---|
+| `guard-git.sh`, before each shell command | refuses a `git commit` on `main` or on a detached HEAD, and any git command with `--no-verify`; the branch is read in the folder the commit runs in (`git -C <dir>` or a leading `cd <dir>`), else in the repository root, so a commit in a worktree on another branch goes through |
+| `gofmt-edited-file.sh`, after each file edit | runs `gofmt -w` on the file when it is a Go file |
+
+Observe it: `echo '{"tool_input":{"command":"git push --no-verify"}}' | .claude/hooks/guard-git.sh | jq -r .hookSpecificOutput.permissionDecision` prints `deny`; with `"git status"` as the command, the hook prints nothing, which lets the command run.
+
+`settings.json` also stops Claude from reading `.env` files with its Read tool. A command such as `cat .env` run through its shell is not blocked.
 
 ## Repository layout
 

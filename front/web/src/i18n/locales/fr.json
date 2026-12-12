@@ -46,6 +46,9 @@
         "not_found": "Ce workflow n'existe pas ou ne vous appartient pas.",
         "invalid": "Le workflow ne respecte pas une règle. Vérifiez ses étapes."
       },
+      "run": {
+        "not_found": "Cette exécution n'existe pas ou ne vous appartient pas."
+      },
       "server": {
         "internal": "Le serveur a échoué. Réessayez plus tard."
       }

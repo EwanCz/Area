@@ -59,13 +59,21 @@ func TestAPIRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
 func TestAPIStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 
-	res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url)
+	res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url, "TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey)
 
 	if res.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", res.ExitCode, res.Output)
 	}
 	if !strings.Contains(res.Output, "api stopped") {
 		t.Fatalf("output should end with the stop line:\n%s", res.Output)
+	}
+}
+
+func TestAPIRefusesToStartWithoutTheKeyOfTheTokens(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	res := maintest.Exit(t, freePort, "DATABASE_URL="+url)
+	if res.ExitCode != 1 || !strings.Contains(res.Output, "TOKEN_ENCRYPTION_KEY") || strings.Contains(res.Output, "api listening") {
+		t.Errorf("exit code %d, want 1 naming TOKEN_ENCRYPTION_KEY; output:\n%s", res.ExitCode, res.Output)
 	}
 }
 
@@ -79,7 +87,7 @@ func TestAPILogsWhetherItRequiresAccountConfirmation(t *testing.T) {
 		{"1", "required=true"},
 	} {
 		res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url,
-			"REQUIRE_ACCOUNT_CONFIRMATION="+tt.value)
+			"TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey, "REQUIRE_ACCOUNT_CONFIRMATION="+tt.value)
 		if !strings.Contains(res.Output, "account confirmation") || !strings.Contains(res.Output, tt.want) {
 			t.Errorf("REQUIRE_ACCOUNT_CONFIRMATION=%q: output should say %s:\n%s", tt.value, tt.want, res.Output)
 		}

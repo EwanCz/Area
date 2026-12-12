@@ -14,7 +14,7 @@ A plan applied step by step leaves traces of the path taken: a helper used once,
 2. **It runs before the final gates**: the build, the tests and the linters of every part the diff touches (back end, web, mobile) are run (or rerun) on the code `/simplify` leaves, never on the code it started from.
 3. **It is a step of the plan application, not of every small edit.** A one-line fix or an answer to a question does not trigger it; applying a plan does.
 4. **Report what it changed** in the final answer: the simplifications applied, or "nothing to simplify". A simplification that changes behavior or a public contract is stopped and put to the user, as `fix-process-rework-preexisting-inconsistencies.md` requires for high-impact changes.
-5. **`/simplify` hunts quality, not bugs.** It does not replace the review of `core/code-review.md`.
+5. **`/simplify` hunts quality, not bugs.** It does not replace the review of the `reviewer` agent (`.claude/agents/reviewer.md`).
 6. **Commits stay atomic**: the simplifications go in the commit of the step they simplify, or in a separate `refactor` commit when they cut across steps.
 
 ### Code with no caller yet is kept when the issue asks for it

@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -11,10 +12,29 @@ import (
 )
 
 // Store reads and writes the table connections.
-type Store struct{ db *gorm.DB }
+type Store struct {
+	db     *gorm.DB
+	cipher *Cipher // of the tokens
+}
 
-// NewStore returns a Store on db, a database the migrations were applied to.
-func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
+// NewStore returns a Store on db, a database the migrations were applied to,
+// that stores the tokens encrypted with cipher.
+func NewStore(db *gorm.DB, cipher *Cipher) *Store { return &Store{db: db, cipher: cipher} }
+
+// Save stores c, a connection the user just made, in place of the one they had
+// to the same service: what was broken works again.
+func (s *Store) Save(ctx context.Context, c Connection) error {
+	c.BrokenReason = nil
+	s.cipher.sealTokens(&c)
+	err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "service"}},
+		DoUpdates: clause.AssignmentColumns([]string{columnAccess, columnRefresh, "expires_at", "scopes", "broken_reason", "updated_at"}),
+	}).Create(&c).Error
+	if err != nil {
+		return fmt.Errorf("saving a connection: %w", err)
+	}
+	return nil
+}
 
 // List returns the connections of the user userID, sorted by service, without
 // their tokens: no reader of a list needs them.
@@ -29,7 +49,9 @@ func (s *Store) List(ctx context.Context, userID uuid.UUID) ([]Connection, error
 
 // Delete deletes the connection of the user userID to service and returns it,
 // or nil when there was none. It is one statement, so of two simultaneous
-// calls only one gets the connection, and only that one revokes its token.
+// calls only one gets the connection, and only that one revokes its token. A
+// connection whose tokens cannot be decrypted is deleted and logged, and
+// nothing is returned: there is no token to revoke.
 func (s *Store) Delete(ctx context.Context, userID uuid.UUID, service string) (*Connection, error) {
 	var gone []Connection
 	err := s.db.WithContext(ctx).Clauses(clause.Returning{}).
@@ -38,6 +60,10 @@ func (s *Store) Delete(ctx context.Context, userID uuid.UUID, service string) (*
 		return nil, fmt.Errorf("deleting a connection: %w", err)
 	}
 	if len(gone) == 0 {
+		return nil, nil
+	}
+	if err := s.cipher.openTokens(&gone[0]); err != nil {
+		slog.WarnContext(ctx, "token not revoked", "service", service, "user", userID, "err", err)
 		return nil, nil
 	}
 	return &gone[0], nil
