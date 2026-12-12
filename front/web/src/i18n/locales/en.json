@@ -1,15 +1,120 @@
 {
   "pages": {
-    "login": { "title": "Log in" },
-    "signup": { "title": "Sign up" },
-    "services": { "title": "Services" },
-    "workflows": { "title": "Workflows" },
-    "notFound": { "title": "Page not found" }
+    "services": {
+      "title": "Services"
+    },
+    "workflows": {
+      "title": "Workflows"
+    },
+    "notFound": {
+      "title": "Page not found"
+    }
   },
   "errors": {
     "network": "The server cannot be reached. Check your connection and try again.",
     "status": "The server could not complete the request (error {{status}}). Try again later.",
     "unexpected": "Something went wrong. Try again later.",
-    "codes": {}
+    "codes": {
+      "request": {
+        "malformed": "The request could not be read. Reload the page and try again.",
+        "invalid_parameter": "The request holds an invalid value. Reload the page and try again."
+      },
+      "auth": {
+        "session_required": "Your session has ended. Log in again.",
+        "invalid_credentials": "Wrong username or password.",
+        "account_unconfirmed": "Confirm your account before logging in."
+      },
+      "route": {
+        "not_found": "This address does not exist on the server."
+      },
+      "method": {
+        "not_allowed": "The server does not accept this request."
+      },
+      "user": {
+        "username_taken": "This username is already taken.",
+        "email_taken": "An account already uses this email.",
+        "invalid": "A field does not follow its rule."
+      },
+      "webhook": {
+        "signature_invalid": "The webhook signature is missing or does not match.",
+        "not_configured": "No webhook is configured for this service.",
+        "body_too_large": "The webhook body is too large.",
+        "unreadable": "The webhook body cannot be read.",
+        "unavailable": "The event could not be stored. Try again later."
+      },
+      "workflow": {
+        "not_found": "This workflow does not exist or is not yours.",
+        "invalid": "The workflow breaks a rule. Check its steps."
+      },
+      "server": {
+        "internal": "The server failed. Try again later."
+      }
+    }
+  },
+  "auth": {
+    "pitch": {
+      "title": "When something happens in one service, act in another.",
+      "body": "Connect your services and chain an action to its reactions."
+    },
+    "toLogin": "Go to the login page"
+  },
+  "login": {
+    "title": "Log in",
+    "subtitle": "Welcome back.",
+    "username": {
+      "label": "Username",
+      "required": "Enter your username."
+    },
+    "password": {
+      "label": "Password",
+      "required": "Enter your password."
+    },
+    "submit": "Log in",
+    "submitting": "Logging in…",
+    "noAccount": "No account yet?",
+    "signUpLink": "Sign up"
+  },
+  "signup": {
+    "title": "Sign up",
+    "subtitle": "Create your account to build workflows.",
+    "username": {
+      "label": "Username",
+      "hint": "3 to 32 characters: letters, digits, _ . -",
+      "rule": "Use 3 to 32 characters among letters, digits, _ . and -."
+    },
+    "email": {
+      "label": "Email",
+      "hint": "One address, at most 254 characters.",
+      "rule": "Enter one email address of at most 254 characters."
+    },
+    "password": {
+      "label": "Password",
+      "hint": "8 to 64 characters.",
+      "rule": "Use 8 to 64 characters."
+    },
+    "submit": "Create the account",
+    "submitting": "Creating the account…",
+    "haveAccount": "Already have an account?",
+    "logInLink": "Log in"
+  },
+  "signupDone": {
+    "title": "Account created",
+    "ready": "The account {{email}} is created. You can log in with it now.",
+    "readyAnonymous": "Your account is created. You can log in with it now.",
+    "noEmailYet": "Confirmation emails are not sent yet: the link will come in a later version."
+  },
+  "confirm": {
+    "title": "Confirm your account",
+    "unavailable": "Confirming an account through its link is not available yet.",
+    "incomplete": "This confirmation link is incomplete. Open the whole link from the email."
+  },
+  "shell": {
+    "loggedInAs": "Logged in as {{username}}",
+    "logOut": "Log out",
+    "loggingOut": "Logging out…"
+  },
+  "session": {
+    "loading": "Loading…",
+    "retry": "Try again"
   }
 }
