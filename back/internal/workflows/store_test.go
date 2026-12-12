@@ -27,10 +27,7 @@ func newStore(t *testing.T) (*workflows.Store, uuid.UUID) {
 func newStoreWithUsers(t *testing.T, names ...string) (*workflows.Store, []uuid.UUID) {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	ids := make([]uuid.UUID, len(names))
-	for i, name := range names {
-		ids[i] = dbtest.User(t, db, name)
-	}
+	ids := dbtest.Users(t, db, names...)
 	return workflows.NewStore(db), ids
 }
 

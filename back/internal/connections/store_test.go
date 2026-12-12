@@ -21,14 +21,14 @@ import (
 func newStore(t *testing.T) (store *connections.Store, db *gorm.DB, bob, eve uuid.UUID) {
 	t.Helper()
 	db = dbtest.MigratedDB(t)
-	return connections.NewStore(db), db, dbtest.User(t, db, "bob"), dbtest.User(t, db, "eve")
+	return dbtest.Connections(t, db), db, dbtest.User(t, db, "bob"), dbtest.User(t, db, "eve")
 }
 
 func connect(t *testing.T, db *gorm.DB, user uuid.UUID, services ...string) {
 	t.Helper()
 	for _, service := range services {
 		c := connections.Connection{UserID: user, Service: service, AccessToken: "access-" + service}
-		if err := db.Create(&c).Error; err != nil {
+		if err := dbtest.Connections(t, db).Save(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +169,7 @@ func TestReadyRefusesUntilEveryServiceIsConnected(t *testing.T) {
 // store without one panics on a query.
 func TestReadyWithoutAServiceAsksNothing(t *testing.T) {
 	t.Parallel()
-	if err := connections.NewStore(nil).Ready(t.Context(), uuid.New(), nil); err != nil {
+	if err := connections.NewStore(nil, nil).Ready(t.Context(), uuid.New(), nil); err != nil {
 		t.Errorf("Ready() = %v, want nil", err)
 	}
 }

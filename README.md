@@ -14,21 +14,28 @@ Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web
 cp .env.example .env
 ```
 
-Then set `POSTGRES_PASSWORD` in `.env`, with **letters, digits and `-` only** ([The database](#the-database) says what other characters do). `.env` is ignored by git, and it is the only file to edit before starting.
+Then set in `.env`:
+
+- `POSTGRES_PASSWORD`, with **letters, digits and `-` only** ([The database](#the-database) says what other characters do);
+- `TOKEN_ENCRYPTION_KEY`, to what `openssl rand -base64 32` prints.
+
+`.env` is ignored by git, and it is the only file to edit before starting.
 
 | Variable | Read by | What it sets |
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` | Compose, for `db` and for the `DATABASE_URL` it builds for `migrate`, `api` and `worker` | the database, created the first time the volume is made |
+| `TOKEN_ENCRYPTION_KEY` | Compose, for `api` and `worker`, and both started outside Compose | required: the key that encrypts the tokens of the connected services in the database ([ADR 0010](docs/decisions/0010-encrypt-the-tokens-of-the-connected-services.md)), 32 bytes in base64. Losing or changing it makes every user connect their services again |
 | `API_PORT` | Compose, for `api` | the port the API answers on, on this machine (default `8080`) |
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
 | `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true`: an unconfirmed account cannot log in (`403`). `false` or unset (default): it can, until confirmation emails exist. Any other value stops the API at start-up; its log says `account confirmation required=false` or `required=true` |
 | `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` | optional: the client id and secret of the same GitHub App. While either is empty, disconnecting GitHub deletes the stored tokens but does not revoke them at GitHub |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, disconnecting GitHub deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, an expired Gmail token cannot be refreshed |
 
 ### Services and their OAuth apps
 
-No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack needs no third-party account, OAuth application or API key today**, and the GitHub variables of `.env.example` may stay empty. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
+No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack needs no third-party account, OAuth application or API key today**, and the GitHub and Gmail variables of `.env.example` may stay empty. The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
 
 ## Running the stack
 
