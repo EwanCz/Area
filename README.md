@@ -37,12 +37,12 @@ Then set in `.env`:
 
 ### Services and their OAuth apps
 
-No third-party Service is registered yet — `back/internal/connectors/connectors.go` lists only `core`, which needs no account — so **the stack starts without any third-party account, OAuth application or API key**, and the GitHub and Gmail variables of `.env.example` may stay empty. Users can connect GitHub and Gmail once their app is set up:
+`back/internal/connectors/connectors.go` registers GitHub and Gmail, which a user connects with OAuth2, and `core`, which needs no account. **The stack starts without any third-party account, OAuth application or API key**: the GitHub and Gmail variables of `.env.example` may stay empty, and **Connect** then answers **This service cannot be connected on this server.** Users can connect GitHub and Gmail once each developer has registered their own app:
 
-- **GitHub**: in the settings of the GitHub App ([docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md)), add the *Callback URL* `http://localhost:8080/api/connections/github/callback`, generate a client secret, and put the client id and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-- **Gmail**: in a Google Cloud project, enable the Gmail API, then create an OAuth client of type *Web application* with the authorized redirect URI `http://localhost:8080/api/connections/gmail/callback`. Put its id and secret in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`, and add your account to the test users of the project.
+- **GitHub**: a GitHub App with the *Callback URL* `http://localhost:8080/api/connections/github/callback`; its client id and secret go in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+- **Gmail**: a Google Cloud project with the Gmail API enabled, your account among its test users, and an OAuth client of type *Web application* with the redirect URI `http://localhost:8080/api/connections/gmail/callback`; its id and secret go in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
 
-The address registered must be the one of `GITHUB_REDIRECT_URL` or `GMAIL_REDIRECT_URL`, character for character. How a service gets connected: [docs/architecture/connecting-a-service.md](docs/architecture/connecting-a-service.md).
+The address registered must be the one of `GITHUB_REDIRECT_URL` or `GMAIL_REDIRECT_URL`, character for character. Every step, from registering the apps to a connection checked in the database: [docs/architecture/setting-up-github-and-gmail.md](docs/architecture/setting-up-github-and-gmail.md). How a service gets connected: [docs/architecture/connecting-a-service.md](docs/architecture/connecting-a-service.md).
 
 The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
 

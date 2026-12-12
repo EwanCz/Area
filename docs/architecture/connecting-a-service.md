@@ -64,4 +64,4 @@ curl -i -b cookies 'http://localhost:8080/api/connections/github/callback?state=
 
 From the browser: [connecting a service in the web client](../../README.md#connecting-and-disconnecting-a-service).
 
-Not yet shown: a real consent at GitHub and Google.
+Not yet shown: a real consent at GitHub and Google. Registering the two apps and checking a real connection, step by step: [setting up GitHub and Gmail](setting-up-github-and-gmail.md).
