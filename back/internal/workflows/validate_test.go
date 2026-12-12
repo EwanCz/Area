@@ -103,10 +103,6 @@ func TestValidateRefusesEachBrokenRule(t *testing.T) {
 			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "a\u0000b" },
 			workflows.Problem{Step: "node_1", Param: "to", Message: "U+0000"},
 		},
-		"a NUL character nested in a parameter": {
-			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = []any{map[string]any{"k": "\u0000"}} },
-			workflows.Problem{Step: "node_1", Param: "to", Message: "U+0000"},
-		},
 		"a step without id": {
 			func(d *workflows.Definition) { d.Reactions[0].ID = "" },
 			workflows.Problem{Message: "a step id is lowercase"},
@@ -140,7 +136,6 @@ func TestValidateReferences(t *testing.T) {
 		"the condition reads the chain":      func(d *workflows.Definition) { d.Condition.Params = map[string]any{"left": "{{ node_2.id }}"} },
 		"a branch reads the condition":       func(d *workflows.Definition) { d.Condition.Then[0].Params["to"] = "{{ node_3.result }}" },
 		"a branch reads an earlier reaction": func(d *workflows.Definition) { d.Condition.Else[0].Params["to"] = "{{ node_2.id }}" },
-		"a reference nested in a list":       func(d *workflows.Definition) { d.Reactions[0].Params["to"] = []any{"{{ trigger.author }}"} },
 		"text that only looks like one":      func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{ trigger.nope } and {{ unclosed" },
 	}
 	for name, change := range accepted {
@@ -161,11 +156,9 @@ func TestValidateReferences(t *testing.T) {
 			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ trigger.body }}" },
 			workflows.Problem{Step: "node_1", Param: "to", Message: `step "trigger" publishes no key "body"`},
 		},
-		"an undeclared key nested in a list": {
-			func(d *workflows.Definition) {
-				d.Reactions[0].Params["to"] = []any{map[string]any{"k": "{{ trigger.body }}"}}
-			},
-			workflows.Problem{Step: "node_1", Param: "to", Message: `publishes no key "body"`},
+		"a list where the node wants a string": {
+			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = []any{"{{ trigger.author }}"} },
+			workflows.Problem{Step: "node_1", Param: "to", Message: "must be a string"},
 		},
 		"a later step": {
 			func(d *workflows.Definition) { d.Reactions[0].Params["to"] = "{{ node_2.id }}" },
@@ -215,6 +208,36 @@ func TestValidateReferences(t *testing.T) {
 			if len(got) != 1 || got[0].Step != c.want.Step || got[0].Param != c.want.Param ||
 				!strings.Contains(got[0].Message, c.want.Message) {
 				t.Fatalf("Validate() = %+v, want one problem like %+v", got, c.want)
+			}
+		})
+	}
+}
+
+// A list or an object is refused by its type, and Validate still reports what
+// is wrong inside it, so a client sees every problem at once.
+func TestValidateLooksInsideAListItRefuses(t *testing.T) {
+	r := nodetest.Registry(t)
+	for name, c := range map[string]struct {
+		value any
+		want  string // a part of the second message
+	}{
+		"a NUL character":   {[]any{map[string]any{"k": "\u0000"}}, "U+0000"},
+		"an undeclared key": {[]any{map[string]any{"k": "{{ trigger.body }}"}}, `publishes no key "body"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := full()
+			d.Reactions[0].Params["to"] = c.value
+			got := workflows.Validate(d, r)
+			var messages []string
+			for _, p := range got {
+				if p.Step != "node_1" || p.Param != "to" {
+					t.Errorf("problem %+v, want it on node_1.to", p)
+				}
+				messages = append(messages, p.Message)
+			}
+			all := strings.Join(messages, " | ")
+			if len(got) != 2 || !strings.Contains(all, "must be a string") || !strings.Contains(all, c.want) {
+				t.Fatalf("Validate() = %+v, want the type and %q", got, c.want)
 			}
 		})
 	}

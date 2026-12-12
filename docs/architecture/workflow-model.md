@@ -64,7 +64,7 @@ The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with
 | `greater_than`, `less_than`, `greater_or_equal`, `less_or_equal` | two numbers | required |
 | `is_empty` | a string | ignored |
 
-It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator and a missing `right`, but does not check types, because a value may still be a reference.
+It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator, a missing `right`, and an operand that is a list or an object; it does not compare the types of the two operands, because either may still be a reference.
 
 ### Observe it (running)
 

@@ -77,17 +77,25 @@ func Missing(params Values, name string) bool {
 	return !ok || v == nil || v == ""
 }
 
-// CheckParams refuses a parameter d does not declare and a required parameter
-// that is missing or empty, sorted by parameter. A node's Validate calls it
-// first, then adds its own rules. Types are not checked here: a value may still
-// be a {{ }} reference, resolved only when the run starts.
+// CheckParams refuses a parameter d does not declare, a required parameter
+// that is missing or empty, and a value of a type its parameter does not
+// accept, sorted by parameter. A node's Validate calls it first, then adds its
+// own rules. A string fits every type: it may still be a {{ }} reference,
+// resolved only when the run starts. A number or a boolean never is one, so it
+// must match the declared type.
 func CheckParams(d Definition, params Values) []FieldError {
 	var errs []FieldError
 	declared := make(map[string]bool, len(d.Params))
 	for _, p := range d.Params {
 		declared[p.Name] = true
-		if p.Required && Missing(params, p.Name) {
+		switch v := params[p.Name]; {
+		case p.Required && Missing(params, p.Name):
 			errs = append(errs, FieldError{Param: p.Name, Message: "is required"})
+		case v == nil: // an optional parameter left out or null
+		default:
+			if msg := wrongType(p.Type, v); msg != "" {
+				errs = append(errs, FieldError{Param: p.Name, Message: msg})
+			}
 		}
 	}
 	for name := range params {
@@ -97,4 +105,26 @@ func CheckParams(d Definition, params Values) []FieldError {
 	}
 	slices.SortFunc(errs, func(a, b FieldError) int { return cmp.Compare(a.Param, b.Param) })
 	return errs
+}
+
+// wrongType says why v does not fit a parameter of type want, or returns ""
+// when it fits.
+func wrongType(want ParamType, v any) string {
+	got, ok := TypeOf(v)
+	switch {
+	case !ok:
+		return "must be " + article(want)
+	case got == TypeString, want == TypeAny, got == want:
+		return ""
+	}
+	return fmt.Sprintf("is a %s, must be %s", got, article(want))
+}
+
+// article names a parameter type in a message: "a number", or the three types
+// TypeAny accepts.
+func article(t ParamType) string {
+	if t == TypeAny {
+		return "a string, a number or a boolean"
+	}
+	return "a " + string(t)
 }
