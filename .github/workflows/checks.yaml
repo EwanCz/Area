@@ -206,8 +206,11 @@ jobs:
       - name: Dockerfiles pass hadolint
         run: git ls-files -z -- '*Dockerfile' | xargs -0 docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint
       - name: The whole stack builds
-        # .env.example holds every variable compose.yaml requires, so a missing one fails here too.
-        run: docker compose --env-file .env.example build
+        # .env.example names every variable compose.yaml requires, so a missing one fails here too.
+        # Its secrets are empty on purpose; a build needs them set, not valid.
+        run: |
+          sed 's/=$/=placeholder/' .env.example > "$RUNNER_TEMP/stack.env"
+          docker compose --env-file "$RUNNER_TEMP/stack.env" build
 
   secrets:
     name: no secret committed
