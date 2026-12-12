@@ -20,9 +20,27 @@ if grep -qE "${git_cmd}--no-verify" <<<"$command"; then
 	deny "--no-verify skips the pre-commit hooks; fix what they report instead."
 fi
 
+# The folder the commit goes to: `git -C <dir>` before `commit`, else a leading
+# `cd <dir>`, else the project root. A relative <dir> is read from the project root.
+# shortcut: one cd or -C only, and a path without spaces; quote-free paths cover the worktrees.
+commit_dir() {
+	local dir
+	dir=$(grep -oE "(^|[;&|(])[[:space:]]*git[[:space:]]+-C[[:space:]]+[^[:space:];&|]+[^;&|]*\bcommit\b" <<<"$command" |
+		head -1 | sed -E 's/^.*git[[:space:]]+-C[[:space:]]+([^[:space:]]+).*$/\1/' || true)
+	if [[ -z $dir ]]; then
+		dir=$(sed -nE '1s/^[[:space:]]*cd[[:space:]]+([^[:space:];&|]+).*$/\1/p' <<<"$command")
+	fi
+	dir=${dir//\"/}
+	dir=${dir//\'/}
+	printf '%s' "${dir/#\~/$HOME}"
+}
+
 if grep -qE "${git_cmd}\bcommit\b" <<<"$command"; then
-	# shortcut: reads the branch of the project root, not of a `cd` or `git -C` in the command.
-	branch=$(git -C "${CLAUDE_PROJECT_DIR:-.}" branch --show-current 2>/dev/null || true)
+	project=${CLAUDE_PROJECT_DIR:-.}
+	dir=$(commit_dir)
+	if ! branch=$(git -C "$project" -C "${dir:-.}" branch --show-current 2>/dev/null); then
+		deny "Cannot read the branch of ${dir:-$project}: run the commit from a git repository."
+	fi
 	case "$branch" in
 	main) deny "Never commit on main: git fetch origin main && git checkout -b <type>/<slug> origin/main." ;;
 	"") deny "Detached HEAD: reattach to a branch before committing (git reflog show HEAD -5)." ;;

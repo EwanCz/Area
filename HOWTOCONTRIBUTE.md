@@ -43,7 +43,7 @@ The hooks act on what Claude runs, never on your own terminal:
 
 | Hook | What it does |
 |---|---|
-| `guard-git.sh`, before each shell command | refuses a `git commit` on `main` or on a detached HEAD, and any git command with `--no-verify` |
+| `guard-git.sh`, before each shell command | refuses a `git commit` on `main` or on a detached HEAD, and any git command with `--no-verify`; the branch is read in the folder the commit runs in (`git -C <dir>` or a leading `cd <dir>`), else in the repository root, so a commit in a worktree on another branch goes through |
 | `gofmt-edited-file.sh`, after each file edit | runs `gofmt -w` on the file when it is a Go file |
 
 Observe it: `echo '{"tool_input":{"command":"git push --no-verify"}}' | .claude/hooks/guard-git.sh | jq -r .hookSpecificOutput.permissionDecision` prints `deny`; with `"git status"` as the command, the hook prints nothing, which lets the command run.
