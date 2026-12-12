@@ -44,27 +44,60 @@ Owned by `back/internal/users`. One row per open session, created by `POST /api/
 
 ## `connections`
 
-Owned by `back/internal/connections`. One row per user and service, holding the OAuth2 tokens the product acts for the user with. Nothing inserts a row yet: connecting a service is planned, and so is refreshing its tokens.
+Owned by `back/internal/connections`. One row per user and service, holding the OAuth2 tokens the product acts for the user with. Nothing inserts a row yet: connecting a service is planned.
 
 | Column | Type | Holds |
 |---|---|---|
 | `user_id` | `uuid` | the user, a foreign key to [`users`](#users); deleting a user deletes their connections (`ON DELETE CASCADE`) |
 | `service` | `text` | the service id, e.g. `github`; the primary key is `(user_id, service)`, so a user has one connection per service |
-| `access_token` | `text` | the token, in clear: whether to encrypt it is not decided yet |
-| `refresh_token` | `text` | `NULL` when the provider issued none |
+| `access_token` | `text` | the token, encrypted ([below](#how-the-tokens-are-encrypted)) |
+| `refresh_token` | `text` | encrypted too; `NULL` when the provider issued none |
 | `expires_at` | `timestamptz` | when the access token expires, `NULL` when it does not |
 | `scopes` | `text` | what the user granted |
 | `broken_reason` | `text` | `NULL` while the connection works, otherwise a code clients translate |
-| `created_at`, `updated_at` | `timestamptz` | filled by GORM when a row is inserted |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM when a row is inserted; `updated_at` again when it is refreshed or breaks |
 
 The tokens never leave the back end: `Connection` leaves both out of its JSON.
 
-A connection works while `broken_reason` is `NULL`, is broken once it holds a code, and is gone once its row is deleted: `Store.Delete` deletes it and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). A token refresh must use `UPDATE`, never an upsert, or it could bring a deleted connection back.
+### How the tokens are encrypted
+
+`connections.Cipher` encrypts both tokens with AES-256-GCM and a random nonce, under `TOKEN_ENCRYPTION_KEY`, so a copy of the database without that key gives no access to anyone's account ([ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)). The user, the service and the column are authenticated with each token, so one copied to the row of another user is refused. `api` and `worker` refuse to start without a valid key.
+
+With another key, a token cannot be read: the run fails with an error that names `TOKEN_ENCRYPTION_KEY`, the connection is not marked as broken, and everything works again once the right key is back. Disconnecting still deletes the row, but logs that the token was not revoked.
+
+### Life of a connection
+
+A connector never reads a token here: `node.Input.Token` asks `connections.Tokens.Token` (`back/internal/connections/tokens.go`) for a valid one.
+
+| State | How a connection gets there | What a run gets |
+|---|---|---|
+| obtained | the user connects the service: planned, no route does it yet | the stored access token |
+| expired | `expires_at` is less than `expiryMargin` (1 minute) away | a refreshed token |
+| refreshed | the provider answered a new access token; it is saved, with its expiry and the new refresh token if the provider rotated it | the new access token |
+| broken | `broken_reason` holds one of the codes below | fails with `connections.ErrBlocked`, before its first node if the connection was already broken; the provider is not asked again |
+| revoked | the user disconnects the service: the row is deleted, then the token is revoked at the provider | fails with `connections.ErrBlocked` |
+
+| `broken_reason` | Cause |
+|---|---|
+| `connection.refresh_refused` | the provider answered a refresh with the error `invalid_grant` or, for GitHub, `bad_refresh_token`: the user revoked the access, or the refresh token expired |
+| `connection.expired` | the access token expired and the provider issued no refresh token; until that moment the token is used |
+| `connection.scopes_reduced` | the provider answered a refresh with fewer scopes than `scopes` held; the new tokens are kept, so that disconnecting revokes them |
+
+Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `defaultRefreshTimeout` (5 s), or a service whose client id and secret are not set. The run fails and the next call tries again.
+
+- **Two refreshes at once:** a refresh locks the row (`SELECT … FOR UPDATE`), so the second one waits, at most 10 s, then reads the token the first one saved. A provider that rotates refresh tokens would refuse the second.
+- **Disconnecting during a refresh:** the deletion waits for the lock, then deletes and revokes the new tokens. A refresh only ever runs an `UPDATE`, so it cannot bring the connection back.
+- **The caller gives up during a refresh:** the new tokens are saved all the same, since the old refresh token may already be dead. A back end killed between the provider's answer and the save loses them: the next refresh is refused and the user must connect the service again.
+- **A connection whose provider gives no expiry** is never refreshed. A user who revokes it at the provider is not noticed here.
+
+`Store.Delete` deletes a connection and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). Connecting a service again goes through `Store.Save`, which replaces the tokens and clears `broken_reason`.
 
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the nine columns, the primary key and the foreign key.
 - `TEST_DATABASE_URL=… go test -v ./internal/connections/` (from `back/`): a user lists only their own connections (`TestListReturnsTheConnectionsOfItsUserSortedByService`), a delete returns the connection once (`TestDeleteReturnsTheConnectionItDeletedThenNothing`, `TestSimultaneousDeletesReturnTheConnectionOnce`) and never another user's (`TestDeleteLeavesTheConnectionOfAnotherUser`), and no token is encoded (`TestAConnectionIsEncodedWithoutItsTokens`).
+- The same command shows the refresh: an expired token is refreshed and saved (`TestTokenOfAnExpiredConnectionIsRefreshedAndSaved`), eight simultaneous refreshes ask the provider once (`TestSimultaneousRefreshesAskTheProviderOnce`), each cause breaks the connection (`TestAConnectionThatCannotBeRefreshedIsMarkedBroken`), a temporary failure does not and shows no token (`TestATemporaryFailureBreaksNothingAndShowsNoToken`), a deletion wins over a refresh (`TestAConnectionDeletedDuringItsRefreshStaysDeleted`), the caller may give up (`TestARefreshIsSavedEvenWhenItsCallerGivesUp`), and a failed save logs no token (`TestAFailedSaveLogsNoToken`). It shows the encryption too: the table holds no token in clear (`TestTheTableHoldsNoTokenInClear`), and a token opens only in its place and with its key (`TestATokenOpensOnlyInItsPlaceAndWithItsKey`).
+- `TEST_DATABASE_URL=… go test -v -run TestAReactionGetsARefreshedToken ./internal/engine/`: a reaction runs with a refreshed token, then fails with the reason once the user revoked the access.
 - `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/connections/`: a disconnection revokes the token once (`TestDisconnectRevokesAndDeletesOnce`), and one whose revocation fails deletes the row and logs the failure (`TestARevocationThatFailsIsLoggedAndDisconnectsAnyway`).
 
 ## `workflows`

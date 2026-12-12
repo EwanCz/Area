@@ -62,8 +62,8 @@ Still open:
 
 | Claim | How | Expected result |
 |---|---|---|
-| The database that will hold the jobs publishes no port and keeps its data in a volume | `docker compose --env-file .env.example config --format json \| jq -c '.services.db \| {ports, volumes: [.volumes[].source]}'` | `{"ports":null,"volumes":["db-data"]}` |
-| `migrate` creates River's tables | `cp .env.example .env`, `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\dt river*'` | `river_job`, `river_leader`, `river_notification`, `river_queue` |
+| The database that will hold the jobs publishes no port and keeps its data in a volume | `TOKEN_ENCRYPTION_KEY=x docker compose --env-file .env.example config --format json \| jq -c '.services.db \| {ports, volumes: [.volumes[].source]}'` | `{"ports":null,"volumes":["db-data"]}` |
+| `migrate` creates River's tables | `cp .env.example .env`, set `TOKEN_ENCRYPTION_KEY` in it, `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\dt river*'` | `river_job`, `river_leader`, `river_notification`, `river_queue` |
 | Run again, nothing is applied twice | `docker compose up migrate` | `No migration files to execute` |
 | A job whose consumer is killed during it is run again by the next consumer, on our migrations | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v ./internal/queue/` (a PostgreSQL user with the `CREATEDB` right) | `TestAJobWhoseConsumerWasKilledIsRunByTheNextOne` passes, in about 20 s |
 

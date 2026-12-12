@@ -4,7 +4,9 @@
 package dbtest
 
 import (
+	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"net/url"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/database/querylog"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/migrations"
@@ -134,6 +137,19 @@ func User(t testing.TB, db *gorm.DB, name string) uuid.UUID {
 		t.Fatal(err)
 	}
 	return u.ID
+}
+
+// TokenKey is a valid TOKEN_ENCRYPTION_KEY, the one Connections uses.
+var TokenKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("k"), 32))
+
+// Connections returns a store of the connections of db.
+func Connections(t testing.TB, db *gorm.DB) *connections.Store {
+	t.Helper()
+	cipher, err := connections.NewCipher(TokenKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return connections.NewStore(db, cipher)
 }
 
 // Migrated creates an empty database that holds Atlas's table of applied

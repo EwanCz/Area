@@ -339,7 +339,7 @@ type AboutServiceAuth string
 type Connection struct {
 	ConnectedAt time.Time `json:"connectedAt"`
 
-	// Reason Why the connection is broken, a code clients translate; absent while it works.
+	// Reason Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed.
 	Reason *string `json:"reason,omitempty"`
 
 	// Service Id of the service, as the service discovery lists it.
