@@ -46,6 +46,9 @@
         "not_found": "This workflow does not exist or is not yours.",
         "invalid": "The workflow breaks a rule. Check its steps."
       },
+      "run": {
+        "not_found": "This run does not exist or is not yours."
+      },
       "server": {
         "internal": "The server failed. Try again later."
       }

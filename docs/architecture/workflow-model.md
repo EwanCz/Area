@@ -40,7 +40,7 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 ## Running a workflow
 
-`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing: no table of runs exists yet, and the job queue that calls it is not written.
+`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing. A run is recorded in the table [`runs`](persistence-model.md#runs) with its `run-workflow` job, but the worker that takes that job and calls `engine.Run` is not written yet.
 
 Before the first node, `Engine.Ready` checks that the user has a working connection to every OAuth2 service the workflow names (`Definition.OAuth2Services`: the trigger, the reactions, the condition and both branches). When one is missing or broken, the run ends `failed` with an error that wraps `connections.ErrBlocked` and names it, `workflow blocked: secure: connection.missing`, and no node runs, not even one before the node that needs the service. Nothing is stored and `enabled` does not change, so the workflow runs again once the user reconnects the service. The worker must set `Ready` to `connections.Store.Ready` when it calls the engine: with a nil `Ready`, nothing is checked.
 
