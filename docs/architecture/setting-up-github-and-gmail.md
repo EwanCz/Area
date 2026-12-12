@@ -119,7 +119,7 @@ curl -i -b cookies 'http://localhost:8080/api/connections/github/callback?state=
 
 ## 6. Connect from the browser
 
-Not yet shown with real apps: the steps below give what the services screen is built to show, and the screen's tests (`cd front/web && npx vitest run src/services`) check each message against a simulated answer of the API.
+Tried on 2026-12-12 with a real GitHub App and a real Google client: both services connected, and the row of Gmail held an encrypted token, a refresh token and both scopes. The screen's tests (`cd front/web && npx vitest run src/services`) check each message against a simulated answer of the API.
 
 On `http://localhost:5173/services`:
 
@@ -144,6 +144,7 @@ On `http://localhost:5173/services`:
 | **This service cannot be connected on this server.** | `.env` lacks the client id or secret of that service, or `api` was not restarted | fill both, then `docker compose up -d` |
 | `docker compose up` stops on `set TOKEN_ENCRYPTION_KEY in .env` | no `.env`, or the key is empty | step 3 |
 | `service "migrate" didn't complete successfully: exit 1`, and `docker compose logs migrate` shows `password authentication failed for user "area"` | the database volume was created with another `POSTGRES_PASSWORD`, such as one of an older `.env`: PostgreSQL reads it only when the volume is created | put the old password back, or `docker compose down -v`, which deletes the database and every account in it |
+| **GitHub was not connected. Something went wrong. Try again later.** after authorizing, and `docker compose logs api` shows `the provider answered 200 with the error "incorrect_client_credentials"` | `GITHUB_CLIENT_SECRET` is not a secret GitHub generated, or it was deleted on the App's page | generate a new client secret (step 1.4), put it in `.env`, then `docker compose up -d` |
 | GitHub: *The redirect_uri is not associated with this application.* | the *Callback URL* of the App differs from `GITHUB_REDIRECT_URL` | make them equal, character for character |
 | Google: `Error 400: redirect_uri_mismatch` | the redirect URI of the client differs from `GMAIL_REDIRECT_URL` | same |
 | Google: `Error 401: invalid_client`, or a 404 page at GitHub | the client id is wrong, or was put in `.env.example` instead of `.env` | copy it again from the console into `.env` |
