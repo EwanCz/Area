@@ -80,8 +80,7 @@ func TestCheckParams(t *testing.T) {
 }
 
 func TestCheckParamsTypes(t *testing.T) {
-	list, object := []any{"a"}, map[string]any{"a": 1.0}
-	values := map[string]any{"string": "x", "reference": "{{ trigger.author }}", "number": 2.0, "zero": 0.0, "boolean": true, "false": false, "list": list, "object": object}
+	values := map[string]any{"string": "x", "reference": "{{ trigger.author }}", "number": 2.0, "zero": 0.0, "boolean": true, "false": false, "list": []any{"a"}, "object": map[string]any{"a": 1.0}}
 	accepted := map[node.ParamType][]string{
 		node.TypeString:  {"string", "reference"},
 		node.TypeNumber:  {"string", "reference", "number", "zero"},

@@ -113,16 +113,16 @@ func wrongType(want ParamType, v any) string {
 	got, ok := TypeOf(v)
 	switch {
 	case !ok:
-		return "must be " + article(want)
+		return "must be " + describe(want)
 	case got == TypeString, want == TypeAny, got == want:
 		return ""
 	}
-	return fmt.Sprintf("is a %s, must be %s", got, article(want))
+	return fmt.Sprintf("is a %s, must be %s", got, describe(want))
 }
 
-// article names a parameter type in a message: "a number", or the three types
+// describe names a parameter type in a message: "a number", or the three types
 // TypeAny accepts.
-func article(t ParamType) string {
+func describe(t ParamType) string {
 	if t == TypeAny {
 		return "a string, a number or a boolean"
 	}

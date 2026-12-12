@@ -89,34 +89,20 @@ func TestANodeTypeOnlyATestDefinesIsSavedAndRun(t *testing.T) {
 
 func TestANodeTypeOnlyATestDefinesIsRefusedOnSaveWithItsStepAndField(t *testing.T) {
 	r := probeRegistry(t, &echo{})
-	for name, tt := range map[string]struct {
-		params map[string]any
-		want   workflows.Problem // Message is not compared
-	}{
-		"its required parameter missing": {
-			params: map[string]any{},
-			want:   workflows.Problem{Step: "say", Param: "text"},
-		},
-		"a number where it wants a string": {
-			params: map[string]any{"text": 42.0},
-			want:   workflows.Problem{Step: "say", Param: "text"},
-		},
-		"a reference to a key its trigger does not publish": {
-			params: map[string]any{"text": "{{ start.author }}"},
-			want:   workflows.Problem{Step: "say", Param: "text"},
-		},
-		"a reference to a step that does not exist": {
-			params: map[string]any{"text": "{{ nobody.subject }}"},
-			want:   workflows.Problem{Step: "say", Param: "text"},
-		},
+	// Each workflow breaks one rule, always on the parameter text of the step say.
+	for name, params := range map[string]map[string]any{
+		"its required parameter missing":                    {},
+		"a number where it wants a string":                  {"text": 42.0},
+		"a reference to a key its trigger does not publish": {"text": "{{ start.author }}"},
+		"a reference to a step that does not exist":         {"text": "{{ nobody.subject }}"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			problems := workflows.Validate(probeWorkflow(tt.params), r)
+			problems := workflows.Validate(probeWorkflow(params), r)
 			if len(problems) != 1 {
-				t.Fatalf("problems %+v, want exactly one on %s.%s", problems, tt.want.Step, tt.want.Param)
+				t.Fatalf("problems %+v, want exactly one on say.text", problems)
 			}
-			if got := problems[0]; got.Step != tt.want.Step || got.Param != tt.want.Param || got.Message == "" {
-				t.Errorf("problem %+v, want step %q, param %q and a message", got, tt.want.Step, tt.want.Param)
+			if got := problems[0]; got.Step != "say" || got.Param != "text" || got.Message == "" {
+				t.Errorf("problem %+v, want step say, param text and a message", got)
 			}
 		})
 	}

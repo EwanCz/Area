@@ -18,7 +18,8 @@ import (
 var engineAndValidator = []string{"../engine", "../workflows"}
 
 // serviceIDs returns the id of every service this package names: the services
-// of the registry, and the keys of every map it builds by service.
+// of the registry, and the keys of every map it builds by service, which name
+// services that have no node yet (github and gmail today).
 func serviceIDs(t *testing.T) []string {
 	t.Helper()
 	r, err := Registry()
@@ -44,8 +45,8 @@ func serviceIDs(t *testing.T) []string {
 
 // words splits text into lowercase words: at every character that is not a
 // letter or a digit, and before every capital that follows a lowercase letter
-// or a digit,
-// so "gmail.send", "GmailToken" and "gmail_token" all hold the word "gmail".
+// or a digit, so "gmail.send", "GmailToken" and "gmail_token" all hold the
+// word "gmail".
 func words(text string) []string {
 	var out []string
 	var word []rune
@@ -55,11 +56,11 @@ func words(text string) []string {
 			word = word[:0]
 		}
 	}
-	for i, r := range []rune(text) {
+	for _, r := range text {
 		switch {
 		case !unicode.IsLetter(r) && !unicode.IsDigit(r):
 			flush()
-		case unicode.IsUpper(r) && i > 0 && len(word) > 0 && !unicode.IsUpper(word[len(word)-1]):
+		case unicode.IsUpper(r) && len(word) > 0 && !unicode.IsUpper(word[len(word)-1]):
 			flush()
 			word = append(word, r)
 		default:
