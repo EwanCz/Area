@@ -33,19 +33,10 @@ func delivery(subscription, id string) *events.Event {
 	}
 }
 
-func count(t *testing.T, db *gorm.DB, query string, args ...any) int {
-	t.Helper()
-	var n int
-	if err := db.Raw(query, args...).Scan(&n).Error; err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 // counts returns the number of stored events and of queued jobs.
 func counts(t *testing.T, db *gorm.DB) (rows, jobs int) {
 	t.Helper()
-	return count(t, db, "SELECT count(*) FROM events"), count(t, db, "SELECT count(*) FROM river_job")
+	return dbtest.Count(t, db, "SELECT count(*) FROM events"), dbtest.Count(t, db, "SELECT count(*) FROM river_job")
 }
 
 func TestSaveStoresTheEventAndQueuesItsJob(t *testing.T) {
@@ -65,7 +56,7 @@ func TestSaveStoresTheEventAndQueuesItsJob(t *testing.T) {
 	if !reflect.DeepEqual(stored.Data, e.Data) || stored.Type != e.Type || stored.ReceivedAt.IsZero() {
 		t.Fatalf("stored %+v, want the data and type of %+v and a reception time", stored, e)
 	}
-	jobs := count(t, db, "SELECT count(*) FROM river_job WHERE kind = 'process-event' AND args->>'event_id' = ?", e.ID.String())
+	jobs := dbtest.Count(t, db, "SELECT count(*) FROM river_job WHERE kind = 'process-event' AND args->>'event_id' = ?", e.ID.String())
 	if jobs != 1 {
 		t.Fatalf("jobs for the event = %d, want 1", jobs)
 	}
@@ -127,7 +118,7 @@ func TestSaveKeepsNoEventWhenItsJobCannotBeQueued(t *testing.T) {
 	if created, err := store.Save(t.Context(), delivery("42", "a")); err == nil || created {
 		t.Fatalf("Save = %v, %v, want false and an error", created, err)
 	}
-	if rows := count(t, db, "SELECT count(*) FROM events"); rows != 0 {
+	if rows := dbtest.Count(t, db, "SELECT count(*) FROM events"); rows != 0 {
 		t.Fatalf("events = %d, want 0: an event without its job is never processed", rows)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -56,6 +57,11 @@ func main() {
 		slog.Error("event store", "err", err)
 		os.Exit(1)
 	}
+	runStore, err := runs.NewStore(db)
+	if err != nil {
+		slog.Error("run store", "err", err)
+		os.Exit(1)
+	}
 
 	// A broken node type stops the start-up rather than a user's run.
 	nodes, err := connectors.Registry()
@@ -90,7 +96,7 @@ func main() {
 	slog.Info("account confirmation", "required", accounts.RequireConfirmation)
 	if err := serve(ctx, ln, api.NewHandler(&api.Server{
 		Receivers: receivers, Events: store, Users: accounts,
-		Workflows: workflows.NewStore(db), Nodes: nodes,
+		Workflows: workflows.NewStore(db), Runs: runStore, Nodes: nodes,
 		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv),
 	})); err != nil {
 		slog.Error("api stopped", "err", err)

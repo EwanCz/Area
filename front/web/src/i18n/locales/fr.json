@@ -1,15 +1,123 @@
 {
   "pages": {
-    "login": { "title": "Connexion" },
-    "signup": { "title": "Inscription" },
-    "services": { "title": "Services" },
-    "workflows": { "title": "Workflows" },
-    "notFound": { "title": "Page introuvable" }
+    "services": {
+      "title": "Services"
+    },
+    "workflows": {
+      "title": "Workflows"
+    },
+    "notFound": {
+      "title": "Page introuvable"
+    }
   },
   "errors": {
     "network": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
     "status": "Le serveur n'a pas pu traiter la demande (erreur {{status}}). Réessayez plus tard.",
     "unexpected": "Une erreur est survenue. Réessayez plus tard.",
-    "codes": {}
+    "codes": {
+      "request": {
+        "malformed": "La demande n'a pas pu être lue. Rechargez la page et réessayez.",
+        "invalid_parameter": "La demande contient une valeur invalide. Rechargez la page et réessayez."
+      },
+      "auth": {
+        "session_required": "Votre session est terminée. Reconnectez-vous.",
+        "invalid_credentials": "Nom d'utilisateur ou mot de passe incorrect.",
+        "account_unconfirmed": "Confirmez votre compte avant de vous connecter."
+      },
+      "route": {
+        "not_found": "Cette adresse n'existe pas sur le serveur."
+      },
+      "method": {
+        "not_allowed": "Le serveur n'accepte pas cette demande."
+      },
+      "user": {
+        "username_taken": "Ce nom d'utilisateur est déjà pris.",
+        "email_taken": "Un compte utilise déjà cet email.",
+        "invalid": "Un champ ne respecte pas sa règle."
+      },
+      "webhook": {
+        "signature_invalid": "La signature du webhook est absente ou ne correspond pas.",
+        "not_configured": "Aucun webhook n'est configuré pour ce service.",
+        "body_too_large": "Le corps du webhook est trop volumineux.",
+        "unreadable": "Le corps du webhook est illisible.",
+        "unavailable": "L'événement n'a pas pu être enregistré. Réessayez plus tard."
+      },
+      "workflow": {
+        "not_found": "Ce workflow n'existe pas ou ne vous appartient pas.",
+        "invalid": "Le workflow ne respecte pas une règle. Vérifiez ses étapes."
+      },
+      "run": {
+        "not_found": "Cette exécution n'existe pas ou ne vous appartient pas."
+      },
+      "server": {
+        "internal": "Le serveur a échoué. Réessayez plus tard."
+      }
+    }
+  },
+  "auth": {
+    "pitch": {
+      "title": "Quand quelque chose arrive dans un service, agissez dans un autre.",
+      "body": "Connectez vos services et enchaînez une action à ses réactions."
+    },
+    "toLogin": "Aller à la connexion"
+  },
+  "login": {
+    "title": "Connexion",
+    "subtitle": "Content de vous revoir.",
+    "username": {
+      "label": "Nom d'utilisateur",
+      "required": "Saisissez votre nom d'utilisateur."
+    },
+    "password": {
+      "label": "Mot de passe",
+      "required": "Saisissez votre mot de passe."
+    },
+    "submit": "Se connecter",
+    "submitting": "Connexion…",
+    "noAccount": "Pas encore de compte ?",
+    "signUpLink": "S'inscrire"
+  },
+  "signup": {
+    "title": "Inscription",
+    "subtitle": "Créez votre compte pour construire des workflows.",
+    "username": {
+      "label": "Nom d'utilisateur",
+      "hint": "3 à 32 caractères : lettres, chiffres, _ . -",
+      "rule": "Utilisez 3 à 32 caractères parmi les lettres, les chiffres, _ . et -."
+    },
+    "email": {
+      "label": "Email",
+      "hint": "Une adresse, 254 caractères au plus.",
+      "rule": "Saisissez une adresse email de 254 caractères au plus."
+    },
+    "password": {
+      "label": "Mot de passe",
+      "hint": "8 à 64 caractères.",
+      "rule": "Utilisez 8 à 64 caractères."
+    },
+    "submit": "Créer le compte",
+    "submitting": "Création du compte…",
+    "haveAccount": "Déjà un compte ?",
+    "logInLink": "Se connecter"
+  },
+  "signupDone": {
+    "title": "Compte créé",
+    "ready": "Le compte {{email}} est créé. Vous pouvez vous y connecter dès maintenant.",
+    "readyAnonymous": "Votre compte est créé. Vous pouvez vous y connecter dès maintenant.",
+    "noEmailYet": "Les emails de confirmation ne sont pas encore envoyés : le lien arrivera dans une prochaine version."
+  },
+  "confirm": {
+    "title": "Confirmer votre compte",
+    "unavailable": "La confirmation d'un compte par son lien n'est pas encore disponible.",
+    "incomplete": "Ce lien de confirmation est incomplet. Ouvrez le lien entier depuis l'email."
+  },
+  "shell": {
+    "loggedInAs": "Connecté en tant que {{username}}",
+    "logOut": "Se déconnecter",
+    "loggingOut": "Déconnexion…"
+  },
+  "session": {
+    "loading": "Chargement…",
+    "retry": "Réessayer"
   }
 }

@@ -19,6 +19,10 @@ tags:
     description: Logging in and out.
   - name: workflows
     description: The workflows of the session's user.
+  - name: runs
+    description: >-
+      The runs of the workflows of the session's user: one run each time a trigger fires, recorded as `queued`
+      and executed later by the worker.
   - name: connections
     description: The services the session's user connected.
   - name: webhooks
@@ -382,6 +386,86 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
+  /workflows/{id}/runs:
+    get:
+      operationId: listWorkflowRuns
+      summary: List the runs of a workflow
+      description: >-
+        The runs of a workflow of the session's user, newest first, one page at a time. `total` counts all of them,
+        so a client knows how many pages there are.
+      tags: [runs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of a workflow of the session's user.
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: How many runs the page holds, from 1 to 100; 20 when left out.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of the runs of the workflow.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPage"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /runs/{id}:
+    get:
+      operationId: getRun
+      summary: Read a run
+      tags: [runs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of a run of a workflow of the session's user.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: >-
+            The session's user has no run with this id (`code` is `run.not_found`). Another user's run answers the
+            same, so its existence is not revealed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /connections:
     get:
       operationId: listConnections
@@ -571,7 +655,7 @@ components:
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
             `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
             `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-            `server.internal` 500. A new code is added to this list before a handler answers it.
+            `run.not_found` 404, `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
@@ -590,6 +674,7 @@ components:
             - webhook.unavailable
             - workflow.not_found
             - workflow.invalid
+            - run.not_found
             - server.internal
           x-enum-varnames:
             - CodeRequestMalformed
@@ -609,6 +694,7 @@ components:
             - CodeWebhookUnavailable
             - CodeWorkflowNotFound
             - CodeWorkflowInvalid
+            - CodeRunNotFound
             - CodeServerInternal
           example: route.not_found
         detail:
@@ -770,6 +856,44 @@ components:
         total:
           type: integer
           description: How many workflows the session's user has, on every page.
+    Run:
+      type: object
+      required: [id, workflowId, status, triggerData, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workflowId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+          description: >-
+            `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then
+            `succeeded` or `failed`.
+        triggerData:
+          type: object
+          additionalProperties: true
+          description: The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
+        error:
+          type: string
+          description: Why the run failed; only on a `failed` run.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the trigger fired and the run was recorded.
+    RunPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Run"
+        total:
+          type: integer
+          description: How many runs the workflow has, on every page.
     WorkflowDefinition:
       type: object
       description: >-

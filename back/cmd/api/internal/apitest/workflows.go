@@ -12,6 +12,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
+	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -33,9 +34,10 @@ const StoredWorkflowID = "6f1d2b9e-3c4a-4e5f-8a7b-9c0d1e2f3a4b"
 
 // WorkflowsServer serves a database of its own.
 type WorkflowsServer struct {
-	t  *testing.T
-	db *gorm.DB
-	h  http.Handler
+	t    *testing.T
+	db   *gorm.DB
+	runs *runs.Store
+	h    http.Handler
 }
 
 // NewWorkflowsServer returns a WorkflowsServer whose database holds nothing,
@@ -50,8 +52,12 @@ func NewWorkflowsServer(t *testing.T) *WorkflowsServer {
 func ServeWorkflows(t *testing.T, s server.Server) *WorkflowsServer {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	s.Users, s.Workflows, s.Connections = users.NewStore(db), workflows.NewStore(db), dbtest.Connections(t, db)
-	return &WorkflowsServer{t: t, db: db, h: server.NewHandler(&s)}
+	runStore, err := runs.NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Users, s.Workflows, s.Runs, s.Connections = users.NewStore(db), workflows.NewStore(db), runStore, dbtest.Connections(t, db)
+	return &WorkflowsServer{t: t, db: db, runs: runStore, h: server.NewHandler(&s)}
 }
 
 // Exec runs an SQL statement on the database of the server: what no route
@@ -122,9 +128,46 @@ func AsBob(t *testing.T) http.Handler {
 // BobWithAWorkflow serves bob, logged in, owning the workflow StoredWorkflowID.
 func BobWithAWorkflow(t *testing.T) http.Handler {
 	t.Helper()
-	s := NewWorkflowsServer(t)
+	h, _ := NewWorkflowsServer(t).bobWithAWorkflow()
+	return h
+}
+
+// bobWithAWorkflow logs bob in, stores the workflow StoredWorkflowID for him,
+// and returns his handler and that workflow.
+func (s *WorkflowsServer) bobWithAWorkflow() (http.Handler, workflows.Workflow) {
+	s.t.Helper()
 	h := s.As("bob")
-	CreateWorkflow(t, h)
+	CreateWorkflow(s.t, h)
 	s.Exec("UPDATE workflows SET id = ?", StoredWorkflowID)
+	var w workflows.Workflow
+	if err := s.db.Take(&w, "id = ?", StoredWorkflowID).Error; err != nil {
+		s.t.Fatal(err)
+	}
+	return h, w
+}
+
+// StoredRunID is the id of the run BobWithARun stores.
+const StoredRunID = "0b5e7c1a-2d3f-4a6b-9c8d-7e6f5a4b3c2d"
+
+// RunTriggerData is what the trigger of the run of BobWithARun published.
+var RunTriggerData = map[string]any{"author": "octocat"}
+
+// BobWithARun serves bob, logged in, owning the workflow StoredWorkflowID and
+// one queued run of it, StoredRunID, recorded as a trigger records one.
+func BobWithARun(t *testing.T) http.Handler {
+	t.Helper()
+	return NewWorkflowsServer(t).BobWithARun()
+}
+
+// BobWithARun is the function BobWithARun on s, so that other users can log
+// in to the same server.
+func (s *WorkflowsServer) BobWithARun() http.Handler {
+	s.t.Helper()
+	h, w := s.bobWithAWorkflow()
+	r, _, err := s.runs.Create(s.t.Context(), w, nil, RunTriggerData)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.Exec("UPDATE runs SET id = ? WHERE id = ?", StoredRunID, r.ID)
 	return h
 }

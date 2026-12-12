@@ -117,6 +117,16 @@ type ProblemDocument struct {
 	Errors                    []struct{ Step, Field, Detail string }
 }
 
+// Decode decodes the JSON body as a T, failing t if it cannot.
+func Decode[T any](t *testing.T, body string) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("decoding %s: %v", body, err)
+	}
+	return v
+}
+
 // DecodeProblem decodes rec, failing t unless it is a problem document
 // answered with wantStatus.
 func DecodeProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) ProblemDocument {
