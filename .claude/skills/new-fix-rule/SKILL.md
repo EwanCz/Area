@@ -1,5 +1,6 @@
 ---
-description: Self-correction — create a corrective fix-* rule after a mistake in the code so it cannot happen again; a mistake outside the code produces no rule
+name: new-fix-rule
+description: "Creates a corrective fix-* rule in .claude/rules/fix/ after a mistake reached the code of the repository (sources, tests, build files, CI, openapi.yaml, migrations). Use as soon as such a mistake is found or corrected by the user, as part of fixing it. A mistake outside the code (shell, git, docs, how I answer) produces no rule."
 ---
 
 # RULE: Self-correction through new rules — for mistakes in the code only
