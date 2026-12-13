@@ -225,6 +225,11 @@ func TestConditionResultMissingOrNotBool(t *testing.T) {
 			if res.Status != StatusFailed || res.Err == nil || res.Branch != BranchNone || a.calls != 0 {
 				t.Fatalf("got %+v, calls %d", res, a.calls)
 			}
+			// The run shows which step failed: the condition, without keys.
+			last := res.Steps[len(res.Steps)-1]
+			if last.ID != "cond" || !errors.Is(last.Err, ErrConditionResult) || last.Keys != nil {
+				t.Fatalf("last step %+v, want cond failed with ErrConditionResult and no keys", last)
+			}
 		})
 	}
 }

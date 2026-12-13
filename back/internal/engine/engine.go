@@ -157,6 +157,10 @@ func (r *run) branch(ctx context.Context, c *workflows.Condition) ([]workflows.S
 	}
 	result, isBool := keys[node.ResultKey].(bool)
 	if !isBool {
+		// The condition's own step failed, not a later one: it says so, and
+		// publishes nothing, as a failing node does.
+		last := &r.res.Steps[len(r.res.Steps)-1]
+		last.Err, last.Keys = ErrConditionResult, nil
 		r.res.Err = fmt.Errorf("step %q: %w", c.ID, ErrConditionResult)
 		return nil, false
 	}
