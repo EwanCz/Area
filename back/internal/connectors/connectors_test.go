@@ -36,6 +36,20 @@ func TestRegistryHoldsTheCondition(t *testing.T) {
 	}
 }
 
+func TestRegistryHoldsTheGmailReaction(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("gmail.send_email")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := n.Definition(); d.Kind != node.KindReaction || d.Service() != "gmail" {
+		t.Errorf("gmail.send_email is a %s of %q, want a reaction of gmail", d.Kind, d.Service())
+	}
+}
+
 // A service users connect but that is not registered is missing from
 // about.json, so no client offers to connect it, and the reverse offers one
 // that always fails.
