@@ -32,8 +32,8 @@ const (
 	// expiryMargin is how long before it expires a token is refreshed, so
 	// that it does not expire between Token and the call that uses it.
 	expiryMargin = time.Minute
-	// defaultRefreshTimeout bounds the call to the provider.
-	defaultRefreshTimeout = 5 * time.Second
+	// defaultProviderTimeout bounds a call to the token endpoint of a provider.
+	defaultProviderTimeout = 5 * time.Second
 	// refreshBudget bounds a whole refresh: 10 s at most waiting for another
 	// refresh of the same connection, the call, then saving its result.
 	refreshBudget = 20 * time.Second
@@ -53,7 +53,7 @@ type Tokens struct {
 // NewTokens returns a Tokens that refreshes the tokens of store, those of a
 // service with its entry of configs.
 func NewTokens(store *Store, configs map[string]*oauth2.Config) *Tokens {
-	return &Tokens{store: store, configs: configs, refreshTimeout: defaultRefreshTimeout}
+	return &Tokens{store: store, configs: configs, refreshTimeout: defaultProviderTimeout}
 }
 
 // Token returns a valid access token of the user userID for service. It
@@ -128,16 +128,13 @@ func (t *Tokens) refresh(ctx context.Context, tx *gorm.DB, c *Connection) (token
 	got, err := config.TokenSource(callCtx, &oauth2.Token{RefreshToken: *c.RefreshToken}).Token()
 	if err != nil {
 		var answer *oauth2.RetrieveError
-		if !errors.As(err, &answer) {
-			return "", nil, fmt.Errorf("refreshing the token of %s: %w", c.Service, err)
+		if errors.As(err, &answer) {
+			switch answer.ErrorCode {
+			case "invalid_grant", "bad_refresh_token": // RFC 6749, and GitHub's own code
+				return breakConnection(tx, c, map[string]any{}, BrokenRefreshRefused)
+			}
 		}
-		switch answer.ErrorCode {
-		case "invalid_grant", "bad_refresh_token": // RFC 6749, and GitHub's own code
-			return breakConnection(tx, c, map[string]any{}, BrokenRefreshRefused)
-		}
-		// Never answer itself: its text repeats what the provider sent.
-		return "", nil, fmt.Errorf("refreshing the token of %s: the provider answered %d with the error %q",
-			c.Service, answer.Response.StatusCode, answer.ErrorCode)
+		return "", nil, providerError("refreshing the token of "+c.Service, err)
 	}
 
 	changes := map[string]any{
@@ -148,15 +145,9 @@ func (t *Tokens) refresh(ctx context.Context, tx *gorm.DB, c *Connection) (token
 	if !got.Expiry.IsZero() {
 		changes["expires_at"] = got.Expiry
 	}
-	// A provider leaves scope out when it did not change (RFC 6749, 5.1).
-	if scopes, _ := got.Extra("scope").(string); scopes != "" {
-		granted := splitScopes(scopes)
-		for _, scope := range splitScopes(c.Scopes) {
-			if !slices.Contains(granted, scope) {
-				changes["scopes"] = scopes
-				return breakConnection(tx, c, changes, BrokenScopesReduced)
-			}
-		}
+	if granted := grantedScopes(got, c.Scopes); !includesScopes(granted, c.Scopes) {
+		changes["scopes"] = granted
+		return breakConnection(tx, c, changes, BrokenScopesReduced)
 	}
 	if err := update(tx, c, changes); err != nil {
 		return "", nil, err
@@ -209,6 +200,31 @@ func brokenError(service, reason string) error {
 // fresh reports whether the access token of c may be used as it is.
 func fresh(c *Connection) bool {
 	return c.ExpiresAt == nil || time.Until(*c.ExpiresAt) > expiryMargin
+}
+
+// providerError says why a call to a token endpoint, made while doing,
+// failed. It never repeats what the provider sent, which may hold a token.
+func providerError(doing string, err error) error {
+	var answer *oauth2.RetrieveError
+	if errors.As(err, &answer) {
+		return fmt.Errorf("%s: the provider answered %d with the error %q", doing, answer.Response.StatusCode, answer.ErrorCode)
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}
+
+// grantedScopes returns the scopes of token. A provider that leaves them out
+// granted those asked for (RFC 6749, 5.1).
+func grantedScopes(token *oauth2.Token, asked string) string {
+	if scopes, _ := token.Extra("scope").(string); scopes != "" {
+		return scopes
+	}
+	return asked
+}
+
+// includesScopes reports whether granted holds every scope of asked.
+func includesScopes(granted, asked string) bool {
+	list := splitScopes(granted)
+	return !slices.ContainsFunc(splitScopes(asked), func(scope string) bool { return !slices.Contains(list, scope) })
 }
 
 // splitScopes reads a list of scopes: RFC 6749 separates them with spaces,

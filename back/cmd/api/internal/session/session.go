@@ -28,29 +28,42 @@ var publicOperations = map[string]bool{
 	"ReceiveWebhook": true,
 }
 
+// optionalOperations answer without a session too: the operations of
+// openapi.yaml marked `security: [session, {}]`. Their handler must expect a
+// Caller without id.
+var optionalOperations = map[string]bool{
+	// A browser calls it, which must not be shown a problem document.
+	"FinishConnection": true,
+}
+
 type callerKey struct{}
 
-// Caller is the user of the session of the request; Require set it.
+// Caller is the user of the session of the request, set by Require; it is the
+// zero User when there is none.
 func Caller(ctx context.Context) users.User {
 	u, _ := ctx.Value(callerKey{}).(users.User)
 	return u
 }
 
-// Require answers 401 to a request for a non-public operation that carries no
-// live session in store, and otherwise gives the handler its caller.
+// Require answers 401 to a request that carries no live session in store,
+// unless the operation is public or its session optional, and otherwise gives
+// the handler its caller.
 func Require(store *users.Store) api.StrictMiddlewareFunc {
 	return func(f api.StrictHandlerFunc, operationID string) api.StrictHandlerFunc {
 		if publicOperations[operationID] {
 			return f
 		}
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
+			var u users.User
 			cookie, err := r.Cookie(CookieName)
-			if err != nil {
-				return nil, errUnauthenticated
+			if err == nil {
+				u, err = store.Authenticate(ctx, cookie.Value)
 			}
-			u, err := store.Authenticate(ctx, cookie.Value)
-			if errors.Is(err, users.ErrNoSession) {
-				return nil, errUnauthenticated
+			if errors.Is(err, http.ErrNoCookie) || errors.Is(err, users.ErrNoSession) {
+				if !optionalOperations[operationID] {
+					return nil, errUnauthenticated
+				}
+				err = nil
 			}
 			if err != nil {
 				return nil, err
