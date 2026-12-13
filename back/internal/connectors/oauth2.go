@@ -3,14 +3,16 @@ package connectors
 import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/endpoints"
+
+	"github.com/EwanCz/Area/back/internal/connectors/internal/gmail"
 )
 
 // OAuth2Configs returns the OAuth2 client of each service whose app is
-// configured, by service id. getenv reads the configuration, os.Getenv outside
-// tests.
+// configured, by service id. One without a redirect URL refreshes tokens but
+// connects nobody. getenv reads the configuration, os.Getenv outside tests.
 func OAuth2Configs(getenv func(string) string) map[string]*oauth2.Config {
 	configs := map[string]*oauth2.Config{}
-	add := func(service, prefix string, endpoint oauth2.Endpoint) {
+	add := func(service, prefix string, endpoint oauth2.Endpoint, scopes []string) {
 		id, secret := getenv(prefix+"_CLIENT_ID"), getenv(prefix+"_CLIENT_SECRET")
 		if id == "" || secret == "" {
 			return
@@ -18,9 +20,17 @@ func OAuth2Configs(getenv func(string) string) map[string]*oauth2.Config {
 		// Otherwise the library tries two styles, and sends a refused refresh
 		// token twice.
 		endpoint.AuthStyle = oauth2.AuthStyleInParams
-		configs[service] = &oauth2.Config{ClientID: id, ClientSecret: secret, Endpoint: endpoint}
+		configs[service] = &oauth2.Config{
+			ClientID: id, ClientSecret: secret, Endpoint: endpoint, Scopes: scopes,
+			RedirectURL: getenv(prefix + "_REDIRECT_URL"),
+		}
 	}
-	add("github", "GITHUB", endpoints.GitHub)
-	add("gmail", "GMAIL", endpoints.Google)
+	// A GitHub App asks for no scope: its permissions are set at GitHub.
+	add("github", "GITHUB", endpoints.GitHub, nil)
+	google := endpoints.Google
+	// Google issues a refresh token only for offline access, and only at the
+	// first consent unless it is asked for again.
+	google.AuthURL += "?access_type=offline&prompt=consent"
+	add("gmail", "GMAIL", google, gmail.Scopes)
 	return configs
 }

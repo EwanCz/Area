@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"maps"
+	"net/url"
 	"slices"
 	"testing"
 
@@ -34,5 +35,34 @@ func TestOAuth2ConfigsNeedTheWholeCredentialsOfTheirApp(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The address a user is sent to holds what each provider documents.
+func TestOAuth2ConfigsAskEachProviderForWhatItsServiceNeeds(t *testing.T) {
+	configs := OAuth2Configs(func(name string) string { return "the " + name })
+	for service, want := range map[string]struct {
+		page  string
+		query url.Values
+	}{
+		"github": {"https://github.com/login/oauth/authorize", url.Values{"redirect_uri": {"the GITHUB_REDIRECT_URL"}}},
+		"gmail": {"https://accounts.google.com/o/oauth2/auth", url.Values{
+			"redirect_uri": {"the GMAIL_REDIRECT_URL"}, "access_type": {"offline"}, "prompt": {"consent"},
+			"scope": {"https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly"},
+		}},
+	} {
+		u, err := url.Parse(configs[service].AuthCodeURL("the state"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := u.Query()
+		for name := range want.query {
+			if got.Get(name) != want.query.Get(name) {
+				t.Errorf("%s: %s = %q, want %q", service, name, got.Get(name), want.query.Get(name))
+			}
+		}
+		if u.Scheme+"://"+u.Host+u.Path != want.page || got.Has("scope") != want.query.Has("scope") {
+			t.Errorf("%s: users are sent to %s, want %s with the scopes %q", service, u, want.page, want.query.Get("scope"))
+		}
 	}
 }
