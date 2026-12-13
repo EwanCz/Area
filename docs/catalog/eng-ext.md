@@ -23,7 +23,7 @@ What we want to learn: how to design an interface that stays stable while what i
 
 ## Acceptance criteria
 
-The interface and the registry exist, and two nodes are registered: the condition `core.condition` and the first node of a third-party service, the GitHub trigger `github.pull_request_opened`. The last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
+The interface and the registry exist, and three nodes are registered: the condition `core.condition`, and two nodes of a third-party service, the GitHub trigger `github.pull_request_opened` and the GitHub REAction `github.comment_pull_request` ([how it works](../architecture/github-comment-pull-request.md)). The last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
 
 | Acceptance criterion | How to observe it | Proof |
 |---|---|---|
