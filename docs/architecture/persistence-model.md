@@ -177,7 +177,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 
 ## `runs`
 
-Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. Nothing creates a run in the product yet: `runs.Store.Create` is ready for the worker that turns an event into runs, which is not written.
+Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. Nothing creates or executes a run in the product yet: `runs.Store.Create`, `Start` and `Finish` are ready for the worker, which is not written.
 
 | Column | Type | Holds |
 |---|---|---|
@@ -189,11 +189,44 @@ Owned by `back/internal/runs`. One row per run of a workflow, from the moment it
 | `status` | `text` | `queued`, `running`, `succeeded` or `failed` (`CHECK`); `Create` writes `queued` |
 | `error` | `text` | why a failed run failed; `NULL` otherwise |
 | `created_at` | `timestamptz` | set by the database at insert |
+| `started_at` | `timestamptz` | when the worker took the run; `NULL` while it is `queued`, and for a run that ended without starting |
+| `finished_at` | `timestamptz` | when the run ended; `NULL` until it is `succeeded` or `failed` |
 
-`(event_id, workflow_id)` is unique, so an event starts each workflow once however many times its `process-event` job runs ([ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)); two runs without an event never collide, since PostgreSQL never finds two `NULL` equal. `Create` writes the row and its `run-workflow` job in one transaction, and the job holds `{"run_id": …}` only: the worker will read the rest from this table, so no trigger data travels through the queue. `Get` and `List` name the owner in their SQL, an index on `(workflow_id, created_at DESC, id DESC)` serves the history, newest first, and an index on `user_id` serves the cascade from `users`. Clients read the runs with `GET /api/workflows/{id}/runs` and `GET /api/runs/{id}` ([`openapi.yaml`](../../back/openapi.yaml)).
+`(event_id, workflow_id)` is unique, so an event starts each workflow once however many times its `process-event` job runs ([ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)); two runs without an event never collide, since PostgreSQL never finds two `NULL` equal. `Create` writes the row and its `run-workflow` job in one transaction, and the job holds `{"run_id": …}` only: the worker will read the rest from this table, so no trigger data travels through the queue. `Get` and `List` name the owner in their SQL, an index on `(workflow_id, created_at DESC, id DESC)` serves the history, newest first, and an index on `user_id` serves the cascade from `users`. Clients read the runs with `GET /api/workflows/{id}/runs` and `GET /api/runs/{id}`, each with its steps from [`run_steps`](#run_steps), and every workflow route shows the newest run of the workflow as `lastRun` ([`openapi.yaml`](../../back/openapi.yaml)). `Latest` reads it for a whole page of workflows in one query.
+
+The worker is meant to call two methods, in this order (it does not yet):
+
+- `Start` moves a `queued` run to `running`, sets `started_at`, and returns the run. A run already `running` is returned as it is, its first `started_at` kept, so the job of a worker that stopped halfway can run it again. A run that ended is left unchanged and `Start` answers `runs.ErrEnded`, so the worker cannot execute it again.
+- `Finish` writes the status, the error and the steps of the run in one transaction. It changes only a run that is `queued` or `running`, and writes no step otherwise, so a job that runs twice cannot rewrite what the first end recorded.
 
 ### Observe it
 
 - `TEST_DATABASE_URL=… go test -v ./internal/runs/` (from `back/`): a run is recorded `queued` with one `run-workflow` job holding its id alone, still `available` and never attempted (`TestCreateRecordsAQueuedRunAndQueuesItsJobWithoutExecutingIt`); the same event starts a workflow once (`TestCreateStartsAWorkflowOncePerEvent`) and every workflow it matches once each (`TestCreateStartsEveryWorkflowOfAnEvent`); when the job cannot be queued no run is kept, and when the run cannot be written no job is (`TestCreateWritesNeitherTheRunNorTheJobAlone`); a run keeps its trigger data after its event is deleted and goes with its workflow (`TestARunOutlivesItsEventButNotItsWorkflow`); `List` pages from 0 runs to an offset past the last one, newest first (`TestListPagesTheRunsNewestFirst`), and shows nothing of another user (`TestListShowsNoRunOfAnotherUser`, `TestGetOnlyFindsTheRunsOfItsUser`).
-- `docker compose exec db psql -U area -d area -c '\d runs'` lists the eight columns, the three foreign keys, and four indexes: `runs_pkey`, `runs_event_id_workflow_id_key`, `runs_user_id_idx` and `runs_workflow_id_created_at_idx`.
-- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/runs/`: another user's run answers `404` `run.not_found` and the runs of their workflow `404` `workflow.not_found` (`TestAnotherUserSeesNeitherTheRunNorTheRunsOfTheWorkflow`); a workflow that never ran answers `{"items":[],"total":0}` (`TestListWorkflowRunsOfAWorkflowThatNeverRanIsEmpty`).
+- `TEST_DATABASE_URL=… go test -v -run 'Start|Latest' ./internal/runs/`: `Start` marks a queued run `running` once and keeps its first start time when called again (`TestStartMarksAQueuedRunRunningOnce`), leaves a run that ended as it is and answers `ErrEnded` (`TestStartLeavesAnEndedRunAsItIs`), and answers `ErrNotFound` for an unknown run (`TestStartAndFinishOfAnUnknownRun`); `Latest` gives the newest run of each workflow, the greater id first when two runs share their creation time, and nothing for a workflow that never ran nor for another user's (`TestLatestGivesTheNewestRunOfEachWorkflow`).
+- `docker compose exec db psql -U area -d area -c '\d runs'` lists the ten columns, the three foreign keys, and four indexes: `runs_pkey`, `runs_event_id_workflow_id_key`, `runs_user_id_idx` and `runs_workflow_id_created_at_idx`.
+- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/runs/`: another user's run answers `404` `run.not_found` and the runs of their workflow `404` `workflow.not_found` (`TestAnotherUserSeesNeitherTheRunNorTheRunsOfTheWorkflow`); a workflow that never ran answers `{"items":[],"total":0}` (`TestListWorkflowRunsOfAWorkflowThatNeverRanIsEmpty`); a run that succeeded and one that failed at their second node show their steps, `startedAt` and `finishedAt` on both routes (`TestAnEndedRunShowsTheStepsItExecuted`).
+- `TEST_DATABASE_URL=… go test -v -run TestEveryRouteShowsTheNewestRunOfAWorkflow ./cmd/api/internal/routes/workflows/`: the list, `GET`, `PUT` and `PATCH` of a workflow show its newest run as `lastRun`, first `queued` then `failed`, and a workflow that never ran has no `lastRun`.
+
+## `run_steps`
+
+Owned by `back/internal/runs`. One row per step a run executed: the trigger, then each node that ran, the failing one included. A node that never ran has no row: the nodes after a failing one, and those of the branch the condition did not take. A run has no step until it ends.
+
+| Column | Type | Holds |
+|---|---|---|
+| `run_id` | `uuid` | the run, a foreign key to [`runs`](#runs) (`ON DELETE CASCADE`) |
+| `step_id` | `text` | the id of the step in the definition of the workflow (`node_1`) |
+| `position` | `integer` | the order the run executed its steps in, from 0, the trigger (`CHECK >= 0`) |
+| `type` | `text` | the node type, `<service>.<name>` |
+| `status` | `text` | `succeeded` or `failed` (`CHECK`) |
+| `params` | `jsonb` | the parameters the node received; `NULL` for the trigger |
+| `keys` | `jsonb` | the values the step published; `NULL` for a failed step |
+| `error` | `text` | why a failed step failed; `NULL` otherwise |
+
+`(run_id, step_id)` is the primary key, so a step is unique on (run, node) as [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) requires, and `(run_id, position)` is unique. `Finish` writes every row with `ON CONFLICT DO NOTHING`, so a step already recorded keeps its row. Today `Finish` records the steps once the run ends; marking each step done as it ends, and skipping the steps already done when a job runs again, is not written yet.
+
+No token is stored: a node gets its token through a function, never in its parameters. What a node published or answered can come from a third party, so `Finish` replaces the character U+0000, which PostgreSQL refuses, by U+FFFD (`node.WithoutNUL`) in the steps and the errors. A value JSON cannot hold (a `NaN`) never reaches `Finish`: the engine fails the node that publishes it ([running a workflow](workflow-model.md#running-a-workflow)).
+
+### Observe it
+
+- `TEST_DATABASE_URL=… go test -v -run Finish ./internal/runs/` (from `back/`): a run that succeeded, one that failed at its second node, one refused before any node (its trigger alone), and one that failed without a step are recorded with their status, error and steps in order (`TestFinishRecordsTheStepsOfTheRun`, which also feeds U+0000); a second `Finish` changes nothing and writes no step (`TestFinishKeepsWhatTheFirstEndRecorded`); a step recorded before keeps its row (`TestFinishKeepsAStepAlreadyRecorded`).
+- `docker compose exec db psql -U area -d area -c '\d run_steps'` lists the eight columns, the primary key `run_steps_pkey` on `(run_id, step_id)`, the unique `run_steps_run_id_position_key`, and the foreign key to `runs`.

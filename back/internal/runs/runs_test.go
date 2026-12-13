@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/engine"
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/runs"
@@ -299,4 +300,278 @@ func TestListShowsNoRunOfAnotherUser(t *testing.T) {
 	if err != nil || len(page) != 0 || total != 0 {
 		t.Fatalf("List of bob's workflow by eve = %v, %d, %v, want nothing", page, total, err)
 	}
+}
+
+func TestStartMarksAQueuedRunRunningOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob")
+	created := f.create(t, f.workflows["bob"], nil)
+
+	started, err := f.store.Start(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.Status != runs.StatusRunning || started.StartedAt == nil || started.TriggerData["author"] != "octocat" {
+		t.Fatalf("Start = %+v, want the run running, with its start time and its trigger data", started)
+	}
+
+	// The job of a worker that stopped halfway runs again: the run stays
+	// running, started when it was first.
+	again, err := f.store.Start(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Status != runs.StatusRunning || !again.StartedAt.Equal(*started.StartedAt) {
+		t.Fatalf("second Start = %+v, want running since %v", again, *started.StartedAt)
+	}
+}
+
+func TestStartLeavesAnEndedRunAsItIs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob")
+	created := f.create(t, f.workflows["bob"], nil)
+	if err := f.store.Finish(t.Context(), created.ID, engine.Result{Status: engine.StatusSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.store.Start(t.Context(), created.ID); !errors.Is(err, runs.ErrEnded) {
+		t.Fatalf("Start of an ended run = %v, want ErrEnded", err)
+	}
+	r, err := f.store.Get(t.Context(), f.workflows["bob"].UserID, created.ID)
+	if err != nil || r.Status != runs.StatusSucceeded || r.StartedAt != nil {
+		t.Fatalf("run after Start = %+v, %v, want it succeeded and never started", r, err)
+	}
+}
+
+func TestStartAndFinishOfAnUnknownRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if _, err := f.store.Start(t.Context(), uuid.New()); !errors.Is(err, runs.ErrNotFound) {
+		t.Errorf("Start = %v, want ErrNotFound", err)
+	}
+	if err := f.store.Finish(t.Context(), uuid.New(), engine.Result{Status: engine.StatusSucceeded}); !errors.Is(err, runs.ErrNotFound) {
+		t.Errorf("Finish = %v, want ErrNotFound", err)
+	}
+}
+
+var errBoom = errors.New("boom")
+
+func TestFinishRecordsTheStepsOfTheRun(t *testing.T) {
+	t.Parallel()
+	trigger := engine.StepResult{ID: "trigger", Type: "fake.opened", Keys: node.Values{"author": "octocat"}}
+	sent := engine.StepResult{ID: "n1", Type: "fake.send", Params: node.Values{"to": "bob"}, Keys: node.Values{"id": "42"}}
+	wantTrigger := runs.Step{Position: 0, ID: "trigger", Type: "fake.opened", Status: runs.StatusSucceeded, Keys: new(node.Values{"author": "octocat"})}
+	wantSent := runs.Step{Position: 1, ID: "n1", Type: "fake.send", Status: runs.StatusSucceeded, Params: new(node.Values{"to": "bob"}), Keys: new(node.Values{"id": "42"})}
+	cases := []struct {
+		name       string
+		result     engine.Result
+		wantStatus runs.Status
+		wantError  *string
+		wantSteps  []runs.Step
+	}{
+		{
+			name:       "succeeded",
+			result:     engine.Result{Status: engine.StatusSucceeded, Steps: []engine.StepResult{trigger, sent}},
+			wantStatus: runs.StatusSucceeded,
+			wantSteps:  []runs.Step{wantTrigger, wantSent},
+		},
+		{
+			name: "failed at the second node",
+			result: engine.Result{Status: engine.StatusFailed, Err: fmt.Errorf("step %q: %w", "n2", errBoom), Steps: []engine.StepResult{
+				trigger, sent, {ID: "n2", Type: "fake.send", Params: node.Values{"to": "eve"}, Err: errBoom},
+			}},
+			wantStatus: runs.StatusFailed,
+			wantError:  new(`step "n2": boom`),
+			wantSteps: []runs.Step{wantTrigger, wantSent, {
+				Position: 2, ID: "n2", Type: "fake.send", Status: runs.StatusFailed, Params: new(node.Values{"to": "eve"}), Error: new("boom"),
+			}},
+		},
+		{
+			// A service it needs is not connected: no node ran.
+			name:       "refused before any node",
+			result:     engine.Result{Status: engine.StatusFailed, Err: errBoom, Steps: []engine.StepResult{trigger}},
+			wantStatus: runs.StatusFailed,
+			wantError:  new("boom"),
+			wantSteps:  []runs.Step{wantTrigger},
+		},
+		{
+			name:       "failed without a reason nor a step",
+			result:     engine.Result{Status: engine.StatusFailed},
+			wantStatus: runs.StatusFailed,
+			wantError:  new("the run failed"),
+			wantSteps:  []runs.Step{},
+		},
+		{
+			name: "with U+0000 and invalid UTF-8 from a third party",
+			result: engine.Result{Status: engine.StatusFailed, Err: errors.New("bad\x00 \xff"), Steps: []engine.StepResult{
+				{ID: "n1", Type: "fake.send", Keys: node.Values{"a\x00": "b\x00", "c": "\xfe"}},
+				{ID: "n2", Type: "fake.send", Err: errors.New("no\x00 \xff")},
+			}},
+			wantStatus: runs.StatusFailed,
+			wantError:  new("bad� �"),
+			wantSteps: []runs.Step{
+				{Position: 0, ID: "n1", Type: "fake.send", Status: runs.StatusSucceeded, Keys: new(node.Values{"a�": "b�", "c": "�"})},
+				{Position: 1, ID: "n2", Type: "fake.send", Status: runs.StatusFailed, Error: new("no� �")},
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "bob")
+			w := f.workflows["bob"]
+			created := f.create(t, w, nil)
+			if _, err := f.store.Start(t.Context(), created.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := f.store.Finish(t.Context(), created.ID, c.result); err != nil {
+				t.Fatal(err)
+			}
+
+			r, err := f.store.Get(t.Context(), w.UserID, created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Status != c.wantStatus || r.FinishedAt == nil || r.StartedAt == nil || r.FinishedAt.Before(*r.StartedAt) {
+				t.Errorf("run = %s, started %v, finished %v, want %s, finished after it started", r.Status, r.StartedAt, r.FinishedAt, c.wantStatus)
+			}
+			if !reflect.DeepEqual(r.Error, c.wantError) {
+				t.Errorf("error = %v, want %v", deref(r.Error), deref(c.wantError))
+			}
+			for i := range r.Steps {
+				if r.Steps[i].RunID != created.ID {
+					t.Errorf("step %d belongs to run %s, want %s", i, r.Steps[i].RunID, created.ID)
+				}
+				r.Steps[i].RunID = uuid.Nil
+			}
+			if !reflect.DeepEqual(r.Steps, c.wantSteps) {
+				t.Errorf("steps = %s, want %s", show(r.Steps), show(c.wantSteps))
+			}
+			// A value a step does not have is NULL, not the JSON null.
+			if n := dbtest.Count(t, f.db, "SELECT count(*) FROM run_steps WHERE params = 'null' OR keys = 'null'"); n != 0 {
+				t.Errorf("%d steps hold a JSON null, want NULL", n)
+			}
+		})
+	}
+}
+
+func TestFinishKeepsWhatTheFirstEndRecorded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob")
+	w := f.workflows["bob"]
+	created := f.create(t, w, nil)
+	if err := f.store.Finish(t.Context(), created.ID, engine.Result{Status: engine.StatusSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.store.Get(t.Context(), w.UserID, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again := engine.Result{Status: engine.StatusFailed, Err: errBoom, Steps: []engine.StepResult{{ID: "trigger", Type: "fake.opened"}}}
+	if err := f.store.Finish(t.Context(), created.ID, again); err != nil {
+		t.Fatalf("second Finish = %v, want nil", err)
+	}
+	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM run_steps"); n != 0 {
+		t.Errorf("steps after a second Finish = %d, want 0: the run had ended", n)
+	}
+	second, err := f.store.Get(t.Context(), w.UserID, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Status != runs.StatusSucceeded || second.Error != nil || !second.FinishedAt.Equal(*first.FinishedAt) {
+		t.Fatalf("run after a second Finish = %+v, want it as the first left it", second)
+	}
+}
+
+func TestFinishKeepsAStepAlreadyRecorded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob")
+	w := f.workflows["bob"]
+	created := f.create(t, w, nil)
+	// A step marked done before the run ended, as a worker that records each
+	// step when it ends would (ADR 0003).
+	if err := f.db.Exec(`INSERT INTO run_steps (run_id, step_id, position, type, status, keys)
+		VALUES (?, 'n1', 1, 'fake.send', 'succeeded', '{"id": "first"}')`, created.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	err := f.store.Finish(t.Context(), created.ID, engine.Result{Status: engine.StatusSucceeded, Steps: []engine.StepResult{
+		{ID: "trigger", Type: "fake.opened"},
+		{ID: "n1", Type: "fake.send", Keys: node.Values{"id": "second"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := f.store.Get(t.Context(), w.UserID, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Steps) != 2 || r.Steps[0].ID != "trigger" || r.Steps[1].Keys == nil || (*r.Steps[1].Keys)["id"] != "first" {
+		t.Fatalf("steps = %s, want the trigger then n1 as first recorded", show(r.Steps))
+	}
+}
+
+func TestLatestGivesTheNewestRunOfEachWorkflow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob", "eve")
+	bob, eve := f.workflows["bob"], f.workflows["eve"]
+	never := f.newWorkflow(t, bob.UserID)
+	tied := f.newWorkflow(t, bob.UserID)
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	at := func(r runs.Run, d time.Duration) runs.Run {
+		t.Helper()
+		if err := f.db.Exec("UPDATE runs SET created_at = ? WHERE id = ?", base.Add(d), r.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	at(f.create(t, bob, nil), 0)
+	newest := at(f.create(t, bob, nil), time.Minute)
+	at(f.create(t, bob, nil), -time.Minute)
+	// Two runs at the same time: the greater id is the newer, as List orders them.
+	a, b := at(f.create(t, tied, nil), 0), at(f.create(t, tied, nil), 0)
+	tieWinner := a
+	if b.ID.String() > a.ID.String() {
+		tieWinner = b
+	}
+	at(f.create(t, eve, nil), 0)
+
+	latest, err := f.store.Latest(t.Context(), bob.UserID, []uuid.UUID{bob.ID, never.ID, tied.ID, eve.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[uuid.UUID]uuid.UUID{}
+	for w, r := range latest {
+		got[w] = r.ID
+	}
+	want := map[uuid.UUID]uuid.UUID{bob.ID: newest.ID, tied.ID: tieWinner.ID}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Latest = %v, want %v (none for the workflow that never ran nor for eve's)", got, want)
+	}
+	if latest[bob.ID].Status != runs.StatusQueued || latest[bob.ID].CreatedAt.IsZero() {
+		t.Errorf("latest run of bob = %+v, want it queued with its creation time", latest[bob.ID])
+	}
+
+	for _, ids := range [][]uuid.UUID{nil, {}} {
+		empty, err := f.store.Latest(t.Context(), bob.UserID, ids)
+		if err != nil || len(empty) != 0 {
+			t.Errorf("Latest(%v) = %v, %v, want nothing", ids, empty, err)
+		}
+	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
+}
+
+// show prints steps with the values behind their pointers.
+func show(steps []runs.Step) string {
+	b, _ := json.Marshal(steps)
+	return string(b)
 }

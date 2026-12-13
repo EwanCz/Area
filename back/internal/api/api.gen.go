@@ -229,6 +229,24 @@ func (e RunStatus) Valid() bool {
 	}
 }
 
+// Defines values for RunStepStatus.
+const (
+	StepFailed    RunStepStatus = "failed"
+	StepSucceeded RunStepStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the RunStepStatus enum.
+func (e RunStepStatus) Valid() bool {
+	switch e {
+	case StepFailed:
+		return true
+	case StepSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowBlockReason.
 const (
 	BlockConnectionBroken  WorkflowBlockReason = "connection.broken"
@@ -387,6 +405,16 @@ type Health struct {
 // HealthStatus Overall status of the API process.
 type HealthStatus string
 
+// LastRun The newest run of a workflow; absent from a workflow that never ran.
+type LastRun struct {
+	// CreatedAt When the trigger fired and the run was recorded.
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Status `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+	Status RunStatus `json:"status"`
+}
+
 // LogIn defines model for LogIn.
 type LogIn struct {
 	Password string `json:"password,omitempty"`
@@ -473,20 +501,26 @@ type Run struct {
 	// CreatedAt When the trigger fired and the run was recorded.
 	CreatedAt time.Time `json:"createdAt"`
 
-	// Error Why the run failed; only on a `failed` run.
-	Error *string            `json:"error,omitempty"`
-	Id    openapi_types.UUID `json:"id"`
+	// Error Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it needs is not connected: its steps then hold the trigger only.
+	Error *string `json:"error,omitempty"`
+
+	// FinishedAt When the run ended; only on a `succeeded` or `failed` run.
+	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// StartedAt When the worker started executing the run; absent while it is `queued`, and from a run that ended without starting.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
 
 	// Status `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
 	Status RunStatus `json:"status"`
+
+	// Steps The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Empty until the run is finished.
+	Steps []RunStep `json:"steps"`
 
 	// TriggerData The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
 	TriggerData map[string]any     `json:"triggerData"`
 	WorkflowId  openapi_types.UUID `json:"workflowId"`
 }
-
-// RunStatus `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
-type RunStatus string
 
 // RunPage defines model for RunPage.
 type RunPage struct {
@@ -495,6 +529,35 @@ type RunPage struct {
 	// Total How many runs the workflow has, on every page.
 	Total int `json:"total"`
 }
+
+// RunStatus `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+type RunStatus string
+
+// RunStep defines model for RunStep.
+type RunStep struct {
+	// Error Why the step failed; only on a `failed` step.
+	Error *string `json:"error,omitempty"`
+
+	// Id The id of the step in the definition of the workflow.
+	//
+	// Example: node_1
+	Id string `json:"id"`
+
+	// Keys The values the step published, by key; absent from a failed step, which publishes nothing.
+	Keys *map[string]any `json:"keys,omitempty"`
+
+	// Params The parameters the node received; absent from the trigger.
+	Params *map[string]any `json:"params,omitempty"`
+	Status RunStepStatus   `json:"status"`
+
+	// Type Its node type, `<service>.<name>`.
+	//
+	// Example: gmail.send_email
+	Type string `json:"type"`
+}
+
+// RunStepStatus defines model for RunStep.Status.
+type RunStepStatus string
 
 // Session defines model for Session.
 type Session struct {
@@ -539,10 +602,13 @@ type Workflow struct {
 	Definition WorkflowDefinition `json:"definition"`
 
 	// Enabled False for a new workflow; a disabled workflow does not run when its trigger fires.
-	Enabled   bool               `json:"enabled"`
-	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
-	UpdatedAt time.Time          `json:"updatedAt"`
+	Enabled bool               `json:"enabled"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// LastRun The newest run of a workflow; absent from a workflow that never ran.
+	LastRun   *LastRun  `json:"lastRun,omitempty"`
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // WorkflowBlock defines model for WorkflowBlock.

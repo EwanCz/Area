@@ -91,7 +91,7 @@ func NewHandler(s *Server) http.Handler {
 		sessionsHandler:  sessions.Handler{Store: s.Users},
 		usersHandler:     userroutes.Handler{Store: s.Users},
 		webhooksHandler:  webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
-		workflowsHandler: workflowroutes.Handler{Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections},
+		workflowsHandler: workflowroutes.Handler{Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections, Runs: s.Runs},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {

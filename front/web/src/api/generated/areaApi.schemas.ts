@@ -173,6 +173,29 @@ export interface WorkflowDefinition {
   condition?: WorkflowCondition;
 }
 
+/**
+ * `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+ */
+export type RunStatus = typeof RunStatus[keyof typeof RunStatus];
+
+
+export const RunStatus = {
+  queued: 'queued',
+  running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+} as const;
+
+/**
+ * The newest run of a workflow; absent from a workflow that never ran.
+ */
+export interface LastRun {
+  id: string;
+  status: RunStatus;
+  /** When the trigger fired and the run was recorded. */
+  createdAt: string;
+}
+
 export interface Workflow {
   id: string;
   name: string;
@@ -181,6 +204,7 @@ export interface Workflow {
   /** The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them. */
   blockedBy: WorkflowBlock[];
   definition: WorkflowDefinition;
+  lastRun?: LastRun;
   createdAt: string;
   updatedAt: string;
 }
@@ -207,34 +231,58 @@ export interface WorkflowPage {
 }
 
 /**
- * `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
- */
-export type RunStatus = typeof RunStatus[keyof typeof RunStatus];
-
-
-export const RunStatus = {
-  queued: 'queued',
-  running: 'running',
-  succeeded: 'succeeded',
-  failed: 'failed',
-} as const;
-
-/**
  * The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
  */
 export type RunTriggerData = { [key: string]: unknown };
 
+export type RunStepStatus = typeof RunStepStatus[keyof typeof RunStepStatus];
+
+
+export const RunStepStatus = {
+  StepSucceeded: 'succeeded',
+  StepFailed: 'failed',
+} as const;
+
+/**
+ * The parameters the node received; absent from the trigger.
+ */
+export type RunStepParams = { [key: string]: unknown };
+
+/**
+ * The values the step published, by key; absent from a failed step, which publishes nothing.
+ */
+export type RunStepKeys = { [key: string]: unknown };
+
+export interface RunStep {
+  /** The id of the step in the definition of the workflow. */
+  id: string;
+  /** Its node type, `<service>.<name>`. */
+  type: string;
+  status: RunStepStatus;
+  /** The parameters the node received; absent from the trigger. */
+  params?: RunStepParams;
+  /** The values the step published, by key; absent from a failed step, which publishes nothing. */
+  keys?: RunStepKeys;
+  /** Why the step failed; only on a `failed` step. */
+  error?: string;
+}
+
 export interface Run {
   id: string;
   workflowId: string;
-  /** `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`. */
   status: RunStatus;
   /** The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`. */
   triggerData: RunTriggerData;
-  /** Why the run failed; only on a `failed` run. */
+  /** The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Empty until the run is finished. */
+  steps: RunStep[];
+  /** Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it needs is not connected: its steps then hold the trigger only. */
   error?: string;
   /** When the trigger fired and the run was recorded. */
   createdAt: string;
+  /** When the worker started executing the run; absent while it is `queued`, and from a run that ended without starting. */
+  startedAt?: string;
+  /** When the run ended; only on a `succeeded` or `failed` run. */
+  finishedAt?: string;
 }
 
 export interface RunPage {
