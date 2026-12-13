@@ -1,9 +1,6 @@
 import { useTranslation } from 'react-i18next'
 
-export type PageTitleKey =
-  | 'pages.services.title'
-  | 'pages.workflows.title'
-  | 'pages.notFound.title'
+export type PageTitleKey = 'pages.workflows.title' | 'pages.notFound.title'
 
 /** Minimal screen placeholder until the dedicated screen issues replace each route. */
 export function PlaceholderPage({ titleKey }: { titleKey: PageTitleKey }) {

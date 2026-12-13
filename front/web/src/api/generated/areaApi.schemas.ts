@@ -12,7 +12,8 @@
  * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
  * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
  * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
- * `run.not_found` 404, `server.internal` 500. A new code is added to this list before a handler answers it.
+ * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+ * `server.internal` 500. A new code is added to this list before a handler answers it.
  */
 export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
@@ -35,6 +36,7 @@ export const ProblemCode = {
   CodeWebhookUnavailable: 'webhook.unavailable',
   CodeWorkflowNotFound: 'workflow.not_found',
   CodeWorkflowInvalid: 'workflow.invalid',
+  CodeConnectionServiceUnknown: 'connection.service_unknown',
   CodeRunNotFound: 'run.not_found',
   CodeServerInternal: 'server.internal',
 } as const;
@@ -73,7 +75,8 @@ export interface Problem {
      * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
      * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
      * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-     * `run.not_found` 404, `server.internal` 500. A new code is added to this list before a handler answers it.
+     * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+     * `server.internal` 500. A new code is added to this list before a handler answers it.
      */
   code: ProblemCode;
   /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
@@ -268,6 +271,16 @@ export interface ConnectionList {
   items: Connection[];
 }
 
+export interface ConnectionInput {
+  /** Id of the service to connect. */
+  service: string;
+}
+
+export interface ConnectionStart {
+  /** The page of the provider to send the browser to. */
+  authorizationUrl: string;
+}
+
 /**
  * Overall status of the API process.
  */
@@ -439,5 +452,14 @@ export type ListWorkflowRunsParams = {
    * @minimum 0
    */
   offset?: number;
+};
+
+export type FinishConnectionParams = {
+  /** The state `POST /connections` gave the provider. */
+  state?: string;
+  /** What the server exchanges for tokens; absent when the user refused. */
+  code?: string;
+  /** Why there is no code, `access_denied` when the user refused. */
+  error?: string;
 };
 

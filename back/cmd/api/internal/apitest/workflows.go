@@ -60,6 +60,9 @@ func ServeWorkflows(t *testing.T, s server.Server) *WorkflowsServer {
 	return &WorkflowsServer{t: t, db: db, runs: runStore, h: server.NewHandler(&s)}
 }
 
+// Handler serves requests without a session.
+func (s *WorkflowsServer) Handler() http.Handler { return s.h }
+
 // Exec runs an SQL statement on the database of the server: what no route
 // does yet, or a failure of the database.
 func (s *WorkflowsServer) Exec(sql string, values ...any) {
@@ -69,8 +72,7 @@ func (s *WorkflowsServer) Exec(sql string, values ...any) {
 	}
 }
 
-// Connect connects the user named name to service. No route connects a service
-// yet.
+// Connect connects the user named name to service, without its provider.
 func (s *WorkflowsServer) Connect(name, service string) {
 	s.t.Helper()
 	var user users.User

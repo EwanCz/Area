@@ -23,8 +23,15 @@ export const useSession = (): SessionState => useContext(SessionContext)
  */
 export function useSessionChange() {
   const { mutate } = useSWRConfig()
+  // Everything the cache holds belongs to the user who leaves: the next one
+  // to log in on this browser must not see it.
+  const ended = () => mutate(() => true, undefined, { revalidate: false })
   return {
-    opened: (user: User) => mutate(getGetMeKey(), user, { revalidate: false }),
-    ended: () => mutate(getGetMeKey(), undefined, { revalidate: false }),
+    // A session that expired never went through `ended`.
+    opened: async (user: User) => {
+      await ended()
+      await mutate(getGetMeKey(), user, { revalidate: false })
+    },
+    ended,
   }
 }

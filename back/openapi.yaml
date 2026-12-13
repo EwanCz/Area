@@ -485,6 +485,42 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
+    post:
+      operationId: startConnection
+      summary: Start connecting a service
+      description: >-
+        Answers the page of the provider where the user allows the product to use their account: the client sends the
+        browser there, the one that holds the session. The provider then sends it to
+        `GET /connections/{service}/callback`. The address works once, for 10 minutes, and starting again for the same
+        service ends the previous one. A service already connected stays so until the new connection replaces it.
+      tags: [connections]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionInput"
+      responses:
+        "202":
+          description: Started; the service is connected once the user consents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionStart"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          description: >-
+            The service does not exist, or cannot be connected on this server, whose OAuth app for it is not configured
+            (`code` is `connection.service_unknown`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /connections/{service}:
     delete:
       operationId: deleteConnection
@@ -508,6 +544,68 @@ paths:
           description: The service is not connected any more.
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /connections/{service}/callback:
+    get:
+      operationId: finishConnection
+      summary: Finish connecting a service
+      description: >-
+        Where the provider sends the browser of the user back, never called by a client. It stores the connection, then
+        sends the browser to the services screen of the web client (`CONNECTIONS_RETURN_URL`), whatever happened. The
+        browser must hold the session that started the connection: this is what stops a user from getting the
+        account of another one by sending them the address of the provider.
+      tags: [connections]
+      security:
+        - session: []
+        - {}
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service being connected.
+          schema:
+            type: string
+          example: github
+        - name: state
+          in: query
+          description: The state `POST /connections` gave the provider.
+          schema:
+            type: string
+        - name: code
+          in: query
+          description: What the server exchanges for tokens; absent when the user refused.
+          schema:
+            type: string
+        - name: error
+          in: query
+          description: Why there is no code, `access_denied` when the user refused.
+          schema:
+            type: string
+      responses:
+        "303":
+          description: The result of the connection, for the services screen to show.
+          headers:
+            Location:
+              description: >-
+                The services screen, with the query `service=<id>` and, unless the service is now connected, `error`, a
+                code clients translate. `connection.state_invalid`: the connection was not started in this session, took
+                over 10 minutes, or already finished. `connection.consent_refused`: the user refused.
+                `connection.scopes_missing`: the user allowed only a part of what the service needs.
+                `connection.failed`: the provider or the server failed. With an `error`, the connection the user
+                already had, if any, is unchanged.
+              required: true
+              schema:
+                type: string
+              example: http://localhost:5173/services?service=github
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "404":
+          description: The service cannot be connected on this server (`code` is `connection.service_unknown`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "500":
           $ref: "#/components/responses/InternalError"
   /webhooks/{service}:
@@ -655,7 +753,8 @@ components:
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
             `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
             `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-            `run.not_found` 404, `server.internal` 500. A new code is added to this list before a handler answers it.
+            `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+            `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
             - request.malformed
             - request.invalid_parameter
@@ -674,6 +773,7 @@ components:
             - webhook.unavailable
             - workflow.not_found
             - workflow.invalid
+            - connection.service_unknown
             - run.not_found
             - server.internal
           x-enum-varnames:
@@ -694,6 +794,7 @@ components:
             - CodeWebhookUnavailable
             - CodeWorkflowNotFound
             - CodeWorkflowInvalid
+            - CodeConnectionServiceUnknown
             - CodeRunNotFound
             - CodeServerInternal
           example: route.not_found
@@ -958,6 +1059,22 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Connection"
+    ConnectionInput:
+      type: object
+      required: [service]
+      properties:
+        service:
+          type: string
+          description: Id of the service to connect.
+          example: github
+    ConnectionStart:
+      type: object
+      required: [authorizationUrl]
+      properties:
+        authorizationUrl:
+          type: string
+          description: The page of the provider to send the browser to.
+          example: https://github.com/login/oauth/authorize?client_id=…&state=…
     Connection:
       type: object
       description: A service the session's user connected.
