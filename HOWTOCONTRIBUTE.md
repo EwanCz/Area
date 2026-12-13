@@ -29,6 +29,27 @@ Run the last command once per clone: without it, no hook checks your commits.
 
 For the web client, the commands that install its dependencies, start its development server and build its bundle are in the [README](README.md#the-web-client). After changing `back/openapi.yaml`, regenerate the typed API client with `cd front/web && npm run generate` and commit `front/web/src/api/generated/`. The `mobile` target is still a placeholder.
 
+### Working with Claude Code
+
+The repository ships a shared Claude Code setup: `.claude/` (instructions in `CLAUDE.md`, rules, skills, the `reviewer` agent, hooks, `settings.json`) and `.mcp.json`. Claude Code reads it on its own when started at the root of the repository. You need three more tools for it:
+
+- `jq`, which the hooks of `.claude/hooks/` use to read what Claude is about to run. Without it, a hook fails and checks nothing.
+- `gopls`, for the `gopls-lsp` plugin that `settings.json` enables: `go install golang.org/x/tools/gopls@latest`.
+- `typescript-language-server`, for the `typescript-lsp` plugin, which reads the web client: `npm install -g typescript-language-server typescript`.
+
+On the first start, Claude Code asks you to approve the Linear MCP server of `.mcp.json`, which the `linear-issues` skill needs.
+
+The hooks act on what Claude runs, never on your own terminal:
+
+| Hook | What it does |
+|---|---|
+| `guard-git.sh`, before each shell command | refuses a `git commit` on `main` or on a detached HEAD, and any git command with `--no-verify`; the branch is read in the folder the commit runs in (`git -C <dir>` or a leading `cd <dir>`), else in the repository root, so a commit in a worktree on another branch goes through |
+| `gofmt-edited-file.sh`, after each file edit | runs `gofmt -w` on the file when it is a Go file |
+
+Observe it: `echo '{"tool_input":{"command":"git push --no-verify"}}' | .claude/hooks/guard-git.sh | jq -r .hookSpecificOutput.permissionDecision` prints `deny`; with `"git status"` as the command, the hook prints nothing, which lets the command run.
+
+`settings.json` also stops Claude from reading `.env` files with its Read tool. A command such as `cat .env` run through its shell is not blocked.
+
 ## Repository layout
 
 | Path | Holds |
@@ -174,9 +195,12 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | back end: OpenAPI | an `openapi.yaml` the Redocly `recommended` rules refuse | `npx @redocly/cli@2.86.0 lint back/openapi.yaml` |
 | web client | an Oxlint finding, a failing Vitest test, a TypeScript or Vite build error | in `front/web/`: `npm run lint`, `npm test`, `npm run build` |
 | web client: generated client | generated files under `front/web/src/api/generated/` that differ from `back/openapi.yaml` | in `front/web/`: `npm run generate && git diff --exit-code -- src/api/generated` |
+| web client: dependencies | a dependency with a `high` or `critical` advisory | in `front/web/`: `npm audit --audit-level=high` |
+| docker stack: Dockerfiles | a hadolint finding | `docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint back/Dockerfile` |
+| docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `sed 's/=$/=placeholder/' .env.example > /tmp/stack.env && docker compose --env-file /tmp/stack.env build` |
 | no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
 
-The back-end checks run only when `back/` or the workflow changed, and the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
+The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 
