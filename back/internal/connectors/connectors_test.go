@@ -1,8 +1,11 @@
 package connectors
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
+	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 )
 
@@ -30,5 +33,26 @@ func TestRegistryHoldsTheCondition(t *testing.T) {
 	}
 	if _, ok := r.Service("core"); !ok {
 		t.Error("the service core is not registered")
+	}
+}
+
+// A service users connect but that is not registered is missing from
+// about.json, so no client offers to connect it, and the reverse offers one
+// that always fails.
+func TestTheServicesUsersConnectAreTheOnesRegisteredWithOAuth2(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registered []string
+	for _, s := range r.Services() {
+		if s.Auth == node.AuthOAuth2 {
+			registered = append(registered, s.ID)
+		}
+	}
+	everythingSet := func(string) string { return "set" }
+	connectable := slices.Sorted(maps.Keys(OAuth2Configs(everythingSet)))
+	if len(registered) == 0 || !slices.Equal(registered, connectable) {
+		t.Errorf("registered with OAuth2: %v, connectable: %v, want the same services", registered, connectable)
 	}
 }

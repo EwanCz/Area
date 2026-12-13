@@ -5,6 +5,7 @@ import { LoginPage } from './auth/LoginPage'
 import { SignUpDonePage } from './auth/SignUpDonePage'
 import { SignUpPage } from './auth/SignUpPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { ServicesPage } from './services/ServicesPage'
 import { GuestOnly } from './session/GuestOnly'
 import { RequireSession } from './session/RequireSession'
 import { homePath } from './session/returnPath'
@@ -33,7 +34,7 @@ export const routes: RouteObject[] = [
     children: [
       {
         path: '/services',
-        element: <PlaceholderPage titleKey="pages.services.title" />,
+        element: <ServicesPage />,
       },
       {
         path: '/workflows',
