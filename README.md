@@ -206,9 +206,9 @@ npx --yes @redocly/cli@2.86.0 build-docs back/openapi.yaml -o /tmp/area-api.html
 
 ## Receiving webhooks on this machine
 
-The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. **No trigger receives one yet**, so the stack exposes no webhook route and binds the API to `127.0.0.1` only; nothing has to be reachable from the internet to run the commands on this page.
+The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. The stack binds the API to `127.0.0.1` only, so nothing has to be reachable from the internet to run the commands on this page.
 
-The first webhook trigger will change that: a developer must then give their local API a public URL through a tunnel, and register that URL in the Service's own application. The tool is not chosen yet, and this section must give its command once it is. Whichever it is, the server must verify a delivery's signature on the raw body before anything runs, so that a forged request sent to a public tunnel triggers no workflow.
+To receive GitHub's deliveries, give your local API a public URL through an ngrok tunnel and register it in your GitHub App, as [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) describes. The server verifies a delivery's signature on the raw body before anything runs, so a forged request sent to the tunnel is answered `401` and triggers nothing: `cd back && go test -run 'TestWebhookAnswers/wrong_signature' ./cmd/api/internal/routes/webhooks/` answers `ok`.
 
 ## Contributing
 

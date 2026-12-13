@@ -29,7 +29,7 @@ AREA uses a GitHub App, the same one whose webhook delivers the GitHub events ([
    - *Expire user authorization tokens*: keep it ticked. GitHub then gives a refresh token, and the worker renews an access token that expired.
    - *Request user authorization (OAuth) during installation*: leave it unticked.
    - *Webhook*: untick *Active*, unless you set up the webhook now with [GitHub webhooks](github-webhooks.md).
-   - *Permissions*: none is needed to connect. The GitHub nodes will need repository permissions, and their change must name them here.
+   - *Permissions*: none is needed to connect. The trigger "a pull request is opened" needs the repository permission *Pull requests: Read-only* and, under *Subscribe to events*, *Pull request*: GitHub offers the event only once the permission is set, and without them it sends no delivery.
    - *Where can this GitHub App be installed?*: *Only on this account*.
 3. *Create GitHub App*.
 4. On the *General* page of the App, copy the *Client ID*, then under *Client secrets* click *Generate a new client secret* and copy it at once: GitHub never shows it again. A lost secret is replaced by generating a new one and deleting the old one.
