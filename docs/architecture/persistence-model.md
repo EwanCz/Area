@@ -140,14 +140,14 @@ A trigger, the reactions that follow it, then at most one condition whose two br
     "id": "node_1", "type": "core.condition", "params": {"left": "{{ trigger.base_branch }}", "operator": "equals", "right": "main"},
     "then": [
       {"id": "node_2", "type": "gmail.send_email", "params": {"to": "me@example.com", "subject": "{{ trigger.title }}"}},
-      {"id": "node_3", "type": "github.comment", "params": {"number": "{{ trigger.number }}", "text": "Thanks {{ trigger.author }}"}}
+      {"id": "node_3", "type": "github.comment_pull_request", "params": {"repository": "{{ trigger.repository }}", "number": "{{ trigger.number }}", "text": "Thanks @{{ trigger.author }}"}}
     ],
     "else": []
   }
 }
 ```
 
-`core.condition` is registered; the `github.*` and `gmail.*` node types of this example are planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition`, `github.pull_request_opened` and `github.comment_pull_request` are registered; `gmail.send_email` is planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
