@@ -101,7 +101,7 @@ func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, err
 	return webhook.Delivery{
 		Subscription: strconv.FormatInt(e.Installation.ID, 10),
 		ID:           strconv.FormatInt(pr.ID, 10),
-		Type:         "github.pull_request_opened",
+		Type:         PullRequestOpenedType,
 		Data: node.Values{
 			"repository":  e.Repository.FullName,
 			"number":      float64(e.Number),
