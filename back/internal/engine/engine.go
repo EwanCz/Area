@@ -6,6 +6,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -49,6 +50,10 @@ var (
 	// ErrConditionResult is the error of a condition that does not publish a
 	// boolean under node.ResultKey.
 	ErrConditionResult = errors.New("condition did not publish a boolean result")
+	// ErrKeysNotJSON fails a step whose node published a value JSON cannot
+	// hold (a NaN, a channel): node.Values holds JSON values only, and a run
+	// is stored and shown as JSON.
+	ErrKeysNotJSON = errors.New("node published a value JSON cannot hold")
 )
 
 // TokenSource returns a valid access token of the user userID for the OAuth2
@@ -59,6 +64,9 @@ type TokenSource func(ctx context.Context, userID uuid.UUID, service string) (st
 type StepResult struct {
 	ID   string
 	Type string
+	// Params are the parameters the node received; nil for the trigger,
+	// which no node executes.
+	Params node.Values
 	// Keys are the values the step published; nil when the step failed, even
 	// if its node returned some with the error.
 	Keys node.Values
@@ -195,11 +203,17 @@ func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
 		r.res.Err = fmt.Errorf("before step %q: %w", s.ID, err)
 		return nil, false
 	}
-	keys, err := r.execute(ctx, s)
+	params := r.resolve(s.Params)
+	keys, err := r.execute(ctx, s.Type, params)
+	if err == nil {
+		if _, jsonErr := json.Marshal(keys); jsonErr != nil {
+			err = fmt.Errorf("%w: %v", ErrKeysNotJSON, jsonErr)
+		}
+	}
 	if err != nil {
 		keys = nil // a failing node publishes nothing, whatever it returned
 	}
-	r.res.Steps = append(r.res.Steps, StepResult{ID: s.ID, Type: s.Type, Keys: keys, Err: err})
+	r.res.Steps = append(r.res.Steps, StepResult{ID: s.ID, Type: s.Type, Params: params, Keys: keys, Err: err})
 	if err != nil {
 		r.res.Err = fmt.Errorf("step %q: %w", s.ID, err)
 		return nil, false
@@ -208,12 +222,12 @@ func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
 	return keys, true
 }
 
-func (r *run) execute(ctx context.Context, s workflows.Step) (node.Values, error) {
-	n, err := r.e.Registry.Node(s.Type)
+func (r *run) execute(ctx context.Context, nodeType string, params node.Values) (node.Values, error) {
+	n, err := r.e.Registry.Node(nodeType)
 	if err != nil {
 		return nil, err
 	}
-	in := node.Input{Params: r.resolve(s.Params), HTTP: r.http, Logger: r.logger}
+	in := node.Input{Params: params, HTTP: r.http, Logger: r.logger}
 	service := n.Definition().Service()
 	svc, ok := r.e.Registry.Service(service)
 	if !ok {
