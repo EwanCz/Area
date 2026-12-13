@@ -162,6 +162,20 @@ With the stack and `npm run dev` running, and `GITHUB_CLIENT_ID` and `GITHUB_CLI
 
 No page links to this screen yet. Its tests: `cd front/web && npx vitest run src/services`.
 
+### Following the workflows and their runs
+
+`/workflows`, the page you land on after logging in, lists your workflows 20 per page (`?page=2` for the next ones): each with its trigger, the status and date of its newest run, and a switch that turns it on or off. A workflow that a missing or broken connection keeps from running says which service blocks it. Its name opens `/workflows/{id}`: the workflow's runs, newest first, 20 per page. Each run opens to show every node of the workflow in the order the engine walks them: succeeded, failed with its error and the parameters it received, or not executed (on the branch the condition did not take, or after the run stopped). The list, and the runs on the page of a workflow, are asked for again every 5 s while the tab is visible, so a run that ends shows without a reload, within 5 s plus the time of two requests (SWR counts the 5 s from the last answer). The header of a workflow's page, its switch and the services that block it, is not polled.
+
+No screen builds a workflow and no worker executes a run yet, so a workflow and two runs come from the database. With the stack and `npm run dev` running, and your account from the steps above (`tristan` here):
+
+1. `docker compose exec -T db psql -U area -d area -v username=tristan < docs/demo/runs.sql` answers `INSERT 0 1`, `INSERT 0 1`, `INSERT 0 3`, `INSERT 0 1`.
+2. Open `http://localhost:5173/workflows`: one row, **Demo**, last run **Queued**, switch on. The trigger reads as `GET /api/about.json` names it (**GitHub · …**), or as its type `github.pull_request_opened` when the server does not list it. The reactions of the demo, `discord.send_message` and `gmail.send_email`, exist on no server yet, so they always read as their type.
+3. Turn the switch off, then reload: it stays off, as `PATCH /api/workflows/{id}` stored it. Turn it back on.
+4. Open **Demo**. The older run reads **Failed** and **Failed at “gmail.send_email”**; open it: `trigger` and `node_1` **Succeeded**, `node_2` **Failed: token expired**, and **Parameters received** shows `{"to": "eve@example.com"}`.
+5. Keep the page open and end the queued run as a worker would: `docker compose exec -T db psql -U area -d area < docs/demo/end-run.sql` answers `UPDATE 1` and `INSERT 0 3`. Within 5 s, without a reload, the newest run reads **Succeeded**; open it: all three nodes **Succeeded**.
+
+**Edit** opens `/workflows/{id}/edit`, which says that building and editing a workflow is not available yet. The tests of these screens, including the 5 s polling, the page bounds and a refused switch: `cd front/web && npx vitest run src/workflows`.
+
 Every text of the interface is in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`), and a test fails when a key is missing in one of them. The client always starts in English: choosing the language is not implemented yet.
 
 ## The Android client
