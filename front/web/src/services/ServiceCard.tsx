@@ -1,16 +1,13 @@
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AboutService, Connection } from '../api/generated/areaApi.schemas'
+import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
-import { cn } from '../lib/utils'
+import { formatDateTime } from '../lib/format'
 import { brokenKey } from './codes'
 import { DisconnectDialog } from './DisconnectDialog'
 
-const badgeStyles = {
-  connected: 'bg-primary text-primary-foreground',
-  broken: 'border-destructive text-destructive',
-  none: 'bg-secondary text-secondary-foreground',
-}
+const badgeVariants = { connected: 'default', broken: 'destructive', none: 'secondary' } as const
 
 interface Props {
   service: AboutService
@@ -34,9 +31,7 @@ export function ServiceCard({ service, connection, starting, connect, disconnect
         <h2 ref={heading} tabIndex={-1} className="font-semibold">
           {name}
         </h2>
-        <span className={cn('rounded-md border border-transparent px-2 py-0.5 text-xs font-medium', badgeStyles[status])}>
-          {t(`services.status.${status}`)}
-        </span>
+        <Badge variant={badgeVariants[status]}>{t(`services.status.${status}`)}</Badge>
       </div>
       <p className="text-sm text-muted-foreground">
         {t(`services.descriptions.${service.id}`, { defaultValue: service.description })}
@@ -44,7 +39,7 @@ export function ServiceCard({ service, connection, starting, connect, disconnect
       {connection?.status === 'connected' && (
         <p className="text-sm text-muted-foreground">
           {t('services.connectedOn', {
-            date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(new Date(connection.connectedAt)),
+            date: formatDateTime(connection.connectedAt, i18n.language, { dateStyle: 'long' }),
           })}
         </p>
       )}
