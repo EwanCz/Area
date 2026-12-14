@@ -13,9 +13,12 @@ export type BuilderNode =
   | Node<AddNodeData, 'append'>
   | Node<Record<string, never>, 'pick'>
 
-const STEP = { width: 240, height: 72 }
-const APPEND = { width: 240, height: 44 }
-const INSERT = { width: 28, height: 28 }
+// React Flow lets a node take the mouse only when it is selectable, draggable
+// or has a click handler; these are none of them, yet hold buttons.
+const clickable = { pointerEvents: 'all' } as const
+const STEP = { width: 240, height: 72, style: clickable }
+const APPEND = { width: 240, height: 44, style: clickable }
+const INSERT = { width: 28, height: 28, style: clickable }
 /** Between two rows; the "+" sits in its middle. */
 const GAP = 64
 /** Between the condition and its branches, which also hold the branch's name. */

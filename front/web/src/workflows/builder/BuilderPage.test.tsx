@@ -115,6 +115,25 @@ describe('BuilderPage', () => {
     // Several hundred Tab presses: about 2 s alone, more on a loaded machine.
   }, 15_000)
 
+  it('works with the mouse: every button of the canvas takes a click', async () => {
+    const user = userEvent.setup()
+    builder()
+    renderApp('/workflows/new')
+
+    await user.click(await screen.findByRole('button', { name: 'Choose a trigger' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'A pull request is opened' }))
+    await user.click(screen.getByRole('button', { name: 'Add a step' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Send an email' }))
+    await user.click(screen.getByRole('button', { name: 'Add a step here' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Comment on a pull request' }))
+
+    await user.click(screen.getByRole('button', { name: 'A pull request is opened' }))
+    expect(screen.getByRole('heading', { level: 2, name: 'A pull request is opened' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove Send an email' }))
+    expect(screen.queryByRole('button', { name: 'Send an email' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Comment on a pull request' })).toBeInTheDocument()
+  })
+
   it('refuses a second condition with the reason, wherever the menu offers one', async () => {
     const user = userEvent.setup()
     builder()
