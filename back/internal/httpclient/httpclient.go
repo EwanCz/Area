@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/envvar"
@@ -123,8 +124,16 @@ func Explain(ctx context.Context, c *http.Client, err error) error {
 	switch {
 	case err == nil, errors.As(err, &limit), ctx.Err() != nil, c.Timeout <= 0:
 		return err
-	case errors.As(err, &timeout) && timeout.Timeout():
+	case errors.As(err, &timeout) && timeout.Timeout(), isClientTimeoutText(err):
 		return &LimitError{Limit: c.Timeout, Variable: EnvRequest, what: "no complete answer", err: err}
 	}
 	return err
+}
+
+// isClientTimeoutText recognises the timeout of an HTTP client in an error
+// that a library kept only as text: golang.org/x/oauth2 reports a body it
+// could not read with "%v", which drops the type of the error. The text is
+// the one net/http gives such an error, which no other error has.
+func isClientTimeoutText(err error) bool {
+	return strings.Contains(err.Error(), "(Client.Timeout ")
 }

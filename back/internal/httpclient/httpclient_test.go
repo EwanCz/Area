@@ -176,6 +176,30 @@ func TestExplainLeavesAlone(t *testing.T) {
 			t.Errorf("Explain() = %v, want the cancellation", got)
 		}
 	})
+	t.Run("a limit of the client kept only as text", func(t *testing.T) {
+		// golang.org/x/oauth2 reports an unreadable body this way.
+		stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "1000")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}))
+		t.Cleanup(stub.Close)
+		short := httpclient.New(httpclient.Limits{Connect: quick, Request: 100 * time.Millisecond})
+		res, err := short.Get(stub.URL) //nolint:noctx // a test of the limit
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		wantLimit(t, httpclient.Explain(t.Context(), short, errors.New("cannot fetch: "+err.Error())), "HTTP_REQUEST_TIMEOUT", 100*time.Millisecond)
+	})
+	t.Run("an error that only mentions a timeout", func(t *testing.T) {
+		var limit *httpclient.LimitError
+		if got := httpclient.Explain(t.Context(), limited, errors.New("the partner answered: timeout")); errors.As(got, &limit) {
+			t.Errorf("Explain() = %v, want the error as it is", got)
+		}
+	})
 	t.Run("a refused connection", func(t *testing.T) {
 		dead := httptest.NewServer(http.NotFoundHandler())
 		url := dead.URL
