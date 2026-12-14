@@ -126,7 +126,7 @@ Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON 
 | `definition` | `jsonb` | the shape of the workflow, below |
 | `created_at`, `updated_at` | `timestamptz` | filled by GORM from the back end's clock when `Store.Create` inserts the row; `now()` is only the default of a row inserted without them |
 
-An index on `user_id` serves "the workflows of a user". Every operation of `workflows.Store` names the owner in its SQL, never only the id: `Get`, `Replace` and `SetEnabled` answer `ErrNotFound` for another user's workflow as for a missing one, `Delete` deletes nothing and succeeds, and `List` returns the owner's workflows only, oldest first (`created_at`, then `id`), with how many the owner has in all.
+An index on `user_id` serves "the workflows of a user". Every operation of `workflows.Store` names the owner in its SQL, never only the id: `Get`, `Replace`, `Enable` and `Disable` answer `ErrNotFound` for another user's workflow as for a missing one, `Delete` deletes nothing and succeeds, and `List` returns the owner's workflows only, oldest first (`created_at`, then `id`), with how many the owner has in all.
 
 ### The definition
 
@@ -152,7 +152,26 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d workflows'` lists the seven columns above.
-- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`). `List` pages the owner's workflows and no one else's, from a user without workflow to an offset past the last one (`TestListPagesTheWorkflowsOfItsUserOldestFirst`); `Replace`, `SetEnabled` and `Delete` change nothing of another user's workflow (`TestReplaceChangesOnlyTheWorkflowOfItsUser`, `TestSetEnabledChangesOnlyTheWorkflowOfItsUser`, `TestDeleteRemovesOnlyTheWorkflowOfItsUser`).
+- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`). `List` pages the owner's workflows and no one else's, from a user without workflow to an offset past the last one (`TestListPagesTheWorkflowsOfItsUserOldestFirst`); `Replace`, `Enable`, `Disable` and `Delete` change nothing of another user's workflow (`TestReplaceChangesOnlyTheWorkflowOfItsUser`, `TestEnableAndDisableChangeOnlyTheWorkflowOfItsUser`, `TestDeleteRemovesOnlyTheWorkflowOfItsUser`).
+
+## `workflow_watches`
+
+Owned by `back/internal/workflows`. One row per enabled workflow whose trigger watches something its user must be allowed to see: for `github.pull_request_opened`, a repository ([GitHub webhooks](github-webhooks.md#what-an-enabled-workflow-watches)). The columns hold what the connector of the trigger's service answered, as text, so the table and its store name no service.
+
+| Column | Type | Holds |
+|---|---|---|
+| `workflow_id` | `uuid` | primary key and foreign key to [`workflows`](#workflows); deleting the workflow deletes the row (`ON DELETE CASCADE`) |
+| `service` | `text` | the service of the trigger, e.g. `github` |
+| `subscription` | `text` | where the service reports from, as `events.subscription` holds it; for GitHub, the App installation id. Recorded, never matched |
+| `resource` | `text` | what the workflow watches, as `events.resource` holds it; for GitHub, the repository id |
+| `created_at` | `timestamptz` | set by the database at insert |
+
+`Enable` writes the row with `enabled`, and `Disable` deletes it with `enabled`, each in one transaction that locks the workflow; a `Replace` of an enabled workflow writes the new row with the new definition. The check that produced the row calls the service before that transaction, so `Enable` and `Replace` take the workflow as the check read it and answer `ErrChanged`, writing nothing, when its `updated_at` changed since; the route then checks once more. `Watching(service, resource, triggerType)` returns the enabled workflows of every user that watch `resource`, oldest first, for the `process-event` job; an index on `(service, resource)` serves it.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d workflow_watches'` lists the five columns above and the index `workflow_watches_resource_idx`.
+- `TEST_DATABASE_URL=… go test -v -run 'Watching|Enable|Disable|Rebinds|DeletingAnEnabled|WrittenSince' ./internal/workflows/` (from `back/`): `Enable` then `Disable` adds then removes the row (`TestEnableRecordsWhatTheWorkflowWatchesAndDisableRemovesIt`); two users' workflows on one resource, and one recorded under another installation, are all found, while another resource, service or trigger type and a disabled workflow with a stale row are not (`TestWatchingFindsEveryWorkflowOfTheResourceAndNoOther`); `Enable` and `Replace` of a workflow written since it was read answer `ErrChanged` and write nothing (`TestAWriteAfterACheckRefusesAWorkflowWrittenSince`); a `Replace` rebinds an enabled workflow (`TestReplaceRebindsAnEnabledWorkflow`); deleting the workflow deletes the row (`TestDeletingAnEnabledWorkflowDeletesWhatItWatches`).
 
 ## `events`
 
@@ -163,6 +182,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 | `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
 | `service` | `text` | the service id, e.g. `github` |
 | `subscription` | `text` | where the service reports from; for GitHub, the id of the App installation, read in the signed body |
+| `resource` | `text` | what inside the subscription the occurrence concerns, compared with [`workflow_watches`](#workflow_watches); for GitHub, `repository.id`, read in the signed body; `''` for the events stored before the column existed. Not part of the identity of the occurrence |
 | `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
 | `type` | `text` | the type of the trigger it fires |
 | `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch`, `url`, `draft` |
@@ -172,7 +192,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 
 ### Observe it
 
-- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the seven columns above and the unique constraint.
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the eight columns above and the unique constraint.
 - `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.
 
 ## `runs`
