@@ -422,3 +422,20 @@ func TestAFailedSaveLogsNoToken(t *testing.T) {
 		}
 	}
 }
+
+// The wait for the lock (10 s), the call and the save (5 s) must fit the
+// budget, whatever HTTP_REQUEST_TIMEOUT is: a budget fixed at 20 s would cut
+// a refresh whose call is allowed 15 s.
+func TestTheBudgetOfARefreshFollowsTheRequestLimit(t *testing.T) {
+	t.Parallel()
+	for request, want := range map[time.Duration]time.Duration{
+		time.Second:      16 * time.Second,
+		15 * time.Second: 30 * time.Second,
+		time.Minute:      75 * time.Second,
+	} {
+		client := httpclient.New(httpclient.Limits{Connect: time.Second, Request: request})
+		if got := connections.NewTokens(nil, nil, client).Budget(); got != want {
+			t.Errorf("a request limit of %s: budget %s, want %s", request, got, want)
+		}
+	}
+}
