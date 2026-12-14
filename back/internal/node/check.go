@@ -150,7 +150,10 @@ func CheckParams(d Definition, params Values) []FieldError {
 // notAnOption says why v is not one of the options of p, or returns "" when p
 // has none or v is one of them.
 func notAnOption(p Param, v any) string {
-	if s, ok := v.(string); p.Options == nil || ok && slices.Contains(p.Options, s) {
+	if p.Options == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok && slices.Contains(p.Options, s) {
 		return ""
 	}
 	return fmt.Sprintf("%v is not one of %s", v, strings.Join(p.Options, ", "))

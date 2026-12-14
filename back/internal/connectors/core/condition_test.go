@@ -288,7 +288,7 @@ func TestDefinition(t *testing.T) {
 	for _, p := range d.Params {
 		w := want[p.Name]
 		if p.Type != w.Type || p.Required != w.Required || !slices.Equal(p.Options, w.Options) {
-			t.Errorf("param %s = %+v, want type %s required %v", p.Name, p, w.Type, w.Required)
+			t.Errorf("param %s = %+v, want type %s required %v options %v", p.Name, p, w.Type, w.Required, w.Options)
 		}
 	}
 	if Service.ID != "core" || Service.Auth != node.AuthNone || Service.Name == "" || Service.Description == "" {
