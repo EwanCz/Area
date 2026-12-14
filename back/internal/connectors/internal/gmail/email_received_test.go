@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -452,5 +453,29 @@ func TestPollCutsAndCleansWhatAThirdPartyWrote(t *testing.T) {
 	}
 	if data["snippet"] != strings.Repeat("x", maxTextRunes) {
 		t.Error("a text of exactly the bound was cut")
+	}
+}
+
+// A message whose answer is cut at maxAnswer (a Subject of 64 KiB and one byte
+// more, which Gmail's headers can hold) cannot be decoded. It is left out with
+// its id logged, and the messages around it are read: one poison message must
+// not stop every poll.
+func TestPollLeavesOutAMessageItsAnswerCannotBeDecodedAndLogsOnlyItsId(t *testing.T) {
+	list := numbered(3)
+	list[1].subject = strings.Repeat("secret subject ", maxAnswer/15+1)
+	m := newMailbox(t, "ada@example.com", list...)
+	var logs strings.Builder
+	in := input(someSearch)
+	in.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	got, err := m.trigger().Poll(context.Background(), in, watchOf(t, m, someSearch), time.Now())
+	if err != nil {
+		t.Fatalf("poll = %v, want the poison message left out", err)
+	}
+	if len(got.Occurrences) != 2 || got.Occurrences[0].ID != "m1" || got.Occurrences[1].ID != "m3" || !got.Complete {
+		t.Fatalf("occurrences = %+v complete = %v, want m1 and m3, complete", got.Occurrences, got.Complete)
+	}
+	if !strings.Contains(logs.String(), "message_id=m2") || strings.Contains(logs.String(), "secret subject") {
+		t.Errorf("log = %q, want the id m2 and none of the message's text", logs.String())
 	}
 }

@@ -14,6 +14,10 @@ import (
 // headers of one message, or an error.
 const maxAnswer = 64 << 10
 
+// errUnreadable is wrapped by the error of an answer of 200 that cannot be
+// decoded, such as one cut at maxAnswer.
+var errUnreadable = errors.New("unreadable answer")
+
 // apiError is Gmail answering anything but 200.
 type apiError struct {
 	status int

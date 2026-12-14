@@ -144,7 +144,9 @@ func (t EmailReceived) account(ctx context.Context, in node.Input) (string, erro
 // before any search: otherwise the user's workflow would start on the mailbox
 // of another account. The error then wraps node.ErrWatchChanged.
 //
-// A message deleted between the search and its reading is left out. Any other
+// A message deleted between the search and its reading is left out, and so is
+// one whose answer cannot be decoded (cut at maxAnswer, for instance, by a huge
+// header): it would otherwise stop every poll for good. Any other
 // answer of Gmail is returned as an error and nothing found is returned with
 // it: the caller keeps its cursor, so the next poll finds it again.
 func (t EmailReceived) Poll(ctx context.Context, in node.Input, w node.Watch, since time.Time) (node.PollResult, error) {
@@ -165,6 +167,13 @@ func (t EmailReceived) Poll(ctx context.Context, in node.Input, w node.Watch, si
 		data, err := t.read(ctx, in, id)
 		var gone *apiError
 		if errors.As(err, &gone) && gone.status == http.StatusNotFound {
+			continue
+		}
+		if errors.Is(err, errUnreadable) {
+			// One message that cannot be read must not stop every later one: the
+			// cursor would never move. Only its id is logged, the rest is a
+			// third party's text.
+			in.Logger.Warn("gmail: message left out, its answer cannot be read", "message_id", id)
 			continue
 		}
 		if err != nil {
@@ -278,7 +287,7 @@ func (t EmailReceived) get(ctx context.Context, in node.Input, path string, quer
 		return err
 	}
 	if err := json.Unmarshal(answer, out); err != nil {
-		return fmt.Errorf("gmail: reading its answer: %w", err)
+		return fmt.Errorf("gmail: reading its answer: %w: %w", errUnreadable, err)
 	}
 	return nil
 }
