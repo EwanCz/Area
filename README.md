@@ -207,7 +207,7 @@ No page links to this screen yet. Its tests: `cd front/web && npx vitest run src
 
 `/workflows`, the page you land on after logging in, lists your workflows 20 per page (`?page=2` for the next ones): each with its trigger, the status and date of its newest run, and a switch that turns it on or off. A workflow that a missing or broken connection keeps from running says which service blocks it. Its name opens `/workflows/{id}`: the workflow's runs, newest first, 20 per page. Each run opens to show every node of the workflow in the order the engine walks them: succeeded, failed with its error and the parameters it received, or not executed (on the branch the condition did not take, or after the run stopped). The list, and the runs on the page of a workflow, are asked for again every 5 s while the tab is visible, so a run that ends shows without a reload, within 5 s plus the time of two requests (SWR counts the 5 s from the last answer). The header of a workflow's page, its switch and the services that block it, is not polled.
 
-No screen builds a workflow and no worker executes a run yet, so a workflow and two runs come from the database. With the stack and `npm run dev` running, and your account from the steps above (`tristan` here):
+No worker executes a run yet, so the runs, and the workflow they belong to, come from the database. With the stack and `npm run dev` running, and your account from the steps above (`tristan` here):
 
 1. `docker compose exec -T db psql -U area -d area -v username=tristan < docs/demo/runs.sql` answers `INSERT 0 1`, `INSERT 0 1`, `INSERT 0 3`, `INSERT 0 1`.
 2. Open `http://localhost:5173/workflows`: one row, **Demo**, last run **Queued**, switch on. The trigger reads as `GET /api/about.json` names it (**GitHub · …**), or as its type `github.pull_request_opened` when the server does not list it. The reactions of the demo, `discord.send_message` and `gmail.send_email`, exist on no server yet, so they always read as their type.
@@ -215,7 +215,22 @@ No screen builds a workflow and no worker executes a run yet, so a workflow and 
 4. Open **Demo**. The older run reads **Failed** and **Failed at “gmail.send_email”**; open it: `trigger` and `node_1` **Succeeded**, `node_2` **Failed: token expired**, and **Parameters received** shows `{"to": "eve@example.com"}`.
 5. Keep the page open and end the queued run as a worker would: `docker compose exec -T db psql -U area -d area < docs/demo/end-run.sql` answers `UPDATE 1` and `INSERT 0 3`. Within 5 s, without a reload, the newest run reads **Succeeded**; open it: all three nodes **Succeeded**.
 
-**Edit** opens `/workflows/{id}/edit`, which says that building and editing a workflow is not available yet. The tests of these screens, including the 5 s polling, the page bounds and a refused switch: `cd front/web && npx vitest run src/workflows`.
+The tests of these screens, including the 5 s polling, the page bounds and a refused switch: `cd front/web && npx vitest run src/workflows`.
+
+### Building a workflow
+
+**New workflow**, on `/workflows`, opens the builder at `/workflows/new`; **Edit**, on a workflow's page, opens it on that workflow at `/workflows/{id}/edit`. The canvas draws the steps in the order the server walks them, the condition's **If true** branch on the left and **Otherwise** on the right; the panel beside it sets the parameters of the step chosen. Steps are added with the **+** buttons only, never dragged or wired by hand, so the canvas cannot draw a shape the server refuses. Every step below works with the keyboard alone: Tab, Enter, the arrow keys in a menu, Escape to close it.
+
+1. **Choose a trigger** → **A pull request is opened**, then type the repository as `owner/name`.
+2. **Add a step** → **Condition**. **Insert a value in left** → **base_branch** writes `{{ trigger.base_branch }}`; the menu lists only the keys of the steps before this one. Choose **equals** as `operator`, type `main` as `right`.
+3. The first **Add a reaction**, under **If true** → **Send an email**: type `to`, insert **title** in `subject`. The same button again → **Comment on a pull request**: insert **repository**, **number**, and **author** after `Thanks @` in `text`.
+4. Open any **+** or **Add a reaction** menu: **Condition** is greyed and reads **A workflow holds one condition at most.**; choosing it adds nothing.
+5. Type a name and **Save**: the workflow's page opens, and `GET /api/workflows/{id}` answers the definition built.
+6. **Edit**, empty `to` in **Send an email**, **Save**: the server answers `422`; the step reads **1 error** and the field **The server refuses this parameter: is required**. The server words its reasons in English only, so the part after the colon stays English on the French screen, marked `lang="en"`.
+
+A step whose service is not connected says so in the panel, with a **Connect** button (it needs the OAuth app of [Connecting and disconnecting a service](#connecting-and-disconnecting-a-service)). The draft is kept in the tab's `sessionStorage` while the browser is at the provider; the provider sends it back to `/services`, which sends it straight on to the builder, the draft restored, with **Gmail is connected.** or the reason it is not. Saving a disabled workflow never needs its services connected; enabling it does.
+
+Its tests: `cd front/web && npx vitest run src/workflows/builder`. **builds the MVP workflow with the keyboard only and saves it** checks the body of the `POST /api/workflows` it sends; **keeps the draft while the user connects a service, and comes back to it** follows the detour to the provider and back.
 
 Every text of the interface is in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`), and a test fails when a key is missing in one of them. The client always starts in English: choosing the language is not implemented yet.
 
