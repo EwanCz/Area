@@ -9,6 +9,7 @@ import { ServicesPage } from './services/ServicesPage'
 import { GuestOnly } from './session/GuestOnly'
 import { RequireSession } from './session/RequireSession'
 import { homePath } from './session/returnPath'
+import { EditWorkflowRoute, NewWorkflowRoute } from './workflows/builder/routes'
 import { WorkflowPage } from './workflows/WorkflowPage'
 import { WorkflowsPage } from './workflows/WorkflowsPage'
 
@@ -46,15 +47,14 @@ export const routes: RouteObject[] = [
         path: '/workflows/:id',
         element: <WorkflowPage />,
       },
-      // The builder and its canvas library load apart: the other pages never need them.
       {
         path: '/workflows/new',
-        lazy: async () => ({ Component: (await import('./workflows/builder/BuilderPage')).BuilderPage }),
+        element: <NewWorkflowRoute />,
       },
       {
         // A key per workflow: going from one to another starts from its own draft.
         path: '/workflows/:id/edit',
-        lazy: async () => ({ Component: (await import('./workflows/builder/BuilderPage')).EditBuilderPage }),
+        element: <EditWorkflowRoute />,
       },
     ],
   },
