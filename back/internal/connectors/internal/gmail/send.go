@@ -54,7 +54,7 @@ type SendEmail struct {
 
 // NewSendEmail returns the node that calls Gmail's users.messages.send.
 func NewSendEmail() SendEmail {
-	return SendEmail{endpoint: "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"}
+	return SendEmail{endpoint: defaultBaseURL + "/messages/send"}
 }
 
 func (SendEmail) Definition() node.Definition { return sendDefinition }
