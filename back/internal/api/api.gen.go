@@ -229,6 +229,24 @@ func (e RunStatus) Valid() bool {
 	}
 }
 
+// Defines values for RunStepStatus.
+const (
+	StepFailed    RunStepStatus = "failed"
+	StepSucceeded RunStepStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the RunStepStatus enum.
+func (e RunStepStatus) Valid() bool {
+	switch e {
+	case StepFailed:
+		return true
+	case StepSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowBlockReason.
 const (
 	BlockConnectionBroken  WorkflowBlockReason = "connection.broken"
@@ -387,6 +405,16 @@ type Health struct {
 // HealthStatus Overall status of the API process.
 type HealthStatus string
 
+// LastRun The newest run of a workflow; absent from a workflow that never ran.
+type LastRun struct {
+	// CreatedAt When the trigger fired and the run was recorded.
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Status `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+	Status RunStatus `json:"status"`
+}
+
 // LogIn defines model for LogIn.
 type LogIn struct {
 	Password string `json:"password,omitempty"`
@@ -473,20 +501,26 @@ type Run struct {
 	// CreatedAt When the trigger fired and the run was recorded.
 	CreatedAt time.Time `json:"createdAt"`
 
-	// Error Why the run failed; only on a `failed` run.
-	Error *string            `json:"error,omitempty"`
-	Id    openapi_types.UUID `json:"id"`
+	// Error Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it needs is not connected: its steps then hold the trigger only.
+	Error *string `json:"error,omitempty"`
+
+	// FinishedAt When the run ended; only on a `succeeded` or `failed` run.
+	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// StartedAt When the worker started executing the run; absent while it is `queued`, and from a run that ended without starting.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
 
 	// Status `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
 	Status RunStatus `json:"status"`
+
+	// Steps The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Empty until the run is finished.
+	Steps []RunStep `json:"steps"`
 
 	// TriggerData The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
 	TriggerData map[string]any     `json:"triggerData"`
 	WorkflowId  openapi_types.UUID `json:"workflowId"`
 }
-
-// RunStatus `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
-type RunStatus string
 
 // RunPage defines model for RunPage.
 type RunPage struct {
@@ -495,6 +529,35 @@ type RunPage struct {
 	// Total How many runs the workflow has, on every page.
 	Total int `json:"total"`
 }
+
+// RunStatus `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+type RunStatus string
+
+// RunStep defines model for RunStep.
+type RunStep struct {
+	// Error Why the step failed; only on a `failed` step.
+	Error *string `json:"error,omitempty"`
+
+	// Id The id of the step in the definition of the workflow.
+	//
+	// Example: node_1
+	Id string `json:"id"`
+
+	// Keys The values the step published, by key; absent from a failed step, which publishes nothing.
+	Keys *map[string]any `json:"keys,omitempty"`
+
+	// Params The parameters the node received; absent from the trigger.
+	Params *map[string]any `json:"params,omitempty"`
+	Status RunStepStatus   `json:"status"`
+
+	// Type Its node type, `<service>.<name>`.
+	//
+	// Example: gmail.send_email
+	Type string `json:"type"`
+}
+
+// RunStepStatus defines model for RunStep.Status.
+type RunStepStatus string
 
 // Session defines model for Session.
 type Session struct {
@@ -539,10 +602,13 @@ type Workflow struct {
 	Definition WorkflowDefinition `json:"definition"`
 
 	// Enabled False for a new workflow; a disabled workflow does not run when its trigger fires.
-	Enabled   bool               `json:"enabled"`
-	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
-	UpdatedAt time.Time          `json:"updatedAt"`
+	Enabled bool               `json:"enabled"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// LastRun The newest run of a workflow; absent from a workflow that never ran.
+	LastRun   *LastRun  `json:"lastRun,omitempty"`
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // WorkflowBlock defines model for WorkflowBlock.
@@ -720,6 +786,9 @@ type ServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetDescription This description of the API
+	// (GET /openapi.yaml)
+	GetDescription(w http.ResponseWriter, r *http.Request)
 	// GetRun Read a run
 	// (GET /runs/{id})
 	GetRun(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -911,6 +980,20 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDescription operation middleware
+func (siw *ServerInterfaceWrapper) GetDescription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDescription(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1390,6 +1473,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/about.json", wrapper.GetAbout)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/openapi.yaml", wrapper.GetDescription)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/sessions", wrapper.CreateSession)
@@ -1722,6 +1806,33 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDescriptionRequestObject struct {
+}
+
+type GetDescriptionResponseObject interface {
+	VisitGetDescriptionResponse(w http.ResponseWriter) error
+}
+
+type GetDescription200ApplicationyamlResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetDescription200ApplicationyamlResponse) VisitGetDescriptionResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/yaml")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
 	return err
 }
 
@@ -2810,6 +2921,9 @@ type StrictServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// GetDescription This description of the API
+	// (GET /openapi.yaml)
+	GetDescription(ctx context.Context, request GetDescriptionRequestObject) (GetDescriptionResponseObject, error)
 	// GetRun Read a run
 	// (GET /runs/{id})
 	GetRun(ctx context.Context, request GetRunRequestObject) (GetRunResponseObject, error)
@@ -3042,6 +3156,30 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDescription operation middleware
+func (sh *strictHandler) GetDescription(w http.ResponseWriter, r *http.Request) {
+	var request GetDescriptionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDescription(ctx, request.(GetDescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDescription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDescriptionResponseObject); ok {
+		if err := validResponse.VisitGetDescriptionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -182,6 +183,29 @@ func TestSecondNodeFailsThirdNeverRuns(t *testing.T) {
 	if !errors.Is(last.Err, errBoom) {
 		t.Fatalf("failing step Err = %v", last.Err)
 	}
+	// The parameters stay with the failing step: they say what it was asked.
+	if last.Params["to"] != "a" {
+		t.Fatalf("failing step Params = %v, want the parameters it received", last.Params)
+	}
+}
+
+func TestANodeThatPublishesAValueJSONCannotHoldFails(t *testing.T) {
+	a, b := reaction("a"), reaction("b")
+	a.out = node.Values{"ratio": math.NaN()}
+	e := &Engine{Registry: registry(t, trigger(), a, b)}
+	res := e.Run(context.Background(), bob, workflows.Definition{
+		Trigger:   step("trigger", "fake.trig"),
+		Reactions: []workflows.Step{step("n1", "fake.a"), step("n2", "fake.b")},
+	}, node.Values{})
+	if res.Status != StatusFailed || !errors.Is(res.Err, ErrKeysNotJSON) {
+		t.Fatalf("got %+v, want failed with ErrKeysNotJSON", res)
+	}
+	if last := res.Steps[len(res.Steps)-1]; last.ID != "n1" || last.Keys != nil || !errors.Is(last.Err, ErrKeysNotJSON) {
+		t.Fatalf("last step %+v, want n1 failed without keys", last)
+	}
+	if b.calls != 0 {
+		t.Fatalf("n2 ran %d times, want 0", b.calls)
+	}
 }
 
 func TestFailedNodePartialValuesAreNotPublished(t *testing.T) {
@@ -224,6 +248,11 @@ func TestConditionResultMissingOrNotBool(t *testing.T) {
 			}, node.Values{})
 			if res.Status != StatusFailed || res.Err == nil || res.Branch != BranchNone || a.calls != 0 {
 				t.Fatalf("got %+v, calls %d", res, a.calls)
+			}
+			// The run shows which step failed: the condition, without keys.
+			last := res.Steps[len(res.Steps)-1]
+			if last.ID != "cond" || !errors.Is(last.Err, ErrConditionResult) || last.Keys != nil {
+				t.Fatalf("last step %+v, want cond failed with ErrConditionResult and no keys", last)
 			}
 		})
 	}
@@ -309,6 +338,9 @@ func TestStepKeysAndParams(t *testing.T) {
 	}
 	if a.params["to"] != "bob" {
 		t.Fatalf("params received %v", a.params)
+	}
+	if res.Steps[0].Params != nil || res.Steps[1].Params["to"] != "bob" {
+		t.Fatalf("step params = %v, %v, want none for the trigger and what n1 received", res.Steps[0].Params, res.Steps[1].Params)
 	}
 }
 

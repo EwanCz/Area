@@ -56,6 +56,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/About"
+  /openapi.yaml:
+    get:
+      operationId: getDescription
+      summary: This description of the API
+      description: >-
+        Answers back/openapi.yaml as it is committed, embedded in the binary when it is built: the
+        contract both clients are generated from. Swagger UI, served by the same process at /docs/,
+        reads it from here.
+      tags: [about]
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI description, in YAML
+          content:
+            application/yaml:
+              schema:
+                description: An OpenAPI 3.0 document; its full schema is the OpenAPI specification.
+                type: object
+                required: [openapi, info, paths]
+                properties:
+                  openapi:
+                    type: string
+                  info:
+                    type: object
+                  paths:
+                    type: object
   /users:
     post:
       operationId: createUser
@@ -909,12 +935,28 @@ components:
             $ref: "#/components/schemas/WorkflowBlock"
         definition:
           $ref: "#/components/schemas/WorkflowDefinition"
+        lastRun:
+          $ref: "#/components/schemas/LastRun"
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+    LastRun:
+      type: object
+      description: The newest run of a workflow; absent from a workflow that never ran.
+      required: [id, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        createdAt:
+          type: string
+          format: date-time
+          description: When the trigger fired and the run was recorded.
     WorkflowBlock:
       type: object
       required: [service, reason]
@@ -957,9 +999,15 @@ components:
         total:
           type: integer
           description: How many workflows the session's user has, on every page.
+    RunStatus:
+      type: string
+      enum: [queued, running, succeeded, failed]
+      description: >-
+        `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then
+        `succeeded` or `failed`.
     Run:
       type: object
-      required: [id, workflowId, status, triggerData, createdAt]
+      required: [id, workflowId, status, triggerData, steps, createdAt]
       properties:
         id:
           type: string
@@ -968,22 +1016,63 @@ components:
           type: string
           format: uuid
         status:
-          type: string
-          enum: [queued, running, succeeded, failed]
-          description: >-
-            `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then
-            `succeeded` or `failed`.
+          $ref: "#/components/schemas/RunStatus"
         triggerData:
           type: object
           additionalProperties: true
           description: The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
+        steps:
+          type: array
+          description: >-
+            The steps the run executed, in the order it executed them: the trigger first, then each node that
+            ran, the failing one included. A step that never ran is absent: the steps after a failing one, and
+            those of the branch the condition did not take. Empty until the run is finished.
+          items:
+            $ref: "#/components/schemas/RunStep"
         error:
           type: string
-          description: Why the run failed; only on a `failed` run.
+          description: >-
+            Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it
+            needs is not connected: its steps then hold the trigger only.
         createdAt:
           type: string
           format: date-time
           description: When the trigger fired and the run was recorded.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the worker started executing the run; absent while it is `queued`, and from a run that ended without starting.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When the run ended; only on a `succeeded` or `failed` run.
+    RunStep:
+      type: object
+      required: [id, type, status]
+      properties:
+        id:
+          type: string
+          description: The id of the step in the definition of the workflow.
+          example: node_1
+        type:
+          type: string
+          description: Its node type, `<service>.<name>`.
+          example: gmail.send_email
+        status:
+          type: string
+          enum: [succeeded, failed]
+          x-enum-varnames: [StepSucceeded, StepFailed]
+        params:
+          type: object
+          additionalProperties: true
+          description: The parameters the node received; absent from the trigger.
+        keys:
+          type: object
+          additionalProperties: true
+          description: The values the step published, by key; absent from a failed step, which publishes nothing.
+        error:
+          type: string
+          description: Why the step failed; only on a `failed` step.
     RunPage:
       type: object
       required: [items, total]
