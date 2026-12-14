@@ -90,7 +90,7 @@ func newPollFixture(t *testing.T) pollFixture {
 	return pollFixture{
 		db: db, logs: out, tokens: tokens, calls: calls, answer: answer,
 		worker: &pollWorker{
-			polls: pollStore, events: eventStore, workflows: workflows.NewStore(db), registry: reg, logger: slog.New(slog.NewTextHandler(out, nil)),
+			polls: pollStore, events: eventStore, workflows: workflows.NewStore(db), registry: reg, logger: slog.New(slog.NewTextHandler(out, nil)), budget: time.Minute,
 			tokens: func(_ context.Context, user uuid.UUID, service string) (string, error) {
 				if token, ok := tokens[user]; ok && service == "gmx" {
 					return token, nil
@@ -354,5 +354,25 @@ func TestWhatAPollFoundIsNeverLogged(t *testing.T) {
 	}
 	if strings.Contains(f.logs.String(), secret) || strings.Contains(f.logs.String(), "tok-bob") {
 		t.Errorf("a third party's text or a token was logged:\n%s", f.logs.String())
+	}
+}
+
+// A poll that spent all its reading budget still stores what it read: the
+// write is not part of the budget. The trigger answers 150 ms after the 100 ms
+// budget ended, and ignores its context as a call that returns late does.
+func TestAPollThatSpentItsReadingBudgetStillStoresWhatItRead(t *testing.T) {
+	f := newPollFixture(t)
+	f.owner(t, "bob", "tok-bob")
+	f.setSince(t, time.Hour)
+	f.worker.budget = 100 * time.Millisecond
+	*f.answer = func(string) (node.PollResult, error) {
+		time.Sleep(150 * time.Millisecond)
+		return found("m1"), nil
+	}
+	if err := f.poll(t); err != nil {
+		t.Fatalf("poll = %v, want its events stored whatever the time its reading took", err)
+	}
+	if events, jobs := f.stored(t); events != 1 || jobs != 1 {
+		t.Errorf("stored %d events and %d jobs, want 1 and 1", events, jobs)
 	}
 }

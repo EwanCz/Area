@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	// pollBudget bounds one poll: the calls to the service, one per page and
-	// per message. It stays under defaultJobTimeout, so the poll ends by its
-	// own deadline with its error, not cut by the queue.
+	// pollBudget bounds the reading of one poll: the calls to the service, one
+	// per page and per message. Writing what it found has no part of it, so a
+	// poll that used all of it still stores what it read.
 	pollBudget = 4 * time.Minute
 	// cursorMargin is how far behind its own start a completed poll leaves the
 	// cursor, so an email whose date is slightly older than the poll that
@@ -42,6 +42,8 @@ type pollWorker struct {
 	// tokens serves the token of a workflow's owner to the trigger.
 	tokens engine.TokenSource
 	logger *slog.Logger
+	// budget bounds the reading of a poll (pollBudget).
+	budget time.Duration
 }
 
 // Work polls the key of the job with the token of the oldest enabled workflow
@@ -77,10 +79,10 @@ func (w *pollWorker) Work(ctx context.Context, job *river.Job[polls.Args]) error
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, pollBudget)
-	defer cancel()
 	started := time.Now()
-	res, owner, polled, err := w.pollOne(ctx, owners, key, since, log)
+	readCtx, cancel := context.WithTimeout(ctx, w.budget)
+	defer cancel()
+	res, owner, polled, err := w.pollOne(readCtx, owners, key, since, log)
 	if err != nil || !polled {
 		return err
 	}

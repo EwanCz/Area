@@ -81,7 +81,7 @@ func main() {
 		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
 	})
 	river.AddWorker(workers, &pollWorker{
-		polls: pollStore, events: eventStore, workflows: workflowStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
+		polls: pollStore, events: eventStore, workflows: workflowStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(), budget: pollBudget,
 	})
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
