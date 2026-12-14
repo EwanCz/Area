@@ -2,14 +2,17 @@
 package about
 
 import (
+	"bytes"
 	"context"
 
+	"github.com/EwanCz/Area/back"
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
-// Handler implements the service-discovery operation.
+// Handler implements the service-discovery operation and serves the
+// description of the API.
 type Handler struct{}
 
 // GetAbout answers the catalogue of services, generated from the node registry.
@@ -93,4 +96,12 @@ func describe(d node.Definition) api.AboutNode {
 	}
 
 	return described
+}
+
+// GetDescription answers back/openapi.yaml as it was embedded in the binary.
+func (Handler) GetDescription(context.Context, api.GetDescriptionRequestObject) (api.GetDescriptionResponseObject, error) {
+	return api.GetDescription200ApplicationyamlResponse{
+		Body:          bytes.NewReader(back.Description),
+		ContentLength: int64(len(back.Description)),
+	}, nil
 }
