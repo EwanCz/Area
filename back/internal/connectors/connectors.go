@@ -13,7 +13,7 @@ import (
 // services and nodes are listed by hand, never discovered at run time.
 var (
 	services = []node.Service{core.Service, github.Service, gmail.Service}
-	nodes    = []node.Node{core.Condition{}, github.PullRequestOpened{}, github.CommentPullRequest{}}
+	nodes    = []node.Node{core.Condition{}, github.PullRequestOpened{}, github.CommentPullRequest{}, gmail.NewSendEmail()}
 )
 
 // Registry builds the registry of this build. The api and the worker call it
