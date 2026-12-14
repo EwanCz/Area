@@ -6,7 +6,7 @@ import { Badge } from '../../components/ui/badge'
 import { cn } from '../../lib/utils'
 import { AddMenu, TriggerMenu } from './AddMenu'
 import { useBuilder } from './context'
-import type { Place } from './draft'
+import type { Place } from '../walk'
 import type { BuilderNode, StepNodeData } from './layout'
 
 type Props<T extends BuilderNode['type']> = NodeProps<Extract<BuilderNode, { type: T }>>

@@ -1,5 +1,6 @@
 import type { WorkflowStep } from '../../api/generated/areaApi.schemas'
-import { type Draft, walk } from './draft'
+import { walk } from '../walk'
+import type { Draft } from './draft'
 
 /** The steps whose keys a parameter may reference, each with the keys it publishes. */
 export interface Source {

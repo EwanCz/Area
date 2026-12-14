@@ -1,41 +1,17 @@
 import type { WorkflowDefinition, WorkflowInput, WorkflowStep } from '../../api/generated/areaApi.schemas'
-
-/** The condition of a draft: a step with its two branches, each a list. */
-export type DraftCondition = WorkflowStep & { then: WorkflowStep[]; else: WorkflowStep[] }
+import { stepsOf, walk, type Place, type Steps } from '../walk'
 
 /**
  * A workflow being built. Unlike the definition the server takes, it may have
  * no trigger yet, and its lists are always there.
  */
-export interface Draft {
+export interface Draft extends Steps {
   name: string
-  trigger?: WorkflowStep
-  reactions: WorkflowStep[]
-  condition?: DraftCondition
-}
-
-/** A list of reactions: the chain before the condition, or one of its branches. */
-export type Place = 'chain' | 'then' | 'else'
-
-/** Where a step sits in the draft. */
-export type Spot = { place: 'trigger' } | { place: 'condition' } | { place: Place; index: number }
-
-export interface Located {
-  step: WorkflowStep
-  spot: Spot
 }
 
 export const emptyDraft: Draft = { name: '', reactions: [] }
 
-export const fromDefinition = (name: string, definition: WorkflowDefinition): Draft => {
-  const { condition } = definition
-  return {
-    name,
-    trigger: definition.trigger,
-    reactions: definition.reactions ?? [],
-    condition: condition && { ...condition, then: condition.then ?? [], else: condition.else ?? [] },
-  }
-}
+export const fromDefinition = (name: string, definition: WorkflowDefinition): Draft => ({ name, ...stepsOf(definition) })
 
 /** What the server takes, or undefined while the draft has no trigger. */
 export const toInput = (draft: Draft): WorkflowInput | undefined => {
@@ -47,26 +23,6 @@ export const toInput = (draft: Draft): WorkflowInput | undefined => {
     definition.condition = draft.condition
   }
   return { name: draft.name, definition }
-}
-
-/**
- * Every step, in the order the engine walks them: the trigger, the chain, the
- * condition, then the "then" branch and the "else" branch.
- */
-export function walk(draft: Draft): Located[] {
-  const steps: Located[] = []
-  if (draft.trigger !== undefined) {
-    steps.push({ step: draft.trigger, spot: { place: 'trigger' } })
-  }
-  const list = (place: Place, items: WorkflowStep[]) =>
-    items.forEach((step, index) => steps.push({ step, spot: { place, index } }))
-  list('chain', draft.reactions)
-  if (draft.condition !== undefined) {
-    steps.push({ step: draft.condition, spot: { place: 'condition' } })
-    list('then', draft.condition.then)
-    list('else', draft.condition.else)
-  }
-  return steps
 }
 
 export const TRIGGER_ID = 'trigger'

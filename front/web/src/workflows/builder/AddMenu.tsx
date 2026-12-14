@@ -11,7 +11,8 @@ import {
   DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
 import { useBuilder } from './context'
-import { nextId, TRIGGER_ID, type Action, type Place } from './draft'
+import type { Place } from '../walk'
+import { nextId, TRIGGER_ID, type Action } from './draft'
 import { useFocusAfterChoice } from './focus'
 
 interface MenuProps {

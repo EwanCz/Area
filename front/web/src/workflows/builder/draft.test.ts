@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { emptyDraft, nextId, reduce, toInput, walk, type Action, type Draft } from './draft'
+import { walk } from '../walk'
+import { emptyDraft, nextId, reduce, toInput, type Action, type Draft } from './draft'
 
 type Step = Action | Omit<Extract<Action, { type: 'add' }>, 'id'> | Omit<Extract<Action, { type: 'addCondition' }>, 'id'>
 /** Applies the actions in turn; a new step takes the next free id, as the menus give it. */

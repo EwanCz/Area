@@ -1,5 +1,5 @@
 import type { RunStep, WorkflowDefinition, WorkflowStep } from '../api/generated/areaApi.schemas'
-import { fromDefinition, walk } from './builder/draft'
+import { stepsOf, walk } from './walk'
 
 export type Branch = 'then' | 'else'
 
@@ -22,8 +22,7 @@ export interface Row {
 
 /**
  * One row per node of the workflow, in the order the engine walks them
- * (`walk`), each with what the
- * run did with it. The steps the run recorded are what ran: a step the
+ * (`walk`), each with what the run did with it. The steps the run recorded are what ran: a step the
  * definition no longer holds (the workflow was replaced since) still gets its
  * row, after the others.
  */
@@ -43,7 +42,7 @@ export function rowsOf(definition: WorkflowDefinition, steps: RunStep[]): Row[] 
     return { id: step.id, type: step.type, branch, outcome: outcomeOf(step, node.id === condition?.id ? chosen : undefined) }
   }
 
-  const rows = walk(fromDefinition('', definition)).map(({ step, spot }) =>
+  const rows = walk(stepsOf(definition)).map(({ step, spot }) =>
     row(step, spot.place === 'then' || spot.place === 'else' ? spot.place : undefined),
   )
   // What is left ran under a definition the workflow no longer has.

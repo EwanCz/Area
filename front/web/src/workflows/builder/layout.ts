@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/react'
 import type { WorkflowStep } from '../../api/generated/areaApi.schemas'
-import type { Draft, Place, Spot } from './draft'
+import type { Place, Spot, Steps } from '../walk'
 
 /** A step of the workflow. */
 export type StepNodeData = { step: WorkflowStep; spot: Spot }
@@ -36,7 +36,7 @@ const left = (x: number, width: number) => x - width / 2
  * page, so the Tab key follows the workflow.
  */
 export function layout(
-  steps: Pick<Draft, 'trigger' | 'reactions' | 'condition'>,
+  steps: Steps,
   branchLabels: Record<'then' | 'else', string>,
 ): { nodes: BuilderNode[]; edges: Edge[] } {
   const nodes: BuilderNode[] = []
