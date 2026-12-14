@@ -1,12 +1,14 @@
 package connectors
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
+	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
 func TestEveryRegisteredNodeKeepsTheContract(t *testing.T) {
@@ -68,5 +70,103 @@ func TestTheServicesUsersConnectAreTheOnesRegisteredWithOAuth2(t *testing.T) {
 	connectable := slices.Sorted(maps.Keys(OAuth2Configs(everythingSet)))
 	if len(registered) == 0 || !slices.Equal(registered, connectable) {
 		t.Errorf("registered with OAuth2: %v, connectable: %v, want the same services", registered, connectable)
+	}
+}
+
+// openedKeys are the keys the issue asks the trigger of an opened pull request
+// to publish, with repository and draft added for the reactions after it.
+var openedKeys = []string{"author", "base_branch", "draft", "number", "repository", "title", "url"}
+
+// What about.json shows the clients for the trigger of the MVP workflow.
+func TestRegistryHoldsTheTriggerOfAnOpenedPullRequest(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("github.pull_request_opened")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Service() != "github" || d.Kind != node.KindAction || d.Detection != node.DetectionWebhook {
+		t.Errorf("service %q, kind %q, detection %q; want github, action, webhook", d.Service(), d.Kind, d.Detection)
+	}
+	if len(d.Params) != 1 || d.Params[0].Name != "repository" || d.Params[0].Type != node.TypeString || !d.Params[0].Required {
+		t.Errorf("params = %+v, want only a required string repository", d.Params)
+	}
+	if got := slices.Sorted(slices.Values(d.Keys)); !slices.Equal(got, openedKeys) {
+		t.Errorf("keys = %v, want %v", got, openedKeys)
+	}
+	if _, ok := n.(node.Matcher); !ok {
+		t.Error("the trigger does not filter its events by repository")
+	}
+}
+
+// A workflow is saved only when its references name keys the trigger
+// publishes. The registry of this build gets the reaction of the tests, whose
+// one parameter takes any text, so every key is tried in it.
+func TestAWorkflowReferencesTheKeysOfAnOpenedPullRequest(t *testing.T) {
+	fake := node.Service{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}
+	r, err := node.NewRegistry(append(slices.Clone(services), fake), append(slices.Clone(nodes), nodetest.Reaction("send")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := func(to string) workflows.Definition {
+		return workflows.Definition{
+			Trigger: workflows.Step{ID: "trigger", Type: "github.pull_request_opened", Params: map[string]any{"repository": "EwanCz/Area"}},
+			Reactions: []workflows.Step{
+				{ID: "node_1", Type: "fake.send", Params: map[string]any{"to": to}},
+			},
+		}
+	}
+	for _, key := range openedKeys {
+		if problems := workflows.Validate(definition("{{ trigger."+key+" }}"), r); problems != nil {
+			t.Errorf("{{ trigger.%s }}: problems = %v, want none", key, problems)
+		}
+	}
+	problems := workflows.Validate(definition("{{ trigger.body }}"), r)
+	if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "to" {
+		t.Fatalf("{{ trigger.body }}: problems = %v, want one on node_1.to", problems)
+	}
+}
+
+// What about.json shows the clients for the reaction of the MVP workflow, and
+// how that workflow wires it to its trigger.
+func TestAWorkflowCommentsOnTheOpenedPullRequest(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("github.comment_pull_request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	var params []string
+	for _, p := range d.Params {
+		params = append(params, fmt.Sprintf("%s %s %v", p.Name, p.Type, p.Required))
+	}
+	want := []string{"repository string true", "number number true", "text string true"}
+	if d.Service() != "github" || d.Kind != node.KindReaction || !slices.Equal(params, want) {
+		t.Errorf("service %q, kind %q, params %v; want a github reaction with the params %v", d.Service(), d.Kind, params, want)
+	}
+	if !slices.Equal(d.Keys, []string{"comment_url"}) {
+		t.Errorf("keys = %v, want [comment_url]", d.Keys)
+	}
+
+	definition := func(repository string) workflows.Definition {
+		return workflows.Definition{
+			Trigger: workflows.Step{ID: "trigger", Type: "github.pull_request_opened", Params: map[string]any{"repository": "EwanCz/Area"}},
+			Reactions: []workflows.Step{{ID: "node_1", Type: "github.comment_pull_request", Params: map[string]any{
+				"repository": repository, "number": "{{ trigger.number }}", "text": "Thanks @{{ trigger.author }}",
+			}}},
+		}
+	}
+	if problems := workflows.Validate(definition("{{ trigger.repository }}"), r); problems != nil {
+		t.Errorf("problems = %v, want none", problems)
+	}
+	problems := workflows.Validate(definition("EwanCz/.."), r)
+	if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "repository" {
+		t.Errorf("EwanCz/..: problems = %v, want one on node_1.repository", problems)
 	}
 }
