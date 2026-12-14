@@ -56,6 +56,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/About"
+  /openapi.yaml:
+    get:
+      operationId: getDescription
+      summary: This description of the API
+      description: >-
+        Answers back/openapi.yaml as it is committed, embedded in the binary when it is built: the
+        contract both clients are generated from. Swagger UI, served by the same process at /docs/,
+        reads it from here.
+      tags: [about]
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI description, in YAML
+          content:
+            application/yaml:
+              schema:
+                description: An OpenAPI 3.0 document; its full schema is the OpenAPI specification.
+                type: object
+                required: [openapi, info, paths]
+                properties:
+                  openapi:
+                    type: string
+                  info:
+                    type: object
+                  paths:
+                    type: object
   /users:
     post:
       operationId: createUser

@@ -19,11 +19,12 @@ const CookieName = "area_session"
 // marked `security: []`. Every other operation requires one, so an operation
 // missing here is refused to anonymous callers, never opened to them.
 var publicOperations = map[string]bool{
-	"GetHealth":     true,
-	"GetAbout":      true,
-	"CreateUser":    true,
-	"CreateSession": true,
-	"DeleteSession": true,
+	"GetHealth":      true,
+	"GetAbout":       true,
+	"GetDescription": true,
+	"CreateUser":     true,
+	"CreateSession":  true,
+	"DeleteSession":  true,
 	// A service calls it, authenticated by the signature of its body.
 	"ReceiveWebhook": true,
 }

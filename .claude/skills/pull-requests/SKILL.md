@@ -12,13 +12,13 @@ description: "How AREA pull requests are written, opened, followed and merged. U
 3. **Linear link**: the Summary holds `Closes ARE-<n>` (or `Fixes`, `Resolves`); a partial delivery uses `Part of ARE-<n>`. Never in a comment or a commit message. Right after opening, read the issue on Linear: the PR must be listed.
 4. **Opened as a draft**: `gh pr create --draft`, always. Only the user marks it ready; a PR opened ready by mistake gets `gh pr ready <n> --undo`.
 5. **Check a PR text before publishing it, in the call before**: a check whose output must be read (a search for forbidden words, a diff) runs alone; `gh pr create` or the edit goes in the next call, once the output was read.
-6. **A shared text** (PR description, issue, comment) is replaced only if it is unchanged since it was read, with the write inside the check: `if diff -q … ; then gh api -X PATCH … ; fi`. When it changed, rebuild from the current text.
+6. **A shared text** (PR description, issue, comment) is replaced only if it is unchanged since it was read: use a server-enforced conditional update when the endpoint supports one; otherwise run the write inside `if diff -q … ; then gh api -X PATCH … ; fi` (this reduces collisions, though it is not atomic against concurrent edits). When it changed, rebuild from the current text.
 
 ## Following its CI
 
 1. Right after opening or pushing, read the checks once (`gh pr checks <n>`), never in a loop and never inferred from the local build. A pending check is reported as pending.
 2. On a failing check, read its log (`gh run view <id> --log-failed`), fix on the branch, push, read again. The final answer states the CI state of every PR touched. Never enable auto-merge unless asked.
-3. **The CI builds the merge with the base.** Before every push, compare `git merge-base HEAD origin/main` with `git rev-parse origin/main`; when the base moved, merge it in a detached worktree, search it for every name the branch renamed or removed, build and test, then push.
+3. **The CI builds the merge with the base.** Before every push, fetch the PR's actual base branch (`git fetch origin <base>`) and compare `git merge-base HEAD origin/<base>` with `git rev-parse origin/<base>`; when the base moved, merge it in a temporary worktree on a temporary branch (`git worktree add -b tmp/<slug> <tmp> origin/<base>`), search it for every name the branch renamed or removed, build and test, then remove the worktree and temporary branch before pushing.
 
 ## Conflicts
 

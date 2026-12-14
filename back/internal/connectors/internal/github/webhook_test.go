@@ -3,7 +3,9 @@ package github
 import (
 	"errors"
 	"net/http"
+	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -50,8 +52,10 @@ func TestVerifyRefusesAWrongSignature(t *testing.T) {
 }
 
 const (
-	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+	openedURL = "https://github.com/EwanCz/Area/pull/7"
+	opened    = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
+		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"` + openedURL + `","draft":false,` +
+		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
 )
 
 func headers(event string) http.Header {
@@ -71,6 +75,7 @@ func TestParseReadsAnOpenedPullRequest(t *testing.T) {
 		Type:         "github.pull_request_opened",
 		Data: node.Values{
 			"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main",
+			"url": openedURL, "draft": false,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -103,6 +108,7 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 		"an issue sent as a pull request": {"pull_request",
 			`{"action":"opened","installation":{"id":42},"repository":{"full_name":"a/b"},"issue":{"number":1}}`},
 		"no installation": {"pull_request", strings.Replace(opened, `"installation":{"id":42},`, "", 1)},
+		"no html_url":     {"pull_request", strings.Replace(opened, `"html_url":"`+openedURL+`",`, "", 1)},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -129,5 +135,68 @@ func TestParseGivesTheSameIDWhateverTheDeliveryHeader(t *testing.T) {
 	}
 	if ids[0] != "1001" || ids[1] != ids[0] || ids[2] != ids[0] {
 		t.Fatalf("ids = %v, want 1001 every time", ids)
+	}
+}
+
+// fixture is readFixture with every occurrence of old replaced by new.
+func fixture(t *testing.T, old, new string) []byte {
+	t.Helper()
+	b := string(readFixture(t))
+	if !strings.Contains(b, old) {
+		t.Fatalf("the fixture holds no %s", old)
+	}
+	return []byte(strings.ReplaceAll(b, old, new))
+}
+
+// readFixture is testdata/pull_request_opened.json as GitHub documents it.
+func readFixture(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/pull_request_opened.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// The values are those of the fixture's pull_request, read in the file.
+func TestParseReadsTheFixtureOfAnOpenedPullRequest(t *testing.T) {
+	for name, draft := range map[string]bool{"ready": false, "draft": true} {
+		t.Run(name, func(t *testing.T) {
+			body := fixture(t, `"draft": false`, `"draft": `+strconv.FormatBool(draft))
+			got, err := NewReceiver("s").Parse(headers("pull_request"), body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := webhook.Delivery{
+				Subscription: "1",
+				ID:           "279147437",
+				Type:         "github.pull_request_opened",
+				Data: node.Values{
+					"repository":  "Codertocat/Hello-World",
+					"number":      2.0,
+					"title":       "Update the README with new information.",
+					"author":      "Codertocat",
+					"base_branch": "master",
+					"url":         "https://github.com/Codertocat/Hello-World/pull/2",
+					"draft":       draft,
+				},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("delivery = %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+// Only "opened" starts the trigger: a draft made ready for review was already
+// counted when it was opened.
+func TestParseIgnoresEveryOtherActionOfThePullRequest(t *testing.T) {
+	for _, action := range []string{"closed", "edited", "synchronize", "reopened", "ready_for_review", "converted_to_draft"} {
+		t.Run(action, func(t *testing.T) {
+			body := fixture(t, `"action": "opened"`, `"action": "`+action+`"`)
+			if _, err := NewReceiver("s").Parse(headers("pull_request"), body); !errors.Is(err, webhook.ErrIgnored) {
+				t.Fatalf("error = %v, want ErrIgnored", err)
+			}
+		})
 	}
 }
