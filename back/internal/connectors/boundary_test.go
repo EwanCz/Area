@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 // engineAndValidator are the folders that must work for any node type: the
@@ -38,7 +40,7 @@ func serviceIDs(t *testing.T) []string {
 	for id := range Receivers(configured) {
 		ids[id] = true
 	}
-	for id := range Revokers(configured) {
+	for id := range Revokers(configured, httpclient.New(httpclient.Defaults)) {
 		ids[id] = true
 	}
 	return slices.Sorted(maps.Keys(ids))

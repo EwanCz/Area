@@ -15,11 +15,13 @@ import (
 type Revoker struct {
 	clientID, clientSecret string
 	baseURL                string // of the GitHub API; tests replace it
+	client                 *http.Client
 }
 
-// NewRevoker returns the Revoker of the app clientID.
-func NewRevoker(clientID, clientSecret string) *Revoker {
-	return &Revoker{clientID: clientID, clientSecret: clientSecret, baseURL: defaultAPI}
+// NewRevoker returns the Revoker of the app clientID, which calls GitHub with
+// client, the shared client of the process.
+func NewRevoker(clientID, clientSecret string, client *http.Client) *Revoker {
+	return &Revoker{clientID: clientID, clientSecret: clientSecret, baseURL: defaultAPI, client: client}
 }
 
 // Revoke deletes the access token of c. It does not delete the grant, which
@@ -37,5 +39,5 @@ func (r *Revoker) Revoke(ctx context.Context, c connections.Connection) error {
 	req.SetBasicAuth(r.clientID, r.clientSecret)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")
-	return revocation.Send(req, http.StatusNoContent)
+	return revocation.Send(r.client, req, http.StatusNoContent)
 }

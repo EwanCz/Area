@@ -14,10 +14,14 @@ import (
 // Revoker revokes the tokens Google issued.
 type Revoker struct {
 	endpoint string // tests replace it
+	client   *http.Client
 }
 
-// NewRevoker returns a Revoker. Google asks for no client secret.
-func NewRevoker() *Revoker { return &Revoker{endpoint: "https://oauth2.googleapis.com/revoke"} }
+// NewRevoker returns a Revoker that calls Google with client, the shared client
+// of the process. Google asks for no client secret.
+func NewRevoker(client *http.Client) *Revoker {
+	return &Revoker{endpoint: "https://oauth2.googleapis.com/revoke", client: client}
+}
 
 // Revoke revokes the refresh token of c, which ends its access token too, or
 // the access token of a connection that has no refresh token. Google ends
@@ -33,5 +37,5 @@ func (r *Revoker) Revoke(ctx context.Context, c connections.Connection) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return revocation.Send(req, http.StatusOK)
+	return revocation.Send(r.client, req, http.StatusOK)
 }
