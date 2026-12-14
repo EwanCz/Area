@@ -22,14 +22,12 @@ func validRepository(s string) bool {
 	return repositoryPattern.MatchString(s) && !strings.HasSuffix(s, "/.") && !strings.HasSuffix(s, "/..")
 }
 
-// checkRepository refuses a repository parameter that is not owner/name, a
-// value of another type included. It says nothing when the parameter is
-// missing: node.CheckParams reports a required one.
+// checkRepository refuses a repository given as text that is not owner/name.
+// It says nothing when the parameter is missing or not text: node.CheckParams
+// reports both.
 func checkRepository(params node.Values) []node.FieldError {
-	if node.Missing(params, paramRepository) {
-		return nil
-	}
-	if s, _ := params[paramRepository].(string); validRepository(s) {
+	s, isText := params[paramRepository].(string)
+	if !isText || s == "" || validRepository(s) {
 		return nil
 	}
 	return []node.FieldError{{Param: paramRepository, Message: "is not owner/name"}}

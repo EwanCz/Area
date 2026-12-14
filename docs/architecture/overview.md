@@ -1,5 +1,61 @@
 # Architecture overview
 
+AREA's server is one Go module, `back/`, built into one image and started as three processes: the API, the worker and the scheduler ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md) says why a modular monolith and not services). They share one PostgreSQL database, which also holds the job queue ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)). The clients talk to the API only, through the contract `back/openapi.yaml`.
+
+This page describes the code on `main` on 2026-12-14. Where a part is not built yet, it says so.
+
+## The parts
+
+| Part | Holds | Never holds | Today |
+|---|---|---|---|
+| **API** (`back/cmd/api`, Compose service `api`) | every route of `back/openapi.yaml`, under `/api`: accounts and sessions, workflows and their validation at save time, connections to services, webhooks. It records a run or an event together with its job | no node of a workflow runs in a request: a request records and queues, the worker executes | built |
+| **Worker** (`back/cmd/worker`, service `worker`) | the jobs of the queue: `process-event` turns an event into runs, `run-workflow` executes a run through the engine (`back/internal/engine`) | no HTTP route | **not built yet**: it builds the engine, then waits to be stopped; no job is taken |
+| **Scheduler** (`back/cmd/scheduler`, service `scheduler`) | the jobs that come at a time: polls of services without webhooks, timers, renewals of webhook subscriptions | no workflow execution | **not built yet**: it starts and waits |
+| **Database** (PostgreSQL 16, service `db`) | users, sessions, workflows, connections (tokens encrypted, [ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)), events, runs, and River's jobs | — | built; migrations applied by the `migrate` service before the back end starts ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)) |
+| **Queue** (River, inside the database) | a job written in the same transaction as the event or run it serves | no second store: there is no queue service to run | jobs are written; none is consumed yet |
+| **Web client** (`front/web`) | the screens, the workflow builder | no business rule: the API decides, the client shows | built in part (sign-up, login, services); its development server proxies `/api` to the API; not in Compose yet |
+| **Mobile client** (`front/mobile`) | listing, enabling and monitoring workflows | the builder (web only) | not started |
+| **Entry point** | Compose publishes the API on `127.0.0.1:${API_PORT:-8080}` | — | no reverse proxy yet; the web client reaches the API through its development proxy |
+
+## Containers
+
+What runs, and who talks to whom.
+
+```mermaid
+flowchart LR
+    accTitle: Containers of AREA
+    accDescr: The web client calls the API. The API, the worker and the scheduler share one PostgreSQL database, which holds the job queue. Services send webhooks to the API; the worker calls the services' APIs.
+    web[Web client] -->|/api, JSON| api[API]
+    svc[Third-party services] -->|webhooks| api
+    api --> db[(PostgreSQL + River queue)]
+    worker[Worker] --> db
+    scheduler[Scheduler] --> db
+    worker -->|reactions| svc
+```
+
+## A webhook becoming a run
+
+The path of an event, from the service that reports it to the reactions it starts. The steps after the dashed line are not built yet.
+
+```mermaid
+sequenceDiagram
+    accTitle: A webhook becoming a run
+    accDescr: The service posts a webhook; the API checks its signature, stores the event and its process-event job in one transaction, and answers. Later, the worker takes the job, records one run per matching workflow with its run-workflow job, then executes each run and calls the services.
+    participant S as Service
+    participant A as API
+    participant D as PostgreSQL
+    participant W as Worker
+    S->>A: POST /api/webhooks/{service}
+    A->>D: event + process-event job (one transaction)
+    A-->>S: 200
+    Note over W,D: not built yet below this line
+    W->>D: take process-event
+    W->>D: one run + run-workflow job per matching workflow
+    W->>S: each reaction, in order
+```
+
+A run is recorded and queued in one transaction too (`back/internal/runs`), so a run never exists without the job that executes it ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
+
 ## Receiving a webhook
 
 A service that pushes events calls `POST /api/webhooks/{service}`. The API checks the signature on the bytes it received, turns the payload into an event, stores it with its `process-event` job, and answers. No workflow runs inside the request ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md), [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)). The worker does not take these jobs yet: it fetches only the kinds it handles, `run-workflow`, so a `process-event` job waits `available` without consuming an attempt (`TestAProcessEventJobWaitsForItsWorker`).
@@ -21,3 +77,17 @@ Limits:
 - GitHub signs the body only, not the `X-GitHub-Delivery` and `X-GitHub-Event` headers. The identity of an event is therefore read in the body (`pull_request.id`), so a signed body sent again under a new delivery id is still one event. What is not covered: a signed body is a valid request for as long as the secret does not change, so HTTPS between GitHub and the server is what keeps it from being captured. See [GitHub webhooks](github-webhooks.md#what-identifies-an-event).
 
 Observe it, from `back/`: `TEST_DATABASE_URL=… go test ./cmd/api/internal/... ./internal/events/ ./internal/connectors/...`. `TestWebhookAnswers` covers each refusal and both sides of the 5 MiB limit, `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` the duplicate, even under a new `X-GitHub-Delivery`, `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` the single transaction, and `go test ./cmd/api/` the slow body (`TestServeGivesUpOnABodyThatNeverEnds`).
+
+## Where to look
+
+| You want to… | Look at |
+|---|---|
+| add or change a route | `back/openapi.yaml` first, then its handler under `back/cmd/api/internal/routes/` |
+| add a service, an action or a reaction | `back/internal/connectors` (the only code that names them), and [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md) |
+| change what a node must offer | `back/internal/node` ([ADR 0005](../decisions/0005-declare-node-parameters-and-keys-in-go.md)) |
+| change the rules checked when a workflow is saved | `back/internal/workflows` ([Workflow model](workflow-model.md)) |
+| change how a run walks the nodes | `back/internal/engine` |
+| change how runs and events are recorded and queued | `back/internal/runs`, `back/internal/events`, `back/internal/queue` |
+| change a table | a migration in `back/migrations/` ([Persistence model](persistence-model.md)) |
+| change how a service is connected and its tokens kept | `back/internal/connections` ([Connecting a service](connecting-a-service.md)) |
+| see what each process starts | `back/cmd/api`, `back/cmd/worker`, `back/cmd/scheduler` |

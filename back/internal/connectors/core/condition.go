@@ -67,8 +67,9 @@ type Condition struct{}
 
 func (Condition) Definition() node.Definition { return conditionDefinition }
 
-// Validate refuses an unknown operator and a missing right operand, but not a
-// type mismatch: a value may still be a {{ }} reference at save time.
+// Validate refuses an unknown operator and a missing right operand, but not two
+// operands of different types: either may still be a {{ }} reference at save
+// time.
 func (Condition) Validate(params node.Values) []node.FieldError {
 	errs := node.CheckParams(conditionDefinition, params)
 	if node.Missing(params, paramOperator) {

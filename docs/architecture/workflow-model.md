@@ -16,7 +16,7 @@ The other rules are checked:
 | Every step's type is a node of the registry | a step of type `github.removed` after that node was taken out |
 | Each place holds a node of its kind: the trigger an action, the condition a condition, every other step a reaction | a condition inside a branch (nesting), a trigger in the chain |
 | No parameter holds the character U+0000, which PostgreSQL refuses in `jsonb` | a recipient `"a\u0000b"` |
-| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one | a Gmail reaction without its recipient |
+| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one, and a value that cannot be a `{{ }}` reference (a number, a boolean, a list or an object) of the declared type; a string fits every type | a Gmail reaction without its recipient; `42` for a text parameter |
 | The workflow holds at least one reaction, in the chain or in a branch | a trigger alone |
 | One branch of the condition may be empty, not both | a condition with nothing in `then` nor in `else` |
 
@@ -76,7 +76,7 @@ The tests are in `back/cmd/worker/jobs_test.go`; from `back/`, `TEST_DATABASE_UR
 | `greater_than`, `less_than`, `greater_or_equal`, `less_or_equal` | two numbers | required |
 | `is_empty` | a string | ignored |
 
-It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator and a missing `right`, but does not check types, because a value may still be a reference.
+It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator, a missing `right`, and an operand that is a list or an object; it does not compare the types of the two operands, because either may still be a reference.
 
 ### Observe it (running)
 
@@ -108,3 +108,22 @@ cd back && go test -run Validate -v ./internal/workflows/
 ```
 
 `TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes fifteen broken workflows, each refused with exactly one problem, which names its step when the rule is about one. `TestValidateReferences` accepts eight workflows with valid references and refuses eleven: ten with one problem naming the step, the parameter and the reference, and a reference to a step of unknown type with the unknown type alone.
+
+## When something happens twice, or a value is missing
+
+[ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) decides what happens when an occurrence arrives twice or a job runs twice. Part of it is built: the database refuses a second copy. The rest waits for the worker, which takes no job yet ([Architecture overview](overview.md)).
+
+| Case | What happens | Built |
+|---|---|---|
+| A service sends the same occurrence twice (a retried webhook, a new delivery id for the same body) | stored once: an event is unique on its service, its subscription and the provider's occurrence id (`UNIQUE (service, subscription, provider_id)`) | yes. `TestSaveIgnoresTheSameOccurrence`, and `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` on the webhook route |
+| The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | the constraint, yes (`TestCreateStartsAWorkflowOncePerEvent`); the job itself, not yet |
+| The job that executes a run runs twice | must not repeat a reaction: a reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists | not yet |
+| A step references a key the run does not have at run time | must fail the run before the node is called, never send an empty value (references are replaced, never evaluated) | not yet: the engine hands the parameters over as stored (`resolve` in `back/internal/engine/engine.go`), so a `{{ … }}` reaches the node unchanged. Save-time checks already refuse a reference to an undeclared key (see [References between steps](#references-between-steps)) |
+
+Observe what is built, from `back/`, with a database:
+
+```bash
+TEST_DATABASE_URL=… go test -count=1 -v -run 'TestSaveIgnoresTheSameOccurrence|TestCreateStartsAWorkflowOncePerEvent|TestCreateWithoutEventIsNeverADuplicate' ./internal/events/ ./internal/runs/
+```
+
+Expected: three `--- PASS` lines, then `ok` for each package. `TestCreateWithoutEventIsNeverADuplicate` checks the other side: runs started without an event (by hand) are never refused as copies of one another.
