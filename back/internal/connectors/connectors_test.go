@@ -55,6 +55,24 @@ func TestRegistryHoldsTheGmailReaction(t *testing.T) {
 	}
 }
 
+func TestRegistryHoldsTheGmailTriggerThatIsPolled(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("gmail.email_received")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Kind != node.KindAction || d.Service() != "gmail" || d.Detection != node.DetectionPolling {
+		t.Errorf("gmail.email_received is a %s of %q found by %v, want a trigger of gmail found by polling", d.Kind, d.Service(), d.Detection)
+	}
+	if _, ok := n.(node.Poller); !ok {
+		t.Error("gmail.email_received does not implement node.Poller: no poll would ever read it")
+	}
+}
+
 // A service users connect but that is not registered is missing from
 // about.json, so no client offers to connect it, and the reverse offers one
 // that always fails.
