@@ -50,14 +50,14 @@ Observe it, from `back/`, with a PostgreSQL reachable at `TEST_DATABASE_URL`: `g
 | `url` | string | `pull_request.html_url`, the page of the pull request |
 | `draft` | boolean | `pull_request.draft`; a workflow that must skip drafts tests it in its condition, `{{ trigger.draft }}` `equals` `false` |
 
-A payload without `pull_request.html_url` is refused with `400`, like one without the other members. The trigger's `Matches` (`node.Matcher`) accepts an event of the same repository, compared without regard to case since GitHub's names are case-insensitive.
+A payload without `pull_request.html_url` is refused with `400`, like one without the other members, and so is one without a positive `repository.id`. The event also holds `repository.id` as its `resource` (not as a key): it is what an enabled workflow watches, below.
 
-Not yet: nothing turns an event into a run. The event is stored and its `process-event` job queued, but the job is not written, so opening a pull request must start the matching workflows once it is; that job must also check that the user can see the repository, since `Matches` compares names only. GitHub sends nothing, and nothing is logged, when the App is not installed on the repository or lacks the *Pull requests* permission.
+Not yet: nothing turns an event into a run. The event is stored and its `process-event` job queued, but the job is not written, so opening a pull request must start the workflows that watch its repository once it is, found with `workflows.Store.Watching`. GitHub sends nothing, and nothing is logged, when the App is not installed on the repository or lacks the *Pull requests* permission.
 
 Observe it, from `back/`:
 
 - `go test -v -run 'Fixture|EveryOtherAction|KeysOfItsTrigger' ./internal/connectors/internal/github/` reads `testdata/pull_request_opened.json`, the payload GitHub documents for an opened pull request: the seven keys with the values of the file, a draft with `draft` true, six other actions ignored, and the keys of the event equal to those of the trigger; `go test -v -run 'TestParseRefusesWhatItCannotRead/no_html_url' ./internal/connectors/internal/github/` refuses a payload without `html_url`.
-- `go test -v -run 'Validate|Matches' ./internal/connectors/internal/github/` checks owners of 39 and names of 100 characters accepted, 40 and 101 refused, and the matching rules; `go test -v -run OpenedPullRequest ./internal/connectors/` checks that the registry holds the trigger and that a workflow referencing `{{ trigger.url }}` is valid while `{{ trigger.body }}` is refused.
+- `go test -v -run 'Validate' ./internal/connectors/internal/github/` checks owners of 39 and names of 100 characters accepted, 40 and 101 refused; `go test -v -run OpenedPullRequest ./internal/connectors/` checks that the registry holds the trigger and that a workflow referencing `{{ trigger.url }}` is valid while `{{ trigger.body }}` is refused.
 - With the stack running and `GITHUB_WEBHOOK_SECRET` set, from the root of the repository, deliver the fixture signed with your secret; it answers `200`, and the event holds the seven keys:
 
   ```bash
@@ -70,3 +70,32 @@ Observe it, from `back/`:
   # github.pull_request_opened|{"url": "https://github.com/Codertocat/Hello-World/pull/2", "draft": false, "title": "Update the README with new information.", "author": "Codertocat", "number": 2, "repository": "Codertocat/Hello-World", "base_branch": "master"}
   ```
 - `curl -s localhost:8080/api/about.json` lists the trigger under `github`, with `"kind": "action"`, `"detection": "webhook"`, the parameter `repository` and the seven keys.
+
+## What an enabled workflow watches
+
+A GitHub App has one webhook for every installation, so nothing is subscribed per repository: enabling a workflow records the repository it watches instead, after checking with the user's token that the user may see it. An event starts a workflow only when its `repository.id` is the one recorded, never by the name typed in the trigger, so a user cannot receive the pull requests of another user's private repository by typing its name.
+
+`PATCH /api/workflows/{id}` with `{"enabled": true}` calls `Watch` of the trigger (`back/internal/connectors/internal/github/watch.go`) with the user's token, then records the answer in [`workflow_watches`](persistence-model.md#workflow_watches) in the same transaction as `enabled`. `Watch` reads two listings, 100 items per page (`pageSize`) and at most 10 pages each (`maxPages`):
+
+1. `GET /user/installations`: the installations of the App the user can reach, until one whose `account.login` is the owner of the repository, compared without regard to case.
+2. `GET /user/installations/{installation_id}/repositories`: the repositories of that installation the user has explicit permission to access, until one whose `full_name` is the repository.
+
+It returns the installation id and the repository id. Only the repository id is matched, so reinstalling the App, which changes the installation id, does not stop the workflows. A `PUT` on an enabled workflow checks its new trigger the same way and records it in the same request. Disabling deletes the record and needs no connection; deleting the workflow deletes it too.
+
+| The check finds | Answer | Code |
+|---|---|---|
+| no working GitHub connection (missing or broken) | `409`, GitHub is not called | `connection.required` |
+| no installation on the owner, a repository the user cannot see or that the installation was not given, or none among the first 1,000 | `422`, the same `detail` for each, so a private repository's existence is never revealed | `workflow.source_unreachable` |
+| an error of GitHub (`401`, `403`, `5xx`, rate limit), a call over its 10 s (`callTimeout`), or the whole check over 20 s (`watchBudget`) | `502`, logged | `service.unavailable` |
+
+Limits:
+
+- The check runs once, when the workflow is enabled. A user who loses access to the repository afterwards keeps the workflow until they disable it; re-checking on each event is not yet implemented.
+- An account whose App gives access to more than 1,000 installations or 1,000 repositories of one installation cannot watch those past the 1,000th.
+- The App permission the listings need: GitHub's [permissions page](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) lists `GET /user/installations/{installation_id}/repositories` under *Metadata: read*, for user access tokens, which every GitHub App has; `GET /user/installations` is listed among the [endpoints available to a user access token](https://docs.github.com/en/rest/authentication/endpoints-available-for-github-app-user-access-tokens) with no permission. Not yet tried on a real App.
+
+Observe it, from `back/`, with a PostgreSQL reachable at `TEST_DATABASE_URL`:
+
+- `go test -v -run TestWatch ./internal/connectors/internal/github/` runs `Watch` against a fake GitHub that pages as GitHub documents and answers only the user's token: the repository found on the second page of the second installation, owner and name typed in another case (`TestWatchFindsTheRepositoryAmongThoseTheUserSees`); another user's private repository, an owner without the App, a repository not given to the installation answering the same text (`TestWatchAnswersTheSameWhenTheAppIsMissingOrTheRepositoryHidden`); the 100th, 101st and 1,000th repository found, the 1,001st repository and installation refused after 11 and 10 calls (`TestWatchReadsTenPagesOfEachListingAtMost`); GitHub's `401`, `403` rate limited, `429`, `502` and a timeout returned as errors, not refusals.
+- `go test -v -run 'Enabling|Replacing|AnotherUserCannotEnable|WatchesNothing' ./cmd/api/internal/routes/workflows/` checks the route with a fake trigger: two workflows on one resource recorded and both kept, disabling with a broken connection answering `200` and deleting the record, deleting the workflow deleting it; `409` without or with a broken connection and the service never called, `422` with the step and field refused, `502` for a failing or a slow service, each leaving the workflow disabled with nothing recorded; another user's workflow answering `404` without calling the service; a `PUT` rebinding an enabled workflow, a refused `PUT` changing nothing.
+- `go test -v -run 'Watching|Enable|Disable|Rebinds|WrittenSince' ./internal/workflows/` checks the store: every enabled workflow of a resource found, including after a reinstall, and none of another resource, service or trigger type, nor a disabled one.

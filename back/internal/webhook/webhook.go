@@ -12,6 +12,7 @@ import (
 // Delivery is what a webhook reports, in the terms of the product.
 type Delivery struct {
 	Subscription string      // where the service reports from
+	Resource     string      // what inside Subscription the occurrence concerns; empty when the service has no such level
 	ID           string      // the id the service gives this occurrence
 	Type         string      // the type id of the trigger it fires
 	Data         node.Values // the values of the trigger's keys

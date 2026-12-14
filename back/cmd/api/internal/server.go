@@ -88,11 +88,16 @@ func NewHandler(s *Server) http.Handler {
 			Store: s.Connections, Revokers: s.Revokers,
 			Authorizer: connections.NewAuthorizer(s.Connections, s.OAuth2), ReturnURL: s.ReturnURL,
 		},
-		runsHandler:      runroutes.Handler{Runs: s.Runs, Workflows: s.Workflows},
-		sessionsHandler:  sessions.Handler{Store: s.Users},
-		usersHandler:     userroutes.Handler{Store: s.Users},
-		webhooksHandler:  webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
-		workflowsHandler: workflowroutes.Handler{Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections, Runs: s.Runs},
+		runsHandler:     runroutes.Handler{Runs: s.Runs, Workflows: s.Workflows},
+		sessionsHandler: sessions.Handler{Store: s.Users},
+		usersHandler:    userroutes.Handler{Store: s.Users},
+		webhooksHandler: webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
+		workflowsHandler: workflowroutes.Handler{
+			Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections, Runs: s.Runs,
+			// As the worker builds it: a refresh locks the row of its
+			// connection, so the two never refresh one token at once.
+			Tokens: connections.NewTokens(s.Connections, s.OAuth2).Token,
+		},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {

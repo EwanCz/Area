@@ -97,8 +97,8 @@ func TestRegistryHoldsTheTriggerOfAnOpenedPullRequest(t *testing.T) {
 	if got := slices.Sorted(slices.Values(d.Keys)); !slices.Equal(got, openedKeys) {
 		t.Errorf("keys = %v, want %v", got, openedKeys)
 	}
-	if _, ok := n.(node.Matcher); !ok {
-		t.Error("the trigger does not filter its events by repository")
+	if _, ok := n.(node.Watcher); !ok {
+		t.Error("the trigger does not check the repository an enabled workflow watches")
 	}
 }
 

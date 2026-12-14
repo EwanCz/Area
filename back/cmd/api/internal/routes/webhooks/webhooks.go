@@ -82,7 +82,7 @@ func (h Handler) ReceiveWebhook(ctx context.Context, request api.ReceiveWebhookR
 
 	// Checked here for every service: left to the database, it would answer 503
 	// for an event that can never be stored.
-	if node.HasNUL(delivery.Subscription) || node.HasNUL(delivery.ID) || node.HasNUL(delivery.Data) {
+	if node.HasNUL(delivery.Subscription) || node.HasNUL(delivery.Resource) || node.HasNUL(delivery.ID) || node.HasNUL(delivery.Data) {
 		return nil, problem.New(http.StatusBadRequest, api.CodeWebhookUnreadable, "the payload holds the character U+0000, which cannot be stored")
 	}
 
@@ -91,6 +91,7 @@ func (h Handler) ReceiveWebhook(ctx context.Context, request api.ReceiveWebhookR
 	created, err := h.Events.Save(ctx, &events.Event{
 		Service:      request.Service,
 		Subscription: delivery.Subscription,
+		Resource:     delivery.Resource,
 		ProviderID:   delivery.ID,
 		Type:         delivery.Type,
 		Data:         delivery.Data,

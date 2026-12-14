@@ -227,26 +227,19 @@ func (r *run) execute(ctx context.Context, nodeType string, params node.Values) 
 	if err != nil {
 		return nil, err
 	}
-	in := node.Input{Params: params, HTTP: r.http, Logger: r.logger}
-	service := n.Definition().Service()
-	svc, ok := r.e.Registry.Service(service)
-	if !ok {
-		return nil, fmt.Errorf("service %q is not registered", service)
-	}
-	if svc.Auth == node.AuthOAuth2 {
-		in.Token = r.tokenFor(service)
+	in, err := r.e.Registry.Input(n, params, r.http, r.logger, r.token)
+	if err != nil {
+		return nil, err
 	}
 	return n.Execute(ctx, in)
 }
 
-// tokenFor binds the service name, which the node does not know it needs.
-func (r *run) tokenFor(service string) func(ctx context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		if r.e.Tokens == nil {
-			return "", fmt.Errorf("service %q: %w", service, ErrNoCredentialSource)
-		}
-		return r.e.Tokens(ctx, r.userID, service)
+// token returns a token of the user of the run for service.
+func (r *run) token(ctx context.Context, service string) (string, error) {
+	if r.e.Tokens == nil {
+		return "", fmt.Errorf("service %q: %w", service, ErrNoCredentialSource)
 	}
+	return r.e.Tokens(ctx, r.userID, service)
 }
 
 // resolve returns the parameters a node receives. It hands them over as

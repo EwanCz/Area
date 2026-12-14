@@ -2,8 +2,11 @@ package node
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"slices"
 )
 
@@ -105,6 +108,24 @@ func (r *Registry) Node(typeID string) (Node, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownType, typeID)
 	}
 	return n, nil
+}
+
+// Input returns the Input n receives with params, client and logger. When
+// the service of n needs OAuth2, its Token asks token for a token of that
+// service, which n does not know it needs. It returns an error for a node of
+// a service not registered.
+func (r *Registry) Input(n Node, params Values, client *http.Client, logger *slog.Logger,
+	token func(ctx context.Context, service string) (string, error)) (Input, error) {
+	service := n.Definition().Service()
+	svc, ok := r.Service(service)
+	if !ok {
+		return Input{}, fmt.Errorf("service %q is not registered", service)
+	}
+	in := Input{Params: params, HTTP: client, Logger: logger}
+	if svc.Auth == AuthOAuth2 {
+		in.Token = func(ctx context.Context) (string, error) { return token(ctx, service) }
+	}
+	return in, nil
 }
 
 // Nodes returns every node, sorted by type id.

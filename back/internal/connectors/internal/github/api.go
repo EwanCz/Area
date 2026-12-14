@@ -20,8 +20,11 @@ const (
 	// apiVersion is the version of the REST API every call asks for, the one
 	// the nodes were written and tested against.
 	apiVersion = "2022-11-28"
-	// maxAnswer bounds what is read of GitHub's answer.
+	// maxAnswer bounds what is read of GitHub's answer to a post.
 	maxAnswer = 64 << 10
+	// maxPage bounds what is read of one page of a listing: GitHub describes
+	// each of up to 100 repositories with some 80 members, several KiB each.
+	maxPage = 4 << 20
 )
 
 // callTimeout bounds one call, whatever client the engine hands the node.
@@ -71,14 +74,28 @@ func (e *APIError) cause() string {
 // answer into out; on any other status it returns an *APIError. It never
 // retries.
 func post(ctx context.Context, in node.Input, baseURL, path string, body, out any) error {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return call(ctx, in, http.MethodPost, baseURL, path, payload, http.StatusCreated, maxAnswer, out)
+}
+
+// get reads path of the GitHub API at baseURL (defaultAPI when empty) as the
+// user of in. On 200 OK it decodes the answer, read up to maxPage bytes, into
+// out; on any other status it returns an *APIError. It never retries.
+func get(ctx context.Context, in node.Input, baseURL, path string, out any) error {
+	return call(ctx, in, http.MethodGet, baseURL, path, nil, http.StatusOK, maxPage, out)
+}
+
+// call sends payload (none when nil) with method to path of the GitHub API at
+// baseURL as the user of in, and decodes into out an answer of status want, of
+// which it reads limit bytes at most.
+func call(ctx context.Context, in node.Input, method, baseURL, path string, payload []byte, want int, limit int64, out any) error {
 	if in.Token == nil {
 		return errors.New("no access token for the user")
 	}
 	token, err := in.Token(ctx)
-	if err != nil {
-		return err
-	}
-	payload, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
@@ -87,14 +104,20 @@ func post(ctx context.Context, in node.Input, baseURL, path string, body, out an
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(payload))
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+token) // never in the URL: a *url.Error holds it
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", apiVersion)
-	req.Header.Set("Content-Type", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	client := in.HTTP
 	if client == nil {
 		client = http.DefaultClient // bounded by callTimeout all the same
@@ -104,11 +127,11 @@ func post(ctx context.Context, in node.Input, baseURL, path string, body, out an
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	answer, err := io.ReadAll(io.LimitReader(res.Body, limit))
 	if err != nil {
 		return fmt.Errorf("reading the answer of github: %w", err)
 	}
-	if res.StatusCode != http.StatusCreated {
+	if res.StatusCode != want {
 		return apiError(res, answer)
 	}
 	if err := json.Unmarshal(answer, out); err != nil {

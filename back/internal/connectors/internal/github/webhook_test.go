@@ -53,7 +53,7 @@ func TestVerifyRefusesAWrongSignature(t *testing.T) {
 
 const (
 	openedURL = "https://github.com/EwanCz/Area/pull/7"
-	opened    = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
+	opened    = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"id":6001,"full_name":"EwanCz/Area"},` +
 		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"` + openedURL + `","draft":false,` +
 		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
 )
@@ -71,6 +71,7 @@ func TestParseReadsAnOpenedPullRequest(t *testing.T) {
 	}
 	want := webhook.Delivery{
 		Subscription: "42",
+		Resource:     "6001",
 		ID:           "1001",
 		Type:         "github.pull_request_opened",
 		Data: node.Values{
@@ -109,6 +110,11 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 			`{"action":"opened","installation":{"id":42},"repository":{"full_name":"a/b"},"issue":{"number":1}}`},
 		"no installation": {"pull_request", strings.Replace(opened, `"installation":{"id":42},`, "", 1)},
 		"no html_url":     {"pull_request", strings.Replace(opened, `"html_url":"`+openedURL+`",`, "", 1)},
+		// The repository id is what an enabled workflow watches: an event
+		// without it could start none, or the wrong ones.
+		"no repository id":   {"pull_request", strings.Replace(opened, `"id":6001,`, "", 1)},
+		"a repository id 0":  {"pull_request", strings.Replace(opened, `"id":6001,`, `"id":0,`, 1)},
+		"a repository id -1": {"pull_request", strings.Replace(opened, `"id":6001,`, `"id":-1,`, 1)},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -169,6 +175,7 @@ func TestParseReadsTheFixtureOfAnOpenedPullRequest(t *testing.T) {
 			}
 			want := webhook.Delivery{
 				Subscription: "1",
+				Resource:     "186853002", // repository.id of the fixture
 				ID:           "279147437",
 				Type:         "github.pull_request_opened",
 				Data: node.Values{

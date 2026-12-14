@@ -5,6 +5,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -135,7 +136,31 @@ type Node interface {
 // Matcher is implemented by a trigger whose parameters narrow the events that
 // start it: Matches reports whether the event data starts a workflow whose
 // trigger has params. A trigger without it is started by every event of its
-// type. It filters events; it never checks that the user may see them.
+// type. It filters events; the Watch of a Watcher is what checks that the user
+// may see them.
 type Matcher interface {
 	Matches(params, data Values) bool
+}
+
+// Watch is what one enabled workflow watches, in the terms of
+// webhook.Delivery: an event starts the workflow only when it carries the same
+// Resource. Subscription is where the service reports it from, recorded to
+// tell what was checked.
+type Watch struct {
+	Subscription string
+	Resource     string
+}
+
+// ErrNotWatchable is wrapped by the error of Watch when the user may not watch
+// what the parameters name. It never says why (not installed, not visible), so
+// a private resource's existence is not revealed. The error also wraps a
+// FieldError naming the parameter.
+var ErrNotWatchable = errors.New("the user cannot watch this")
+
+// Watcher is implemented by a trigger whose events come from a place its user
+// must be allowed to see. Watch is called when a workflow is enabled, never
+// when it is saved: unlike Validate, it calls the service, with in.Token. Its
+// errors never hold a token.
+type Watcher interface {
+	Watch(ctx context.Context, in Input) (Watch, error)
 }

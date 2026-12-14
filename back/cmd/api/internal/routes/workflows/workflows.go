@@ -5,7 +5,9 @@ package workflows
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -23,12 +25,21 @@ import (
 // gives it.
 const workflowsPath = routes.BasePath + "/workflows/"
 
+// watchBudget bounds the whole check of what an enabled workflow watches:
+// the token of the user, refreshed if need be, and every call to the service.
+// A variable so that a test does not wait for it.
+var watchBudget = 20 * time.Second
+
 // Handler implements the operations on workflows.
 type Handler struct {
 	Store       *workflows.Store
 	Nodes       *node.Registry // the node types a workflow may use
 	Connections *connections.Store
 	Runs        *runs.Store // the newest run each workflow shows
+	// Tokens returns a valid access token of a user for a service, as
+	// connections.Tokens does: the trigger of a workflow being enabled checks
+	// what it watches with it.
+	Tokens func(ctx context.Context, userID uuid.UUID, service string) (string, error)
 }
 
 func (h Handler) ListWorkflows(ctx context.Context, req api.ListWorkflowsRequestObject) (api.ListWorkflowsResponseObject, error) {
@@ -93,7 +104,16 @@ func (h Handler) ReplaceWorkflow(ctx context.Context, req api.ReplaceWorkflowReq
 	if err != nil {
 		return nil, err
 	}
-	w, err := h.Store.Replace(ctx, session.Caller(ctx).ID, req.Id, req.Body.Name, req.Body.Definition)
+	w, err := h.checkedWrite(ctx, req.Id, func(ctx context.Context, current workflows.Workflow) (workflows.Workflow, error) {
+		var src *workflows.Source
+		if current.Enabled {
+			var err error
+			if src, err = h.source(ctx, req.Body.Definition.Trigger); err != nil {
+				return workflows.Workflow{}, err
+			}
+		}
+		return h.Store.Replace(ctx, current, req.Body.Name, req.Body.Definition, src)
+	})
 	if err != nil {
 		return nil, Error(err, req.Id)
 	}
@@ -107,10 +127,20 @@ func (h Handler) UpdateWorkflow(ctx context.Context, req api.UpdateWorkflowReque
 		return nil, err
 	}
 	var w workflows.Workflow
-	if req.Body.Enabled != nil {
-		w, err = h.Store.SetEnabled(ctx, session.Caller(ctx).ID, req.Id, *req.Body.Enabled)
-	} else {
-		w, err = h.Store.Get(ctx, session.Caller(ctx).ID, req.Id)
+	caller := session.Caller(ctx).ID
+	switch {
+	case req.Body.Enabled == nil:
+		w, err = h.Store.Get(ctx, caller, req.Id)
+	case *req.Body.Enabled:
+		w, err = h.checkedWrite(ctx, req.Id, func(ctx context.Context, current workflows.Workflow) (workflows.Workflow, error) {
+			src, err := h.source(ctx, current.Definition.Trigger)
+			if err != nil {
+				return workflows.Workflow{}, err
+			}
+			return h.Store.Enable(ctx, current, src)
+		})
+	default:
+		w, err = h.Store.Disable(ctx, caller, req.Id) // no check: a broken connection can still be turned off
 	}
 	if err != nil {
 		return nil, Error(err, req.Id)
@@ -123,6 +153,72 @@ func (h Handler) DeleteWorkflow(ctx context.Context, req api.DeleteWorkflowReque
 		return nil, err
 	}
 	return api.DeleteWorkflow204Response{}, nil
+}
+
+// checkedWrite reads the workflow id of the caller and hands it to write,
+// which checks what it needs, then writes. The check calls a service outside
+// any transaction, so the workflow may be written meanwhile: write then
+// answers workflows.ErrChanged, and the whole is done once more. Both tries
+// share watchBudget.
+func (h Handler) checkedWrite(ctx context.Context, id uuid.UUID, write func(ctx context.Context, current workflows.Workflow) (workflows.Workflow, error)) (w workflows.Workflow, err error) {
+	ctx, cancel := context.WithTimeout(ctx, watchBudget)
+	defer cancel()
+	for range 2 {
+		current, err := h.Store.Get(ctx, session.Caller(ctx).ID, id)
+		if err != nil {
+			return workflows.Workflow{}, err
+		}
+		if w, err = write(ctx, current); !errors.Is(err, workflows.ErrChanged) {
+			return w, err
+		}
+	}
+	return w, err
+}
+
+// source asks the node of trigger what the caller's workflow watches, and
+// returns nil for a node that watches nothing. It answers 409 when the caller
+// has no working connection to the node's service, 422 when the caller may
+// not watch what the trigger names, and 502 when the service fails, all
+// before anything is written.
+func (h Handler) source(ctx context.Context, trigger workflows.Step) (*workflows.Source, error) {
+	n, err := h.Nodes.Node(trigger.Type)
+	if err != nil {
+		return nil, err // the workflow was validated when saved
+	}
+	watcher, ok := n.(node.Watcher)
+	if !ok {
+		return nil, nil
+	}
+	var tokenErr error // the token is read before the service is called
+	in, err := h.Nodes.Input(n, trigger.Params, nil, slog.Default(), func(ctx context.Context, service string) (string, error) {
+		token, err := h.Tokens(ctx, session.Caller(ctx).ID, service)
+		tokenErr = err
+		return token, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	service := n.Definition().Service()
+	watch, err := watcher.Watch(ctx, in)
+	switch {
+	case errors.Is(tokenErr, connections.ErrBlocked):
+		return nil, problem.New(http.StatusConflict, api.CodeConnectionRequired,
+			"Connect "+service+" (again): enabling the workflow checks what its trigger watches with it.")
+	case tokenErr != nil:
+		return nil, tokenErr
+	case errors.Is(err, node.ErrNotWatchable):
+		refused := api.ProblemField{Step: new(trigger.ID), Detail: "you may not watch it"}
+		var field node.FieldError
+		if errors.As(err, &field) {
+			refused.Field, refused.Detail = new(field.Param), field.Message
+		}
+		return nil, problem.New(http.StatusUnprocessableEntity, api.CodeWorkflowSourceUnreachable,
+			"You may not watch what the trigger names.", refused)
+	case err != nil:
+		slog.WarnContext(ctx, "checking what a workflow watches", "service", service, "err", err)
+		return nil, problem.New(http.StatusBadGateway, api.CodeServiceUnavailable, service+" did not answer the check; try again later.")
+	}
+	return &workflows.Source{Service: service, Watch: watch}, nil
 }
 
 // checkWorkflow answers 422 with the rules the workflow breaks, before the
