@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/swaggest/swgui/v5emb"
 	"golang.org/x/oauth2"
 
 	"github.com/EwanCz/Area/back/cmd/api/internal/problem"
@@ -76,6 +77,15 @@ type operations struct {
 	workflowsHandler
 }
 
+// DocsPath serves Swagger UI, a page for people that reads the description
+// from GET /api/openapi.yaml; it sits outside /api because it is no operation
+// of the API, and on the same origin so that "Try it out" sends the session
+// cookie.
+const DocsPath = "/docs/"
+
+// docs serves Swagger UI and its files, embedded in the binary.
+var docs = v5emb.New("AREA API", routes.BasePath+"/openapi.yaml", DocsPath)
+
 // NewHandler returns the HTTP handler that routes every operation of
 // back/openapi.yaml, under /api, to s. Every error it answers is a problem
 // document: an unknown route or method, a body or a parameter it cannot read,
@@ -106,6 +116,7 @@ func NewHandler(s *Server) http.Handler {
 			problem.Write(w, r, problem.New(http.StatusBadRequest, api.CodeRequestInvalidParameter, err.Error()))
 		},
 	})
+	mux.Handle("GET "+DocsPath, docs)
 	matched := problem.AnswerUnmatched(mux)
 	limited := http.MaxBytesHandler(matched, maxBodyBytes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
