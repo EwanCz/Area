@@ -12,7 +12,7 @@
 
 It publishes one key, `comment_url`: the `html_url` GitHub gives the comment, the page a person opens. The MVP workflow wires it as `"repository": "{{ trigger.repository }}"`, `"number": "{{ trigger.number }}"` and `"text": "Thanks @{{ trigger.author }}"`; that workflow passes `workflows.Validate`, and the literal repository `EwanCz/..` is refused at save time.
 
-Not yet: the worker already executes recorded `run-workflow` jobs through `Engine.Run` (`back/cmd/worker/jobs.go`), which substitutes the references above before calling `Execute` ([workflow model](workflow-model.md#running-a-workflow)), but the `process-event` job that turns a webhook event into runs is not written yet.
+The worker executes recorded `run-workflow` jobs through `Engine.Run` (`back/cmd/worker/jobs.go`), which substitutes the references above before calling `Execute`, and its `process-event` job turns a webhook event into those runs ([workflow model](workflow-model.md#in-the-worker)). Not yet tried on a real GitHub App: a comment posted on a real pull request.
 
 ## What it sends
 
