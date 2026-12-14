@@ -7,7 +7,7 @@ export const about = () =>
   json(200, {
     version: '1.0',
     services: [
-      { id: 'github', name: 'GitHub', description: '', auth: 'oauth2', nodes: [node('github.issue_opened', 'trigger', 'Issue opened')] },
+      { id: 'github', name: 'GitHub', description: '', auth: 'oauth2', nodes: [node('github.issue_opened', 'action', 'Issue opened')] },
       { id: 'gmail', name: 'Gmail', description: '', auth: 'oauth2', nodes: [node('gmail.send_email', 'reaction', 'Send an email')] },
       { id: 'core', name: 'Core', description: '', auth: 'none', nodes: [node('core.condition', 'condition', 'Condition')] },
     ],

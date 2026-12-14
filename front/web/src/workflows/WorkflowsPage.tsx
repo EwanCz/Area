@@ -5,6 +5,7 @@ import type { Workflow } from '../api/generated/areaApi.schemas'
 import { useListWorkflows } from '../api/generated/workflows/workflows'
 import { LoadState } from '../components/LoadState'
 import { Pager } from '../components/Pager'
+import { Button } from '../components/ui/button'
 import { usePage } from '../components/usePage'
 import { formatDateTime } from '../lib/format'
 import { together } from '../lib/together'
@@ -33,8 +34,15 @@ export function WorkflowsPage() {
 
   return (
     <main>
-      <h1 className="text-2xl font-semibold tracking-tight">{t('pages.workflows.title')}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{t('workflows.subtitle')}</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('pages.workflows.title')}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t('workflows.subtitle')}</p>
+        </div>
+        <Button asChild>
+          <Link to="/workflows/new">{t('workflows.new')}</Link>
+        </Button>
+      </div>
       <div className="mt-6 space-y-4">
         <SwitchFailureMessage failure={failure} />
         {list === undefined ? (
@@ -71,7 +79,9 @@ export function WorkflowsPage() {
                           </Link>
                           <Blockers blocks={workflow.blockedBy} serviceName={serviceName} />
                         </td>
-                        <td className="px-4 py-3.5 align-top">{nodeName(workflow.definition.trigger.type)}</td>
+                        <td className="px-4 py-3.5 align-top">
+                          <span lang="en">{nodeName(workflow.definition.trigger.type)}</span>
+                        </td>
                         <td className="px-4 py-3.5 align-top">
                           {workflow.lastRun === undefined ? (
                             <span className="text-muted-foreground">{t('workflows.noRun')}</span>

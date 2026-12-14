@@ -4,11 +4,13 @@ import { ConfirmPage } from './auth/ConfirmPage'
 import { LoginPage } from './auth/LoginPage'
 import { SignUpDonePage } from './auth/SignUpDonePage'
 import { SignUpPage } from './auth/SignUpPage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { RouteErrorPage } from './pages/RouteErrorPage'
 import { ServicesPage } from './services/ServicesPage'
 import { GuestOnly } from './session/GuestOnly'
 import { RequireSession } from './session/RequireSession'
 import { homePath } from './session/returnPath'
+import { EditWorkflowRoute, NewWorkflowRoute } from './workflows/builder/routes'
 import { WorkflowPage } from './workflows/WorkflowPage'
 import { WorkflowsPage } from './workflows/WorkflowsPage'
 
@@ -35,27 +37,37 @@ export const routes: RouteObject[] = [
     element: <RequireSession />,
     children: [
       {
-        path: '/services',
-        element: <ServicesPage />,
-      },
-      {
-        path: '/workflows',
-        element: <WorkflowsPage />,
-      },
-      {
-        path: '/workflows/:id',
-        element: <WorkflowPage />,
-      },
-      {
-        // The builder comes with its own screen; until then the link to it says so.
-        path: '/workflows/:id/edit',
-        element: <PlaceholderPage titleKey="pages.builder.title" bodyKey="pages.builder.unavailable" />,
+        // A page that fails shows its error inside the application, translated.
+        errorElement: <RouteErrorPage />,
+        children: [
+          {
+            path: '/services',
+            element: <ServicesPage />,
+          },
+          {
+            path: '/workflows',
+            element: <WorkflowsPage />,
+          },
+          {
+            path: '/workflows/:id',
+            element: <WorkflowPage />,
+          },
+          {
+            path: '/workflows/new',
+            element: <NewWorkflowRoute />,
+          },
+          {
+            // A key per workflow: going from one to another starts from its own draft.
+            path: '/workflows/:id/edit',
+            element: <EditWorkflowRoute />,
+          },
+        ],
       },
     ],
   },
   {
     path: '*',
-    element: <PlaceholderPage titleKey="pages.notFound.title" />,
+    element: <NotFoundPage />,
   },
 ]
 

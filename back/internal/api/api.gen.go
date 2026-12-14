@@ -327,6 +327,9 @@ type AboutParam struct {
 	// Name Identifier of the parameter, as sent when saving a workflow.
 	Name string `json:"name"`
 
+	// Options The only values the parameter accepts, for a parameter of type `string`; absent for free text. The builder offers them as a choice. A workflow whose value is not one of them, a `{{ }}` reference included, is refused at save time.
+	Options *[]string `json:"options,omitempty"`
+
 	// Required Whether a workflow is refused at save time without this parameter.
 	Required bool `json:"required"`
 

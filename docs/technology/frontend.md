@@ -24,7 +24,7 @@ Each need below says why AREA has it, what each option does, and the option prop
 | Criterion | Why it matters here | How it was measured |
 |---|---|---|
 | Security | The client renders data from third-party services (email subjects, issue titles), so it must not turn them into HTML; its dependencies must be audited | Documentation read; `npm audit` runs in the CI ([`ci.md`](ci.md#web-dependencies-npm-audit)) |
-| Fit with the requirements | Builder, WCAG AA, two languages, no full-stack framework | Documentation read; proofs of concept not done yet |
+| Fit with the requirements | Builder, WCAG AA, two languages, no full-stack framework | Documentation read; workflow editor built (§10) |
 | Team knowledge and learning curve | Several members work on the client against the same contract | Not measured yet: must be asked to the team |
 | Ecosystem and maintenance | The project lasts several months and the libraries must stay maintained | Documentation and repositories read |
 | Testing and tooling | The end-to-end flow must be shown live and in the CI | Documentation read |
@@ -156,14 +156,19 @@ This is the core of the web client. It must build a chain of a trigger, reaction
 
 | Option | What it does | Strengths | Weaknesses |
 |---|---|---|---|
-| **Custom component** (vertical list and a fork) | Nodes stacked, the condition opening two columns | Matches the model exactly; easy to make keyboard and screen-reader accessible | Everything is written by the team (the structure is simple) |
-| **React Flow (xyflow)** | A graph canvas: nodes, edges, zoom, drag and drop | Visual result | Built for free graphs: merges and nesting must be forbidden; a canvas is harder to make accessible |
+| **Custom component** (vertical list and a fork) | Nodes stacked, the condition opening two columns | Matches the model exactly; easy to make keyboard and screen-reader accessible | Everything is written by the team, zoom and edges included; the visual result the team wants costs the most work here |
+| **React Flow (xyflow)** | A graph canvas: nodes, edges, zoom, drag and drop | The visual result the team wants; custom nodes are plain React components; labels of its own controls are configurable (`ariaLabelConfig`) | Built for free graphs: merges and nesting must be forbidden; a canvas is harder to make accessible |
 | **dnd-kit** (a complement) | Accessible drag and drop (keyboard, announcements) | Reordering reactions from the keyboard | A complement, not an editor |
 | **Rete.js** | A node-graph editor | Rich | Same issue as React Flow, heavier |
 
-The key-path suggestions need an accessible combobox in every option.
+The key-path suggestions need an accessible picker in every option.
 
-**Decision (proposed):** a custom component. It only draws what the model allows (no merge, no nesting) and is built from standard elements a keyboard and a screen reader already handle.
+**Decision (decided):** React Flow (`@xyflow/react` 13.1.0, MIT), used as a drawing surface only. Its two weaknesses are closed by how it is used, so it keeps the guarantees the custom component offered:
+
+- **Only what the model allows is drawn.** The user never drags a node or draws an edge (`nodesDraggable`, `nodesConnectable` and `elementsSelectable` are `false`): the positions are computed from the draft (`front/web/src/workflows/builder/layout.ts`), and a step is added through "+" buttons whose menu offers the condition only at the end of the chain, once. A merge or a nested condition cannot be built.
+- **The keyboard and screen readers use plain elements.** React Flow's own node focus is off (`nodesFocusable`, `edgesFocusable`); every node holds real `<button>`s, laid out in the order the server walks the workflow, so Tab follows the workflow. The parameters are a standard form in a side panel, and the key paths are inserted from a menu (Radix `DropdownMenu`), not a combobox. The labels of the zoom controls are translated through `ariaLabelConfig`.
+
+Observe it: `npx vitest run src/workflows/builder/BuilderPage.test.tsx -t "keyboard only"` builds the MVP workflow with Tab, the arrow keys and Enter, and checks the body of the `POST /workflows` it sends. Making the canvas draggable would be a revision of this decision, since the layout rules (`then` on the left, `else` on the right, no overlap: `layout.test.ts`) would no longer hold.
 
 ### 11. Styling and components
 
@@ -291,9 +296,9 @@ Speed on the same project copied 50 times (1,250 files, 13,350 lines, larger tha
 
 ## Practical evidence
 
-Only the linter (§16) was measured, on a throwaway benchmark; every other cell above comes from documentation. The template asks for options tried, not only read about: before this page moves to **Decided**, these must be built and linked here.
+The linter (§16) was measured on a throwaway benchmark and the workflow editor (§10) is built; every other cell above still comes from documentation. The template asks for options tried, not only read about: before the rest of this page moves to **Decided**, these must be built and linked here.
 
-- **Workflow editor**: the custom component building a trigger, two reactions and a condition, used from the keyboard only.
+- **Workflow editor**: built. The builder (`front/web/src/workflows/builder/`) builds the MVP workflow, a trigger, a condition and two reactions, from the keyboard only, in a Vitest test (§10) and in a headless Chrome run against the Compose stack: the workflow saved (`201`) is read back identical through `GET /workflows/{id}`.
 - **Typed API client**: orval run on `back/openapi.yaml`, generating the types and the SWR hooks of one endpoint.
 - **Server data**: SWR on the run history, with polling and a mutation that enables a workflow.
 - **Android client**: a React Native screen listing the workflows through the same orval client and translation files as the web client.
@@ -311,7 +316,7 @@ Only the linter (§16) was measured, on a throwaway benchmark; every other cell 
 | Builder state | `useReducer` + Context | Proposed |
 | Forms | React Hook Form | Proposed |
 | Validation | Zod | Proposed |
-| Workflow editor | Custom component | Proposed |
+| Workflow editor | React Flow, as a drawing surface (§10) | Decided |
 | Styling and components | Tailwind + shadcn/ui | Proposed |
 | Internationalisation | react-i18next | Proposed |
 | Unit tests | Vitest | Proposed |
@@ -324,7 +329,9 @@ Only the linter (§16) was measured, on a throwaway benchmark; every other cell 
 - React leaves many choices to the team (routing, data, forms), so the client is a set of libraries to keep consistent rather than one framework.
 - With `useReducer` + Context, persisting the builder's draft across the OAuth redirect is code the team writes and tests itself.
 - SWR has fewer mutation and invalidation tools than TanStack Query, so refreshing the lists after enabling or deleting a workflow is done with its `mutate` function, by hand.
-- The custom workflow editor is code the team writes entirely, including the accessible combobox of the key-path suggestions.
+- React Flow is one more dependency, with its own store (Zustand) and stylesheet (`@xyflow/react/dist/style.css`). The builder page is loaded on demand, so the other pages do not pay for it: `npm run build` gives a `BuilderPage` chunk of 319.94 kB (109.34 kB gzipped) and 16.03 kB of CSS, apart from the main bundle (593.40 kB, 190.00 kB gzipped).
+- Its tests need two browser APIs jsdom lacks, `ResizeObserver` and `DOMMatrixReadOnly`, stubbed in `front/web/src/test/setup.ts`; whether the canvas fits on screen is only seen in a real browser.
+- The canvas features the builder turns off (dragging, drawing edges) are paid for in the bundle without being used.
 - Oxlint has fewer plugins than ESLint: a rule found only in an ESLint plugin is loaded through `jsPlugins`, or goes without.
 
 ## Revisions
@@ -332,3 +339,4 @@ Only the linter (§16) was measured, on a throwaway benchmark; every other cell 
 - 2026-11-25 – First draft: options compared from documentation, proofs of concept still to build.
 - 2026-12-02 – Linter added (§16): ESLint, Biome and Oxlint benchmarked on 20 seeded defects and 1,250 files.
 - 2026-12-09 – Forms, validation and components in use on the sign-up and login screens: React Hook Form 7.93.0 with Zod 4.6.7, imported from `zod/mini` (the production bundle is 495 kB instead of 559 kB with the full `zod`), and the shadcn/ui `Button`, `Input` and `Label` on its neutral theme. Two values of that theme failed WCAG AA 1.4.11 against white and are darkened in `front/web/src/index.css`: the outline of an input (1.26:1, now 3.36:1) and the focus ring (1.54:1, now 3.71:1).
+- 2026-12-14 – Workflow editor (§10) decided: React Flow instead of a custom component, at the team's request for the canvas look; dragging and drawing edges stay off, so the model's limits and keyboard access hold. Bundle sizes measured.

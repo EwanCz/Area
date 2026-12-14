@@ -98,7 +98,7 @@ Every file in `.claude/rules/` is a rule; a violated rule is a defect. Rules wit
 | Adding or changing an HTTP route | `fix/architecture/fix-architecture-a-route-of-the-api-is-restful.md` |
 | Touching auth, webhooks or validation | `core/security.md`, `fix/reasoning/fix-reasoning-an-exception-to-a-check-is-read-as-the-forger.md`, `fix/reasoning/fix-reasoning-a-guard-after-the-write-is-only-an-alarm.md`, `fix/reasoning/fix-reasoning-a-library-may-fail-without-throwing.md`, `fix/reasoning/fix-reasoning-postgres-refuses-the-nul-character.md`, `fix/reasoning/fix-reasoning-a-list-built-from-input-is-bounded.md` |
 | Writing a test | `fix/process/fix-process-green-test-locking-a-defect-and-overly-deterministic-fake.md`, `fix/reasoning/fix-reasoning-bounded-contract-check-the-empty-state.md`, `fix/execution/fix-execution-a-test-helper-opens-a-dependency-like-the-server.md` |
-| Writing a screen | `fix/process/fix-process-a-screen-without-mockup-is-validated-as-a-picture.md`, `fix/reasoning/fix-reasoning-a-detour-comes-back-to-where-it-started.md` |
+| Writing a screen | `fix/process/fix-process-a-screen-without-mockup-is-validated-as-a-picture.md`, `fix/process/fix-process-an-interaction-is-tested-with-every-input-method.md`, `fix/reasoning/fix-reasoning-a-detour-comes-back-to-where-it-started.md` |
 | Writing docs | the `document-feature` skill, `fix/format/fix-format-a-documented-claim-comes-with-its-demonstration.md` |
 | Exploring the code | `fix/process/fix-process-query-the-graphify-graph-before-exploring.md` |
 | Finishing a plan | `core/simplify-after-plan.md` |
