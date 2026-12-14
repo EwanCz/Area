@@ -473,6 +473,18 @@ describe('BuilderPage', () => {
     expect(router.state.location.pathname).toBe('/services')
   })
 
+  it.each([
+    ['a condition without branches', { name: 'Kept', reactions: [], condition: { id: 'node_1', type: 'core.condition' } }],
+    ['a reaction without type', { name: 'Kept', reactions: [{ id: 'node_1' }] }],
+    ['a trigger that is not a step', { name: 'Kept', reactions: [], trigger: 'github' }],
+  ])('leaves on the services page a kept draft with %s, which no builder can draw', async (_, draft) => {
+    sessionStorage.setItem('area.builder.draft', JSON.stringify({ path: '/workflows/new', service: 'gmail', draft }))
+    builder({ 'GET /api/connections': connectedTo('github', 'gmail') })
+    const router = renderApp('/services?service=gmail')
+    expect(await screen.findByText('Gmail is connected.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/services')
+  })
+
   it('never follows a kept path outside the builder', async () => {
     sessionStorage.setItem(
       'area.builder.draft',

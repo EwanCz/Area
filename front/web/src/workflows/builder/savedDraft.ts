@@ -12,10 +12,26 @@ interface Saved {
   draft: Draft
 }
 
-
 // Only a path of the builder is followed, so the stored value can never send
 // the user elsewhere.
 const builderPath = /^\/workflows\/(new|[A-Za-z0-9-]+\/edit)$/
+
+const isStep = (value: unknown): value is Record<string, unknown> =>
+  isObject(value) &&
+  typeof value.id === 'string' &&
+  typeof value.type === 'string' &&
+  (value.params === undefined || isObject(value.params))
+const isSteps = (value: unknown) => Array.isArray(value) && value.every(isStep)
+
+// The value may come from another version of the client: a draft the builder
+// cannot draw is not taken back.
+const isDraft = (value: unknown) =>
+  isObject(value) &&
+  typeof value.name === 'string' &&
+  (value.trigger === undefined || isStep(value.trigger)) &&
+  isSteps(value.reactions) &&
+  (value.condition === undefined ||
+    (isStep(value.condition) && isSteps(value.condition.then) && isSteps(value.condition.else)))
 
 const read = (): Saved | undefined => {
   let value: unknown
@@ -29,9 +45,7 @@ const read = (): Saved | undefined => {
     typeof value.path !== 'string' ||
     !builderPath.test(value.path) ||
     typeof value.service !== 'string' ||
-    !isObject(value.draft) ||
-    typeof value.draft.name !== 'string' ||
-    !Array.isArray(value.draft.reactions)
+    !isDraft(value.draft)
   ) {
     return undefined
   }
