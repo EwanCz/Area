@@ -31,6 +31,15 @@ func TestWorkerRefusesToStartWithARescueNotLongerThanTheJobTimeout(t *testing.T)
 	}
 }
 
+func TestWorkerRefusesToStartWithAConcurrencyThatIsNotAPositiveInteger(t *testing.T) {
+	for _, value := range []string{"0", "-1", "abc", "33"} {
+		res := maintest.Exit(t, "WORKER_CONCURRENCY="+value)
+		if res.ExitCode != 1 || !strings.Contains(res.Output, "WORKER_CONCURRENCY") || strings.Contains(res.Output, "worker started") {
+			t.Errorf("WORKER_CONCURRENCY=%s: exit code %d, want 1 naming WORKER_CONCURRENCY; output:\n%s", value, res.ExitCode, res.Output)
+		}
+	}
+}
+
 func TestWorkerRefusesToStartWithoutDatabaseURL(t *testing.T) {
 	res := maintest.Exit(t)
 
@@ -66,10 +75,13 @@ func TestWorkerRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
 func TestWorkerStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 
-	res := maintest.StartThenStop(t, "worker started", "DATABASE_URL="+url, "TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey)
+	res := maintest.StartThenStop(t, "worker started", "DATABASE_URL="+url, "TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey, "WORKER_CONCURRENCY=2")
 
 	if res.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", res.ExitCode, res.Output)
+	}
+	if !strings.Contains(res.Output, "concurrency=2") {
+		t.Fatalf("the start line should say how many jobs the worker runs at once:\n%s", res.Output)
 	}
 	if !strings.Contains(res.Output, "worker stopped") {
 		t.Fatalf("output should end with the stop line:\n%s", res.Output)
