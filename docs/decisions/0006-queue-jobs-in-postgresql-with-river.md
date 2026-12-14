@@ -67,7 +67,7 @@ Still open:
 | Run again, nothing is applied twice | `docker compose up migrate` | `No migration files to execute` |
 | A job whose consumer is killed during it is run again by the next consumer, on our migrations | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v ./internal/queue/` (a PostgreSQL user with the `CREATEDB` right) | `TestAJobWhoseConsumerWasKilledIsRunByTheNextOne` passes, in about 20 s |
 
-The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker takes the `run-workflow` jobs (`TestTheWorkerExecutesAQueuedRunUntilItSucceeds`, `back/cmd/worker/`) and leaves the kinds it does not handle `available` (`TestAProcessEventJobWaitsForItsWorker`).
+The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker takes the `process-event` jobs (`TestTheWorkerTurnsAStoredEventIntoASucceededRun`) and the `run-workflow` jobs (`TestTheWorkerExecutesAQueuedRunUntilItSucceeds`, `back/cmd/worker/`), and leaves the kinds it does not handle `available` (`TestAJobOfAnotherKindWaitsForItsWorker`).
 
 ## Revisions
 

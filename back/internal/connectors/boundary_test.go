@@ -14,8 +14,9 @@ import (
 )
 
 // engineAndValidator are the folders that must work for any node type: the
-// engine and the save-time validation of a workflow.
-var engineAndValidator = []string{"../engine", "../workflows"}
+// engine, the save-time validation of a workflow, and the worker that turns
+// events into runs.
+var engineAndValidator = []string{"../engine", "../workflows", "../../cmd/worker"}
 
 // serviceIDs returns the id of every service this package names: the services
 // of the registry, and the keys of every map it builds by service, which name

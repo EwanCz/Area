@@ -241,74 +241,101 @@ func installations(n int) account {
 	return a
 }
 
-// An error of GitHub is not a refusal: the user may watch the repository once
-// GitHub answers.
-func TestWatchReturnsTheErrorsOfGitHub(t *testing.T) {
+// lookups are the two calls that read GitHub's listings with the user's
+// token: Watch, when a workflow is enabled, and Recheck, on each event. Both
+// answer the errors of GitHub, of the token and of a slow call the same way.
+var lookups = map[string]func(context.Context, *httptest.Server, node.Input) error{
+	"Watch": func(ctx context.Context, srv *httptest.Server, in node.Input) error {
+		_, err := PullRequestOpened{baseURL: srv.URL}.Watch(ctx, in)
+		return err
+	},
+	"Recheck": func(ctx context.Context, srv *httptest.Server, in node.Input) error {
+		return PullRequestOpened{baseURL: srv.URL}.Recheck(ctx, in, node.Watch{Subscription: "1", Resource: "1"})
+	},
+}
+
+// An error of GitHub is not a refusal: GitHub could not tell, so the user may
+// watch the repository, or the worker check it again, once GitHub answers.
+func TestLookupsReturnTheErrorsOfGitHub(t *testing.T) {
 	cases := map[string]struct {
 		status      int
 		header      string
 		rateLimited bool
 	}{
 		"token refused":  {http.StatusUnauthorized, "", false},
+		"forbidden":      {http.StatusForbidden, "", false},
 		"rate limited":   {http.StatusForbidden, "X-RateLimit-Remaining", true},
 		"too many":       {http.StatusTooManyRequests, "", true},
 		"server failure": {http.StatusBadGateway, "", false},
 	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			srv, _ := fakeGitHub(t, func(w http.ResponseWriter, _ *http.Request) {
-				if c.header != "" {
-					w.Header().Set(c.header, "0")
+	for op, lookup := range lookups {
+		for name, c := range cases {
+			t.Run(op+"/"+name, func(t *testing.T) {
+				srv, _ := fakeGitHub(t, func(w http.ResponseWriter, _ *http.Request) {
+					if c.header != "" {
+						w.Header().Set(c.header, "0")
+					}
+					w.WriteHeader(c.status)
+				})
+				err := lookup(t.Context(), srv, commentInput(srv, node.Values{"repository": "a/b"}))
+				var answer *APIError
+				if errors.Is(err, node.ErrNotWatchable) || !errors.As(err, &answer) || answer.Status != c.status || answer.RateLimited != c.rateLimited {
+					t.Fatalf("error = %v, want an APIError %d, rate limited %v", err, c.status, c.rateLimited)
 				}
-				w.WriteHeader(c.status)
 			})
-			_, err := watch(t, srv, "a/b")
+		}
+	}
+}
+
+func TestLookupsSendTheTokenOfTheUser(t *testing.T) {
+	for op, lookup := range lookups {
+		t.Run(op, func(t *testing.T) {
+			srv, _ := fakeListings(t, account{{id: 1, login: "a", repos: repos("a", 1, 1)}})
+			in := commentInput(srv, node.Values{"repository": "a/repo-0"})
+			in.Token = func(context.Context) (string, error) { return "ghu_another", nil }
 			var answer *APIError
-			if errors.Is(err, node.ErrNotWatchable) || !errors.As(err, &answer) || answer.Status != c.status || answer.RateLimited != c.rateLimited {
-				t.Fatalf("error = %v, want an APIError %d, rate limited %v", err, c.status, c.rateLimited)
+			if err := lookup(t.Context(), srv, in); !errors.As(err, &answer) || answer.Status != http.StatusUnauthorized {
+				t.Fatalf("error = %v, want the 401 of a token GitHub does not know", err)
 			}
 		})
 	}
 }
 
-func TestWatchSendsTheTokenOfTheUser(t *testing.T) {
-	srv, _ := fakeListings(t, account{{id: 1, login: "a", repos: repos("a", 1, 1)}})
-	in := commentInput(srv, node.Values{"repository": "a/repo-0"})
-	in.Token = func(context.Context) (string, error) { return "ghu_another", nil }
-	_, err := PullRequestOpened{baseURL: srv.URL}.Watch(t.Context(), in)
-	var answer *APIError
-	if !errors.As(err, &answer) || answer.Status != http.StatusUnauthorized {
-		t.Fatalf("error = %v, want the 401 of a token GitHub does not know", err)
+func TestLookupsCallNobodyWithoutAToken(t *testing.T) {
+	for op, lookup := range lookups {
+		t.Run(op, func(t *testing.T) {
+			blocked := errors.New("the connection is broken")
+			srv, requests := fakeListings(t, account{})
+			in := commentInput(srv, node.Values{"repository": "a/b"})
+			in.Token = func(context.Context) (string, error) { return "", blocked }
+			if err := lookup(t.Context(), srv, in); !errors.Is(err, blocked) || errors.Is(err, node.ErrNotWatchable) {
+				t.Fatalf("error = %v, want the error of the token", err)
+			}
+			if n := requests.Load(); n != 0 {
+				t.Errorf("%d requests, want none", n)
+			}
+		})
 	}
 }
 
-func TestWatchCallsNobodyWithoutAToken(t *testing.T) {
-	blocked := errors.New("the connection is broken")
-	srv, requests := fakeListings(t, account{})
-	in := commentInput(srv, node.Values{"repository": "a/b"})
-	in.Token = func(context.Context) (string, error) { return "", blocked }
-	if _, err := (PullRequestOpened{baseURL: srv.URL}).Watch(t.Context(), in); !errors.Is(err, blocked) {
-		t.Fatalf("error = %v, want the error of the token", err)
-	}
-	if n := requests.Load(); n != 0 {
-		t.Errorf("%d requests, want none", n)
-	}
-}
-
-func TestWatchGivesUpAfterTheTimeoutOfACall(t *testing.T) {
+func TestLookupsGiveUpAfterTheTimeoutOfACall(t *testing.T) {
 	old := callTimeout
 	callTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { callTimeout = old })
-	release := make(chan struct{})
-	srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) { <-release })
-	t.Cleanup(func() { close(release) })
-	start := time.Now()
-	_, err := watch(t, srv, "a/b")
-	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, node.ErrNotWatchable) {
-		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("gave up after %s, want about 50ms", elapsed)
+	for op, lookup := range lookups {
+		t.Run(op, func(t *testing.T) {
+			release := make(chan struct{})
+			srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) { <-release })
+			t.Cleanup(func() { close(release) })
+			start := time.Now()
+			err := lookup(t.Context(), srv, commentInput(srv, node.Values{"repository": "a/b"}))
+			if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, node.ErrNotWatchable) {
+				t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+			}
+			if elapsed := time.Since(start); elapsed > 2*time.Second {
+				t.Errorf("gave up after %s, want about 50ms", elapsed)
+			}
+		})
 	}
 }
 
