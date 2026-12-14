@@ -11,6 +11,11 @@
     },
     "builder": {
       "title": "Workflow builder"
+    },
+    "routeError": {
+      "title": "This page could not be shown.",
+      "body": "It may come from a new version of the application, or from the network. Reload the page to try again.",
+      "reload": "Reload the page"
     }
   },
   "errors": {

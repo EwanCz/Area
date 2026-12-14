@@ -11,6 +11,11 @@
     },
     "builder": {
       "title": "Éditeur de workflow"
+    },
+    "routeError": {
+      "title": "Cette page n'a pas pu s'afficher.",
+      "body": "Une nouvelle version de l'application ou le réseau peut en être la cause. Rechargez la page pour réessayer.",
+      "reload": "Recharger la page"
     }
   },
   "errors": {
