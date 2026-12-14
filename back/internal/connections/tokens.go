@@ -1,0 +1,234 @@
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/oauth2"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// Why a connection broke: the codes of Connection.BrokenReason.
+const (
+	// BrokenRefreshRefused: the provider refused the refresh token, which the
+	// user revoked or which expired.
+	BrokenRefreshRefused = "connection.refresh_refused"
+	// BrokenExpired: the access token expired and the provider issued no
+	// refresh token.
+	BrokenExpired = "connection.expired"
+	// BrokenScopesReduced: the provider now grants less than the user first
+	// allowed.
+	BrokenScopesReduced = "connection.scopes_reduced"
+)
+
+const (
+	// expiryMargin is how long before it expires a token is refreshed, so
+	// that it does not expire between Token and the call that uses it.
+	expiryMargin = time.Minute
+	// defaultProviderTimeout bounds a call to the token endpoint of a provider.
+	defaultProviderTimeout = 5 * time.Second
+	// refreshBudget bounds a whole refresh: 10 s at most waiting for another
+	// refresh of the same connection, the call, then saving its result.
+	refreshBudget = 20 * time.Second
+)
+
+// ProviderClient sends the requests that hold a token or a client secret. It
+// follows no redirect, which would hand them to another address.
+var ProviderClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// Tokens gives the connectors valid access tokens.
+type Tokens struct {
+	store          *Store
+	configs        map[string]*oauth2.Config // by service id
+	refreshTimeout time.Duration
+}
+
+// NewTokens returns a Tokens that refreshes the tokens of store, those of a
+// service with its entry of configs.
+func NewTokens(store *Store, configs map[string]*oauth2.Config) *Tokens {
+	return &Tokens{store: store, configs: configs, refreshTimeout: defaultProviderTimeout}
+}
+
+// Token returns a valid access token of the user userID for service. It
+// refreshes the stored one first when it expires within expiryMargin. It
+// returns an error wrapping ErrBlocked when the user must connect the service
+// (again); any other error is temporary or a fault of the configuration. No
+// error holds a token.
+func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (string, error) {
+	// Most calls end here, without a lock.
+	c, err := t.store.find(t.store.db.WithContext(ctx), userID, service)
+	if err != nil {
+		return "", err
+	}
+	if fresh(c) {
+		return c.AccessToken, nil
+	}
+
+	var token string
+	var refused error // returned once the transaction that records it is committed
+	// Once the provider answered, its new refresh token may be the only valid
+	// one: the caller giving up must not prevent saving it.
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshBudget)
+	defer cancel()
+	err = t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL lock_timeout = '10s'").Error; err != nil {
+			return fmt.Errorf("bounding the wait for a connection: %w", err)
+		}
+		// The lock makes simultaneous refreshes wait for the first one, then
+		// read what it saved. A deletion waits too, and gets the new tokens.
+		c, err := t.store.find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
+		if err != nil {
+			return err
+		}
+		if fresh(c) {
+			token = c.AccessToken
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err // the caller gave up while waiting for the lock
+		}
+		token, refused, err = t.refresh(txCtx, tx, c)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	if refused != nil {
+		return "", refused
+	}
+	return token, nil
+}
+
+// refresh asks the provider of c for a new access token and saves it through
+// tx, which holds the lock on c. When c cannot be refreshed any more, it marks
+// c as broken and returns the reason as refused; err is for what must not be
+// recorded.
+func (t *Tokens) refresh(ctx context.Context, tx *gorm.DB, c *Connection) (token string, refused, err error) {
+	if c.RefreshToken == nil {
+		if c.ExpiresAt.After(time.Now()) {
+			return c.AccessToken, nil, nil // in its last minute, but valid
+		}
+		return breakConnection(tx, c, map[string]any{}, BrokenExpired)
+	}
+	config, ok := t.configs[c.Service]
+	if !ok {
+		return "", nil, fmt.Errorf("refreshing the token of %s: its OAuth2 client is not configured", c.Service)
+	}
+
+	callCtx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, ProviderClient), t.refreshTimeout)
+	defer cancel()
+	// Without an access token, the source always asks the provider.
+	got, err := config.TokenSource(callCtx, &oauth2.Token{RefreshToken: *c.RefreshToken}).Token()
+	if err != nil {
+		var answer *oauth2.RetrieveError
+		if errors.As(err, &answer) {
+			switch answer.ErrorCode {
+			case "invalid_grant", "bad_refresh_token": // RFC 6749, and GitHub's own code
+				return breakConnection(tx, c, map[string]any{}, BrokenRefreshRefused)
+			}
+		}
+		return "", nil, providerError("refreshing the token of "+c.Service, err)
+	}
+
+	changes := map[string]any{
+		columnAccess:  t.store.cipher.seal(c, columnAccess, got.AccessToken),
+		columnRefresh: t.store.cipher.seal(c, columnRefresh, got.RefreshToken),
+		"expires_at":  nil,
+	}
+	if !got.Expiry.IsZero() {
+		changes["expires_at"] = got.Expiry
+	}
+	if granted := grantedScopes(got, c.Scopes); !includesScopes(granted, c.Scopes) {
+		changes["scopes"] = granted
+		return breakConnection(tx, c, changes, BrokenScopesReduced)
+	}
+	if err := update(tx, c, changes); err != nil {
+		return "", nil, err
+	}
+	return got.AccessToken, nil, nil
+}
+
+// breakConnection saves changes and marks c as broken because of reason.
+func breakConnection(tx *gorm.DB, c *Connection, changes map[string]any, reason string) (token string, refused, err error) {
+	changes["broken_reason"] = reason
+	if err := update(tx, c, changes); err != nil {
+		return "", nil, err
+	}
+	return "", brokenError(c.Service, reason), nil
+}
+
+// update writes changes to the row of c. It never inserts, so it cannot bring
+// a deleted connection back.
+func update(tx *gorm.DB, c *Connection, changes map[string]any) error {
+	if err := tx.Model(c).Updates(changes).Error; err != nil {
+		return fmt.Errorf("saving a refreshed connection: %w", err)
+	}
+	return nil
+}
+
+// find reads the connection of the user userID to service through db, the
+// database of s or a transaction of it, and decrypts its tokens. It returns an error
+// wrapping ErrBlocked when that connection is missing or broken.
+func (s *Store) find(db *gorm.DB, userID uuid.UUID, service string) (*Connection, error) {
+	var found []Connection
+	if err := db.Where("user_id = ? AND service = ?", userID, service).Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("reading a connection: %w", err)
+	}
+	if len(found) == 0 {
+		return nil, fmt.Errorf("%w: %s: %s", ErrBlocked, service, ReasonMissing)
+	}
+	if reason := found[0].BrokenReason; reason != nil {
+		return nil, brokenError(service, *reason)
+	}
+	if err := s.cipher.openTokens(&found[0]); err != nil {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
+func brokenError(service, reason string) error {
+	return fmt.Errorf("%w: %s: %s (%s)", ErrBlocked, service, ReasonBroken, reason)
+}
+
+// fresh reports whether the access token of c may be used as it is.
+func fresh(c *Connection) bool {
+	return c.ExpiresAt == nil || time.Until(*c.ExpiresAt) > expiryMargin
+}
+
+// providerError says why a call to a token endpoint, made while doing,
+// failed. It never repeats what the provider sent, which may hold a token.
+func providerError(doing string, err error) error {
+	var answer *oauth2.RetrieveError
+	if errors.As(err, &answer) {
+		return fmt.Errorf("%s: the provider answered %d with the error %q", doing, answer.Response.StatusCode, answer.ErrorCode)
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}
+
+// grantedScopes returns the scopes of token. A provider that leaves them out
+// granted those asked for (RFC 6749, 5.1).
+func grantedScopes(token *oauth2.Token, asked string) string {
+	if scopes, _ := token.Extra("scope").(string); scopes != "" {
+		return scopes
+	}
+	return asked
+}
+
+// includesScopes reports whether granted holds every scope of asked.
+func includesScopes(granted, asked string) bool {
+	list := splitScopes(granted)
+	return !slices.ContainsFunc(splitScopes(asked), func(scope string) bool { return !slices.Contains(list, scope) })
+}
+
+// splitScopes reads a list of scopes: RFC 6749 separates them with spaces,
+// GitHub with commas.
+func splitScopes(scopes string) []string {
+	return strings.FieldsFunc(scopes, func(r rune) bool { return r == ' ' || r == ',' })
+}

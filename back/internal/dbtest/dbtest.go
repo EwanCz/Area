@@ -4,15 +4,22 @@
 package dbtest
 
 import (
+	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"net/url"
 	"os"
 	"testing"
 
-	"github.com/EwanCz/Area/back/migrations"
+	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+
+	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/database/querylog"
+	"github.com/EwanCz/Area/back/internal/users"
+	"github.com/EwanCz/Area/back/migrations"
 )
 
 // Revision is a row of Atlas's table of applied migrations.
@@ -112,6 +119,39 @@ func MigratedLikeThisBuild(t testing.TB, baseURL string) string {
 	return dbURL
 }
 
+// MigratedDB returns a connection to a database of its own that holds every
+// migration of this build, closed at the end of the test.
+func MigratedDB(t testing.TB) *gorm.DB {
+	t.Helper()
+	db := open(t, MigratedLikeThisBuild(t, BaseURL(t)))
+	t.Cleanup(func() { Close(db) })
+	return db
+}
+
+// User stores in db a user named name who cannot log in, for a test of what
+// belongs to a user, and returns its id.
+func User(t testing.TB, db *gorm.DB, name string) uuid.UUID {
+	t.Helper()
+	u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by the tests"}
+	if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
+}
+
+// TokenKey is a valid TOKEN_ENCRYPTION_KEY, the one Connections uses.
+var TokenKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("k"), 32))
+
+// Connections returns a store of the connections of db.
+func Connections(t testing.TB, db *gorm.DB) *connections.Store {
+	t.Helper()
+	cipher, err := connections.NewCipher(TokenKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return connections.NewStore(db, cipher)
+}
+
 // Migrated creates an empty database that holds Atlas's table of applied
 // migrations with the given rows, and returns its url.
 func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {
@@ -136,7 +176,7 @@ func Migrated(t testing.TB, baseURL string, revisions ...Revision) string {
 
 func open(t testing.TB, dbURL string) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{Logger: querylog.New()})
 	if err != nil {
 		t.Fatalf("connecting to the test database server: %v", err)
 	}
@@ -148,4 +188,30 @@ func Close(db *gorm.DB) {
 	if sqlDB, err := db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
+}
+
+// Count returns the number query counts in db, failing t if it cannot.
+func Count(t testing.TB, db *gorm.DB, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := db.Raw(query, args...).Scan(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Users signs up one user per name in db, whose password no test reads, and
+// returns their ids in the order of names.
+func Users(t testing.TB, db *gorm.DB, names ...string) []uuid.UUID {
+	t.Helper()
+	store := users.NewStore(db)
+	ids := make([]uuid.UUID, len(names))
+	for i, name := range names {
+		u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by these tests"}
+		if err := store.Create(t.Context(), &u); err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = u.ID
+	}
+	return ids
 }

@@ -46,6 +46,7 @@ Easier:
 - No relay to write, and no event left without its job.
 - Backing up the database also backs up the pending jobs.
 - The length of the queue is a query on `river_job`.
+- A queue that cannot be reached is a database that cannot be reached: a run and its `run-workflow` job are written in one transaction, like an event and its `process-event` job, so a failure writes neither. No run is left `queued` without its job, so none needs queueing again at start-up (`TestCreateWritesNeitherTheRunNorTheJobAlone`).
 
 Harder:
 
@@ -61,13 +62,14 @@ Still open:
 
 | Claim | How | Expected result |
 |---|---|---|
-| The database that will hold the jobs publishes no port and keeps its data in a volume | `docker compose --env-file .env.example config --format json \| jq -c '.services.db \| {ports, volumes: [.volumes[].source]}'` | `{"ports":null,"volumes":["db-data"]}` |
-| `migrate` creates River's tables | `cp .env.example .env`, `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\dt river*'` | `river_job`, `river_leader`, `river_notification`, `river_queue` |
+| The database that will hold the jobs publishes no port and keeps its data in a volume | `TOKEN_ENCRYPTION_KEY=x docker compose --env-file .env.example config --format json \| jq -c '.services.db \| {ports, volumes: [.volumes[].source]}'` | `{"ports":null,"volumes":["db-data"]}` |
+| `migrate` creates River's tables | `cp .env.example .env`, set `TOKEN_ENCRYPTION_KEY` in it, `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\dt river*'` | `river_job`, `river_leader`, `river_notification`, `river_queue` |
 | Run again, nothing is applied twice | `docker compose up migrate` | `No migration files to execute` |
 | A job whose consumer is killed during it is run again by the next consumer, on our migrations | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v ./internal/queue/` (a PostgreSQL user with the `CREATEDB` right) | `TestAJobWhoseConsumerWasKilledIsRunByTheNextOne` passes, in about 20 s |
 
-The CI does not set `TEST_DATABASE_URL` yet, so it skips that test. The API and the worker do not use the queue yet.
+The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker does not take jobs yet.
 
 ## Revisions
 
 - 2026-12-07 – First version.
+- 2026-12-10 – A run and its job are written in one transaction: a queue that cannot be reached leaves no run behind, so nothing is queued again at start-up.

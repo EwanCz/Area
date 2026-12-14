@@ -27,6 +27,17 @@ func TestAPIRefusesToStartWithoutDatabaseURL(t *testing.T) {
 	}
 }
 
+func TestAPIRefusesAnUnknownValueOfRequireAccountConfirmation(t *testing.T) {
+	res := maintest.Exit(t, freePort, "REQUIRE_ACCOUNT_CONFIRMATION=yes")
+
+	if res.ExitCode != 1 {
+		t.Fatalf("exit code = %d, want 1; output:\n%s", res.ExitCode, res.Output)
+	}
+	if !strings.Contains(res.Output, "REQUIRE_ACCOUNT_CONFIRMATION") {
+		t.Fatalf("output should name REQUIRE_ACCOUNT_CONFIRMATION:\n%s", res.Output)
+	}
+}
+
 // The database tests below need a real PostgreSQL, e.g.
 // TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
 
@@ -48,12 +59,51 @@ func TestAPIRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
 func TestAPIStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 
-	res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url)
+	res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url, "TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey)
 
 	if res.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", res.ExitCode, res.Output)
 	}
 	if !strings.Contains(res.Output, "api stopped") {
 		t.Fatalf("output should end with the stop line:\n%s", res.Output)
+	}
+}
+
+func TestAPIRefusesToStartWithoutWhereToSendAConnectedUser(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	env := []string{freePort, "DATABASE_URL=" + url, "TOKEN_ENCRYPTION_KEY=" + dbtest.TokenKey, "GITHUB_CLIENT_ID=id",
+		"GITHUB_CLIENT_SECRET=s", "GITHUB_REDIRECT_URL=http://localhost:8080/api/connections/github/callback"}
+	res := maintest.Exit(t, env...)
+	if res.ExitCode != 1 || !strings.Contains(res.Output, "CONNECTIONS_RETURN_URL") || strings.Contains(res.Output, "api listening") {
+		t.Errorf("exit code %d, want 1 naming CONNECTIONS_RETURN_URL; output:\n%s", res.ExitCode, res.Output)
+	}
+	res = maintest.StartThenStop(t, "api listening", append(env, "CONNECTIONS_RETURN_URL=http://localhost:5173/services")...)
+	if res.ExitCode != 0 {
+		t.Errorf("exit code = %d once it is set, want 0; output:\n%s", res.ExitCode, res.Output)
+	}
+}
+
+func TestAPIRefusesToStartWithoutTheKeyOfTheTokens(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	res := maintest.Exit(t, freePort, "DATABASE_URL="+url)
+	if res.ExitCode != 1 || !strings.Contains(res.Output, "TOKEN_ENCRYPTION_KEY") || strings.Contains(res.Output, "api listening") {
+		t.Errorf("exit code %d, want 1 naming TOKEN_ENCRYPTION_KEY; output:\n%s", res.ExitCode, res.Output)
+	}
+}
+
+// The API says at start-up whether it lets unconfirmed accounts log in.
+func TestAPILogsWhetherItRequiresAccountConfirmation(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	for _, tt := range []struct{ value, want string }{
+		{"", "required=false"},
+		{"false", "required=false"},
+		{"true", "required=true"},
+		{"1", "required=true"},
+	} {
+		res := maintest.StartThenStop(t, "api listening", freePort, "DATABASE_URL="+url,
+			"TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey, "REQUIRE_ACCOUNT_CONFIRMATION="+tt.value)
+		if !strings.Contains(res.Output, "account confirmation") || !strings.Contains(res.Output, tt.want) {
+			t.Errorf("REQUIRE_ACCOUNT_CONFIRMATION=%q: output should say %s:\n%s", tt.value, tt.want, res.Output)
+		}
 	}
 }

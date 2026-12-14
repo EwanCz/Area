@@ -98,7 +98,7 @@ Each spike built one HTTP route and called it with `curl`; all five worked withi
 
 - The back end is one Go module in `back/`, with the modules and modes of ADR 0001.
 - The HTTP server is generated from `back/openapi.yaml` with `oapi-codegen` (ADR 0002); the router follows from what it supports.
-- Every route of the API is served under `/api` (`/api/health`, and the routes to come), as the server URL of `back/openapi.yaml` declares; that URL is relative (`/api`), which OpenAPI allows, so the contract names no host and holds on every environment. The prefix lets one entry point serve the web client and the API on the same origin: the development proxy of the web client sends `/api` to the Go server (`frontend.md`), and the reverse proxy or Ingress does the same in production, so the API needs no CORS setting and the session cookie stays on one origin. Observe it: `make server && back/bin/api`, then `curl -i localhost:8080/api/health` answers `200` and `curl -i localhost:8080/health` answers `404`; tests `TestGetHealth` and `TestUndescribedRoute` in `back/internal/api/server_test.go`.
+- Every route of the API is served under `/api` (`/api/health`, and the routes to come), as the server URL of `back/openapi.yaml` declares; that URL is relative (`/api`), which OpenAPI allows, so the contract names no host and holds on every environment. The prefix lets one entry point serve the web client and the API on the same origin: the development proxy of the web client sends `/api` to the Go server (`frontend.md`), and the reverse proxy or Ingress does the same in production, so the API needs no CORS setting and the session cookie stays on one origin. Observe it: `make server && back/bin/api`, then `curl -i localhost:8080/api/health` answers `200` and `curl -i localhost:8080/health` answers `404`; tests `TestGetHealth` and `TestUndescribedRoute` in `back/cmd/api/internal/server_test.go`.
 - The job queue is River (see [Job queue](#job-queue) and [ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)). The database access is covered in [persistence](persistence.md).
 - The CI runs `go vet`, `go test -race`, golangci-lint and `govulncheck` on the back end (`docs/technology/ci.md`).
 
@@ -166,6 +166,26 @@ Redis with Asynq looks simpler to start, but it needs the outbox and its relay, 
 - River's migrations must be applied to the database.
 - The API must enqueue with the `riverdatabasesql` driver, inside the GORM transaction; the worker must use `riverpgxv5`. A job inserted this way was picked up in the test.
 
+## Browsable interface: Swagger UI
+
+The subject asks the server to serve its OpenAPI description "together with a browsable interface".
+
+### Options considered
+
+| Option | Cost |
+|---|---|
+| A page loading Swagger UI from a CDN ([Swagger UI installation](https://swagger.io/docs/open-source-tools/swagger-ui/usage/installation/)) | no dependency, but the browser needs internet and runs a script fetched at run time |
+| `swagger-ui-dist` copied into the repository and embedded with `go:embed` | works offline, but about 3 MB of minified JavaScript committed and updated by hand |
+| [`swaggest/swgui`](https://github.com/swaggest/swgui), a Go module that embeds `swagger-ui-dist` and gives an `http.Handler` | one Go dependency, updated by Dependabot with the other Go modules |
+
+Redoc was the other renderer considered; the team chose Swagger UI on 2026-12-14. Its **Try it out** calls a route from the page, which the acceptance of this work asks for.
+
+### Choice
+
+`swaggest/swgui` v1.8.9, package `v5emb`, which embeds Swagger UI 5.32.8 (`SWAGGER_UI_VERSION_V5` in its `Makefile`). The API serves the page at `/docs/`, on the same address as `/api` so the session cookie reaches the routes the page calls, and the description at `GET /api/openapi.yaml`, `back/openapi.yaml` embedded in the binary (`back/openapi.go`).
+
+- **What we give up:** Swagger UI trails its npm release (5.36.0 on 2026-11-23) until `swgui` publishes a new version; a missing file under `/docs/` answers a plain-text `404`, not a problem document, since the page is not part of the API.
+
 ## Revisions
 
 - 2026-11-25 – First version, from the five spikes; Go chosen.
@@ -174,3 +194,4 @@ Redis with Asynq looks simpler to start, but it needs the outbox and its relay, 
 - 2026-12-02 – The CI line states what the CI now runs.
 - 2026-12-02 – The server URL of `openapi.yaml` is relative (`/api`) instead of `http://localhost:8080/api`.
 - 2026-12-07 – Link to ADR 0006; GORM is no longer described as proposed.
+- 2026-12-14 – Browsable interface: Swagger UI through `swaggest/swgui`, against a CDN page and a copied `swagger-ui-dist`.

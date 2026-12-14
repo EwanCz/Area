@@ -14,7 +14,8 @@ Every pull request and every push to `main` must be checked by a machine, becaus
 - Go code that is not formatted, fails `go vet` or the linter, fails a test or does not build;
 - generated server code that differs from what `oapi-codegen` produces from `back/openapi.yaml` (ADR 0002);
 - an `openapi.yaml` that the OpenAPI linter refuses;
-- a known vulnerability reachable from the back end, and a committed secret.
+- a known vulnerability reachable from the back end, a web dependency with a high or critical advisory, and a committed secret;
+- a Dockerfile that hadolint refuses, or an image of `compose.yaml` that does not build.
 
 The repository is private and belongs to a personal GitHub account: every run counts against the account's free Actions minutes, and some settings need the owner (see [Settings outside the repository](#settings-outside-the-repository)).
 
@@ -60,8 +61,8 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 ### Go version in the CI: `1.26.x`
 
 - **Options:** `go-version-file: back/go.mod`; `stable`; `1.26.x`.
-- **Choice:** `go-version: "1.26.x"` in `actions/setup-go` v7.1.0, the newest patch of the minimum version `back/go.mod` declares (`go 1.26.0`).
-- **Why:** with `go-version-file`, setup-go installs exactly 1.26.0, without the security fixes of later patches, and govulncheck would report the standard library of that version forever. `stable` would build with a newer Go, so a function added after 1.26 would pass the CI and break for a member on 1.26.
+- **Choice:** `go-version: "1.26.x"` with `check-latest: true` in `actions/setup-go` v7.1.0, the newest patch of the minimum version `back/go.mod` declares (`go 1.26.0`).
+- **Why:** with `go-version-file`, setup-go installs exactly 1.26.0, without the security fixes of later patches, and govulncheck would report the standard library of that version forever. `stable` would build with a newer Go, so a function added after 1.26 would pass the CI and break for a member on 1.26. Without `check-latest`, setup-go keeps the patch preinstalled on the runner: on 2026-12-11 that was 1.26.11, and govulncheck failed on three flaws of `net/http` that 1.26.12 fixes.
 - **What we give up:** the minor version is written twice, in `back/go.mod` and in the workflow; raising one means raising the other (the workflow says so next to the value).
 
 ### Go linter: golangci-lint with its default linters
@@ -76,7 +77,14 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Options:** OSV-Scanner, which reads the lockfiles of every ecosystem; `golang/govulncheck-action` v1.1.0; govulncheck v1.10.0 run in the back-end job.
 - **Choice:** `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...` in the back-end job, so it uses the job's Go version; it runs on every pull request that touches `back/`, on every push to `main` and every Monday.
 - **Why:** the back end is the only code today. govulncheck reports only the vulnerabilities whose vulnerable function our code can reach, which is the failure threshold: govulncheck gives no severity score to compare with. The action installs Go `stable` by default (its `go-version-input` defaults to `stable` and takes precedence over a version file), not the version the code is built with. Measured on the skeleton: `No vulnerabilities found.`
-- **What we give up:** the web and mobile dependencies are not covered; OSV-Scanner is reconsidered when their code exists.
+- **What we give up:** the web dependencies have their own audit (below); the mobile ones are added with its code.
+
+### Web dependencies: npm audit
+
+- **Options:** OSV-Scanner v2.7.1, one scanner for every lockfile; `npm audit`, built into npm.
+- **Choice:** `npm audit --audit-level=high` in the web job, right after `npm ci`, so it runs whenever that job does.
+- **Why:** Go keeps govulncheck, which reports only the flaws our code can reach; OSV-Scanner would add a second scanner for Go without that filter. `npm audit` needs nothing installed, and `--audit-level` sets "the minimum level of vulnerability for npm audit to exit with a non-zero exit code" ([npm docs](https://docs.npmjs.com/cli/v11/commands/npm-audit/)). The threshold is `high`: a `high` or `critical` advisory fails the pull request; `low` and `moderate` ones are printed only. Dev dependencies are included: they run in the CI and on every member's machine. Measured on 2026-12-12: `found 0 vulnerabilities`.
+- **What we give up:** a `moderate` advisory does not block; Dependabot's weekly pull requests still bring its fix.
 
 ### Secrets: gitleaks
 
@@ -89,7 +97,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 
 - **Options:** vacuum (Go, v0.43.0); Redocly CLI (Node, 2.86.0); Spectral (Node).
 - **Choice:** Redocly CLI 2.86.0, ruleset `recommended`, run with `npx` on Node 22 (it needs Node 22.12 or later).
-- **Why (team choice):** a stable major version, a version pinned in the workflow rather than a script downloaded at run time (vacuum's documented CI install pipes `install_vacuum.sh` into `sh`), and the same vendor as Redoc, a candidate for the browsable API interface. In its source at 2.86.0, `recommended` makes `no-empty-servers` and `security-defined` errors: `openapi.yaml` therefore declares a server and marks `/health` public with `security: []`.
+- **Why (team choice):** a stable major version, a version pinned in the workflow rather than a script downloaded at run time (vacuum's documented CI install pipes `install_vacuum.sh` into `sh`), and the same vendor as Redoc, which was a candidate for the browsable API interface (Swagger UI was chosen instead: [backend.md](backend.md#browsable-interface-swagger-ui)). In its source at 2.86.0, `recommended` makes `no-empty-servers` and `security-defined` errors: `openapi.yaml` therefore declares a server and marks `/health` public with `security: []`.
 - **What we give up:** Node is installed in the back-end job; locally, running the linter needs Node or Docker.
 
 ### Workflow files: actionlint
@@ -102,9 +110,9 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 ### Dependency updates: Dependabot
 
 - **Options:** Renovate; Dependabot.
-- **Choice:** Dependabot, weekly, for the Go modules of `back/` and the GitHub Actions, with titles `build(deps): …` and `ci(deps): …`.
+- **Choice:** Dependabot, weekly, for the Go modules of `back/`, the npm packages of `front/web/` and the GitHub Actions, with titles `build(deps): …` (`build(deps-dev): …` for a web development tool) and `ci(deps): …`.
 - **Why:** built into GitHub, nothing to install; the prefixes make its pull requests pass the commit message check.
-- **What we give up:** the web and mobile dependencies are added to `.github/dependabot.yml` when their code exists.
+- **What we give up:** the mobile dependencies are added to `.github/dependabot.yml` when its code exists.
 
 ### Database tests: a PostgreSQL service container
 
@@ -112,6 +120,13 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Choice:** a `postgres:16-alpine` service on the back-end job, the image of `compose.yaml`, with `TEST_DATABASE_URL` set on the test step. GitHub starts it before the steps and waits for its health check ([Creating PostgreSQL service containers](https://docs.github.com/en/actions/use-cases-and-examples/using-containerized-services/creating-postgresql-service-containers)).
 - **Why:** skipped, the storage and migration tests would pass in the CI whatever the code does; a service container needs no script and is removed with the job.
 - **What we give up:** a few seconds of start-up on every back-end run; the image tag is written twice, in `compose.yaml` and in the workflow.
+
+### Docker images: hadolint and `docker compose build`
+
+- **Options:** `docker compose build`; `docker buildx bake` on `compose.yaml` with the GitHub Actions cache ([Docker docs](https://docs.docker.com/build/ci/github-actions/cache/)).
+- **Choice:** a `docker stack` job that runs hadolint 2.16.1 (its Docker image) on every tracked `Dockerfile`, then `docker compose build` with `.env.example`, each empty value of it (the secrets) replaced by `placeholder`. On a pull request it runs only when a file that shapes the images changes (the `stack` filter of `checks.yaml`); it always runs on `main` and every Monday.
+- **Why:** the same command as the README. `compose.yaml` refuses to start without the `POSTGRES_*` variables (measured: `required variable POSTGRES_DB is missing a value`), so building with `.env.example` also fails when a required variable is missing from it. Its secrets are empty on purpose, and `compose.yaml` refuses an empty `TOKEN_ENCRYPTION_KEY` (measured: `required variable TOKEN_ENCRYPTION_KEY is missing a value`); a build only needs them set, so the job fills them with `placeholder`, for every secret added later too. Bake would cache the layers between runs, but it is a second way to build that no member runs. hadolint's default threshold fails on any finding: on 2026-12-12 it refused `back/Dockerfile` twice, an unpinned `apk add git` (ignored on that line, with the reason) and `USER nobody` (now `USER 65534`, the same user by its uid, which Kubernetes' `runAsNonRoot` can check).
+- **What we give up:** no layer cache, so each run builds Atlas from source. A back-end change that builds with `go build` but not in the image is caught on `main`, not on its pull request.
 
 ### Triggers
 
@@ -124,14 +139,13 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 |---|---|
 | Web client: formatting | when a formatter is chosen (see `docs/technology/frontend.md` §16) |
 | Mobile client: lint, tests, build | the change that creates `front/mobile/` |
-| `docker compose build`, Dockerfile lint (hadolint) | the changes that add the images and the Compose file |
 | Kubernetes manifests (kubeconform) | the changes that add the manifests (SYS-K8S) |
 
 ## Settings outside the repository
 
 Only the owner of the repository can set these:
 
-- **Branch protection on `main`**, requiring `all checks passed` before merging. The GitHub documentation read does not state whether branch protection is available for a private repository on the account's plan: the repository settings say it.
+- **Branch protection on `main`**, requiring `all checks passed` before merging: on, through the repository ruleset `Base` (read with `gh api repos/EwanCz/Area/rulesets` on 2026-12-12).
 - **Dependabot alerts**, in the repository's security settings.
 - **The `GIT_SSH_PRIVATE_KEY` secret** that `mirror.yaml` uses: once `Checks` exists, every successful push to `main` starts the mirror, which fails without it.
 
@@ -141,3 +155,4 @@ Only the owner of the repository can set these:
 - 2026-12-02 – `gofmt` and golangci-lint added as pre-commit hooks for commits that hold Go files; the CI caches the hook environments.
 - 2026-12-02 – conventional-pre-commit updated to v4.5.0; the commit hook that refused AI attribution lines was removed by team decision, as not needed: the rule against them stays in `HOWTOCONTRIBUTE.md`, no hook or check enforces it.
 - 2026-12-07 – The back-end job runs the tests that need PostgreSQL against a service container.
+- 2026-12-12 – The web dependencies are audited and updated by Dependabot; a `docker stack` job lints the Dockerfiles and builds the Compose stack.

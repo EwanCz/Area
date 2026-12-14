@@ -115,7 +115,7 @@ The main criterion is **readability by every member of the team**, including tho
   - `Debug()` is used in development to read the SQL of every non-trivial query.
 - **Easier:** models in plain Go structs; no SQL for ordinary queries.
 - **Harder:** the generated SQL must be checked on every non-trivial query; reflection makes it slower than hand-written SQL (not measured on our queries yet).
-- **Not yet demonstrated:** that the event and its job (`docs/decisions/0003-store-each-event-once-and-run-each-reaction-once.md`) can be written in one transaction when GORM and the queue share a connection. A proof of concept is needed before the queue is chosen.
+- **Demonstrated:** the event and its job (`docs/decisions/0003-store-each-event-once-and-run-each-reaction-once.md`) are written in one transaction shared by GORM and River: `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` in `back/internal/events`.
 
 ## Migration tool
 

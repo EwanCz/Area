@@ -15,7 +15,7 @@ This guide is for the members of the AREA team: how to set up the repository, pr
 
 ## Setting up your environment
 
-You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web and mobile toolchains and the Docker Compose setup are not yet defined.
+You need Git, Make and [pre-commit](https://pre-commit.com/#install). The back end is written in Go and needs Go 1.26 or later (its server generator, `oapi-codegen` v2.9.0, requires it). The web client needs Node and npm (last built with Node 26.15.0 and npm 12.2.3; the CI runs Node 26); the mobile toolchain is not yet defined. To run the stack with Docker Compose, see the [README](README.md#running-the-stack).
 
 ```bash
 git clone git@github.com:EwanCz/Area.git
@@ -25,9 +25,30 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Run the last command once per clone: without it, no hook checks your commits.
 
-`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one); `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result.
+`make server` builds the three back-end binaries into `back/bin/`: `api`, `worker` and `scheduler`. `back/bin/api` and `back/bin/worker` need `DATABASE_URL` (see `.env.example`) to point at a database that already holds the migrations, and refuse to start otherwise (see [Adding a database migration](#adding-a-database-migration) to prepare one). Both also need `TOKEN_ENCRYPTION_KEY`, which `openssl rand -base64 32` generates. `back/bin/api` then listens on `API_ADDR` (default `:8080`); `curl localhost:8080/api/health` answers `{"status":"pass"}`, and `Ctrl-C` stops it. After changing `back/openapi.yaml`, regenerate the server with `cd back && go generate ./...` and commit the result.
 
-For the web client, install its dependencies once with `cd front/web && npm ci`. `npm run dev` starts the Vite development server and proxies `/api` to `http://localhost:8080`. `make web` runs TypeScript type checking (`tsc -b`) and builds the production bundle into `front/web/dist/`. After changing `back/openapi.yaml`, regenerate the typed API client with `cd front/web && npm run generate` and commit `front/web/src/api/generated/`. The `mobile` target is still a placeholder.
+For the web client, the commands that install its dependencies, start its development server and build its bundle are in the [README](README.md#the-web-client). After changing `back/openapi.yaml`, regenerate the typed API client with `cd front/web && npm run generate` and commit `front/web/src/api/generated/`. The `mobile` target is still a placeholder.
+
+### Working with Claude Code
+
+The repository ships a shared Claude Code setup: `.claude/` (instructions in `CLAUDE.md`, rules, skills, the `reviewer` agent, hooks, `settings.json`) and `.mcp.json`. Claude Code reads it on its own when started at the root of the repository. You need three more tools for it:
+
+- `jq`, which the hooks of `.claude/hooks/` use to read what Claude is about to run. Without it, a hook fails and checks nothing.
+- `gopls`, for the `gopls-lsp` plugin that `settings.json` enables: `go install golang.org/x/tools/gopls@latest`.
+- `typescript-language-server`, for the `typescript-lsp` plugin, which reads the web client: `npm install -g typescript-language-server typescript`.
+
+On the first start, Claude Code asks you to approve the Linear MCP server of `.mcp.json`, which the `linear-issues` skill needs.
+
+The hooks act on what Claude runs, never on your own terminal:
+
+| Hook | What it does |
+|---|---|
+| `guard-git.sh`, before each shell command | refuses a `git commit` on `main` or on a detached HEAD, and any git command with `--no-verify`; the branch is read in the folder the commit runs in (`git -C <dir>` or a leading `cd <dir>`), else in the repository root, so a commit in a worktree on another branch goes through |
+| `gofmt-edited-file.sh`, after each file edit | runs `gofmt -w` on the file when it is a Go file |
+
+Observe it: `echo '{"tool_input":{"command":"git push --no-verify"}}' | .claude/hooks/guard-git.sh | jq -r .hookSpecificOutput.permissionDecision` prints `deny`; with `"git status"` as the command, the hook prints nothing, which lets the command run.
+
+`settings.json` also stops Claude from reading `.env` files with its Read tool. A command such as `cat .env` run through its shell is not blocked.
 
 ## Repository layout
 
@@ -109,7 +130,8 @@ Once installed, the hooks in `.pre-commit-config.yaml` reject a message that is 
 ### Code
 
 - Business rules belong to the application server, never to a client.
-- Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler.
+- Every HTTP route is RESTful and is written in `back/openapi.yaml` before its handler, and every response it documents gets a case in `documentedCases` (`back/cmd/api/internal/contract_test.go`).
+- Every error the API answers is a problem document (RFC 9457, `application/problem+json`): the `Problem` schema of `back/openapi.yaml`, with a stable `code` the clients translate (`route.not_found`: lowercase words, a domain then a cause), a `type` that is `urn:area:problem:` followed by the code, and an English `detail` for developers. The codes are an enum of that schema, so a new code is added there first; `go generate ./...` then gives its Go constant (`api.CodeRouteNotFound`) and `npm run generate` the web client its TypeScript value (`ProblemCode`). The web client shows a code only through its translation, under `errors.codes` of `front/web/src/i18n/locales/en.json` and `fr.json` (`user.username_taken` is `errors.codes.user.username_taken`), and drops a code its `ProblemCode` does not list; a new code therefore also gets a translation in both files, or the test `has a … translation for every code of the contract` in `front/web/src/components/ErrorMessage.test.tsx` fails. A handler answers one by returning `problem.New(http.StatusNotFound, api.CodeRouteNotFound, "…")` as its error, with one `api.ProblemField` (`field`, and `step` for a workflow) per field refused for a 422; it never writes an error body itself. Any other error it returns answers `500` with the code `server.internal`, and its text goes to the log only. An unknown route answers the same shape: with `back/bin/api` running, `curl -i localhost:8080/api/nope` gives `404`, `Content-Type: application/problem+json` and `{"code":"route.not_found","detail":"No route GET /api/nope.","status":404,"title":"Not Found","type":"urn:area:problem:route.not_found"}`. Tests: `TestErrorsAreProblemDocuments` (a 401, a 404 and a 422), `TestAnUnexpectedErrorIsA500ThatHidesItsCause`. An operation of `back/openapi.yaml` needs a session unless it declares `security: []`; `session.Require` in `back/cmd/api/internal/session/session.go` answers `401` (`auth.session_required`) without one and gives the handler its user through `session.Caller(ctx)`. A new public operation is also added to `publicOperations` there, which `TestPublicOperationsAreThoseOpenAPIDeclaresPublic` checks against the description.
 - Code comments are in English.
 - Every user-facing text of a client is translated in at least two languages, and both clients target WCAG AA.
 - Never commit secrets, `.env` files or build output.
@@ -136,6 +158,28 @@ TEST_DATABASE_URL='postgres://postgres:pw@127.0.0.1:54330/postgres?sslmode=disab
 docker stop area-test-db
 ```
 
+### The API contract
+
+`back/openapi.yaml` is the contract between the server and the clients, so a test fails when the two disagree. A handler that does not match the generated interface does not compile; `TestContract` (`back/cmd/api/internal/contract_test.go`) covers what compiling does not. It calls every exchange the description documents on the handler the server really serves, and checks the request and the response against `back/openapi.yaml` with `kin-openapi`, naming the route and the difference.
+
+`TestContractCoversEveryDocumentedResponse` keeps that coverage complete: it fails when a route or a status of `back/openapi.yaml` has no case in `documentedCases`. Adding a route therefore means adding one case per response it documents, errors included; without it the contract test would stay green while checking nothing about that route.
+
+Observe them:
+
+```bash
+cd back && go test -run TestContract ./cmd/api/internal/
+```
+
+→ `ok  github.com/EwanCz/Area/back/cmd/api/internal`. Both run inside `make tests` and inside the `back end` job of the CI, on every pull request.
+
+To see them refuse a disagreement, break one on purpose in a scratch checkout:
+
+| Change | Failure |
+|---|---|
+| `GetHealth` (`back/cmd/api/internal/server.go`) answers `api.GetHealth200JSONResponse{}`, leaving `status` empty | `GET /api/health: the 200 response does not match openapi.yaml: response body doesn't match schema #/components/schemas/Health: Error at "/status": value is not one of the allowed values ["pass"]` |
+| `GetHealth` returns an error, so the strict handler answers an undocumented `500` | `GET /api/health: the 500 response does not match openapi.yaml: status is not supported` |
+| a route is added to `back/openapi.yaml` with no case, here `GET /services` | `no case of documentedCases calls these responses of openapi.yaml: GET /services -> 200` |
+
 Every pull request and every push to `main` run the `Checks` workflow (`.github/workflows/checks.yaml`); its last job, `all checks passed`, fails when any check fails. Run the same checks locally before pushing:
 
 | Check on the pull request | Refuses | Run it locally |
@@ -151,9 +195,12 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | back end: OpenAPI | an `openapi.yaml` the Redocly `recommended` rules refuse | `npx @redocly/cli@2.86.0 lint back/openapi.yaml` |
 | web client | an Oxlint finding, a failing Vitest test, a TypeScript or Vite build error | in `front/web/`: `npm run lint`, `npm test`, `npm run build` |
 | web client: generated client | generated files under `front/web/src/api/generated/` that differ from `back/openapi.yaml` | in `front/web/`: `npm run generate && git diff --exit-code -- src/api/generated` |
+| web client: dependencies | a dependency with a `high` or `critical` advisory | in `front/web/`: `npm audit --audit-level=high` |
+| docker stack: Dockerfiles | a hadolint finding | `docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint back/Dockerfile` |
+| docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `sed 's/=$/=placeholder/' .env.example > /tmp/stack.env && docker compose --env-file /tmp/stack.env build` |
 | no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
 
-The back-end checks run only when `back/` or the workflow changed, and the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
+The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 
@@ -220,11 +267,11 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
    		Type:        "gmail.send_email",
    		Kind:        node.KindReaction,
    		Name:        "Send an email",
-   		Description: "Sends an email from the user's Gmail account.",
+   		Description: "Sends an email from your Gmail account.",
    		Params: []node.Param{
-   			{Name: "to", Type: node.TypeString, Required: true, Description: "Recipient address"},
-   			{Name: "subject", Type: node.TypeString, Required: true},
-   			{Name: "body", Type: node.TypeString},
+   			{Name: "to", Type: node.TypeString, Required: true, Description: "One email address."},
+   			{Name: "subject", Type: node.TypeString, Required: true, Description: "One line."},
+   			{Name: "body", Type: node.TypeString, Description: "Plain text."},
    		},
    		Keys: []string{"message_id"},
    	}
@@ -244,9 +291,17 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
    	return node.Values{"message_id": "…"}, nil
    }
    ```
-   A trigger sets `Kind: node.KindAction` and `Detection` (`node.DetectionWebhook` or `node.DetectionPolling`); a condition sets `Kind: node.KindCondition` and publishes `node.ResultKey`, `true` for the `then` branch.
+   A trigger sets `Kind: node.KindAction` and `Detection` (`node.DetectionWebhook` or `node.DetectionPolling`). The engine takes a trigger's keys from its event and never calls its `Execute`, which returns an error; a trigger whose parameters narrow the events that start it (a repository, a label) also implements `node.Matcher`, `Matches(params, data)`. `github.pull_request_opened` (`back/internal/connectors/internal/github/pull_request_opened.go`) is a complete example of a trigger. A condition sets `Kind: node.KindCondition` and publishes `node.ResultKey`, `true` for the `then` branch. A parameter that takes a string, a number or a boolean uses `node.TypeAny`. A required parameter is missing when `node.Missing(params, name)` says so (absent, null or an empty string): call it instead of rewriting that rule. `core.condition` (`back/internal/connectors/core/condition.go`) is a complete example of a condition, and `gmail.send_email` (`back/internal/connectors/internal/gmail/send.go`, [how it works](docs/architecture/gmail-send-email.md)) of a REAction that calls a third-party API. A `Validate` that checks a value written as is skips a value holding a reference, `node.HasReference(text)`, which is known only when the run starts.
 2. **Test it with `nodetest.Conformance(t, sendEmail{})`** (`back/internal/node/nodetest`): it fails when the definition breaks a rule of `node.Check` or when `Validate` accepts a missing required parameter. Then test what `Execute` sends against a fake of the service's API.
 3. **Register it**: add it to `nodes` in `back/internal/connectors/connectors.go`, and its service to `services` the first time (`node.Service` with its id, name, description and `node.AuthOAuth2` or `node.AuthNone`). Nothing else lists node types. `TestEveryRegisteredNodeKeepsTheContract` then runs the conformance test on it, and `back/bin/api` and `back/bin/worker` refuse to start, logging `node registry`, when two nodes share a type id, a node breaks a rule of `node.Check`, or its service is not registered.
+
+### Letting users connect a service
+
+A service whose nodes need the account of the user, `node.AuthOAuth2`, gets its line in `OAuth2Configs` (`back/internal/connectors/oauth2.go`): its id, the prefix of its variables, the addresses of the provider and the narrowest scopes its nodes need. Add `<PREFIX>_CLIENT_ID`, `<PREFIX>_CLIENT_SECRET` and `<PREFIX>_REDIRECT_URL` to `.env.example`, the three of them to the `api` service of `compose.yaml` and the first two to `worker`, then extend `TestOAuth2ConfigsAskEachProviderForWhatItsServiceNeeds`. The routes need no change ([how it works](docs/architecture/connecting-a-service.md)). If the provider offers revocation, add a revoker to `Revokers` (`revokers.go`) too.
+
+### Receiving the webhooks of a service
+
+A service that pushes events implements `webhook.Receiver` (`back/internal/webhook`) in `back/internal/connectors/internal/<service>`: `Verify` checks the signature on the raw body, `Parse` turns the payload into a delivery or returns `webhook.ErrIgnored`. Register it in `Receivers` (`back/internal/connectors/webhooks.go`) only when its secret is set, and add that variable to `.env.example` and to the `api` service of `compose.yaml`. The route, `POST /api/webhooks/<service>`, needs no change.
 
 ### Adding a database migration
 

@@ -6,9 +6,27 @@ info:
 servers:
   - url: /api
     description: Relative to the address that serves this document, so the same contract holds locally, under Docker Compose and behind the Ingress.
+security:
+  - session: []
 tags:
   - name: health
     description: Whether the API process is up.
+  - name: about
+    description: The services, actions, REActions and conditions this build offers.
+  - name: users
+    description: Local accounts.
+  - name: sessions
+    description: Logging in and out.
+  - name: workflows
+    description: The workflows of the session's user.
+  - name: runs
+    description: >-
+      The runs of the workflows of the session's user: one run each time a trigger fires, recorded as `queued`
+      and executed later by the worker.
+  - name: connections
+    description: The services the session's user connected.
+  - name: webhooks
+    description: Events the services push to the product.
 paths:
   /health:
     get:
@@ -24,8 +42,1151 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /about.json:
+    get:
+      operationId: getAbout
+      summary: Services + Nodes informations
+      description: List the services available with there nodes (action, reaction, condition). Json format
+      tags: [about]
+      security: []
+      responses:
+        "200":
+          description: The services list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/About"
+  /openapi.yaml:
+    get:
+      operationId: getDescription
+      summary: This description of the API
+      description: >-
+        Answers back/openapi.yaml as it is committed, embedded in the binary when it is built: the
+        contract both clients are generated from. Swagger UI, served by the same process at /docs/,
+        reads it from here.
+      tags: [about]
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI description, in YAML
+          content:
+            application/yaml:
+              schema:
+                description: An OpenAPI 3.0 document; its full schema is the OpenAPI specification.
+                type: object
+                required: [openapi, info, paths]
+                properties:
+                  openapi:
+                    type: string
+                  info:
+                    type: object
+                  paths:
+                    type: object
+  /users:
+    post:
+      operationId: createUser
+      summary: Sign up with a username, an email and a password
+      description: >-
+        Creates a local account, unconfirmed until its user confirms it. The password is stored
+        only as an argon2id hash and never appears in an answer.
+      tags: [users]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignUp"
+      responses:
+        "201":
+          description: The account was created, unconfirmed.
+          headers:
+            Location:
+              description: Where the account is read once its user is logged in.
+              schema:
+                type: string
+                enum: [/api/users/me]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "409":
+          description: >-
+            The username or the email is already used by another account, whatever its case.
+            `code` says which: `user.username_taken` or `user.email_taken`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: >-
+            A field breaks its rule (`code` is `user.invalid`); the one entry of `errors` names it
+            in `field` and states the rule in `detail`, never the value sent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /users/me:
+    get:
+      operationId: getMe
+      summary: Read the account of the session
+      tags: [users]
+      responses:
+        "200":
+          description: The account of the session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sessions:
+    post:
+      operationId: createSession
+      summary: Log in with a username and a password
+      description: >-
+        Opens a session of 7 days, whatever the activity. An unconfirmed account is let in unless
+        the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION`, off by default). The
+        session token is sent only in the `area_session` cookie, which scripts cannot read.
+      tags: [sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogIn"
+      responses:
+        "201":
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: >-
+                `area_session=<token>; Path=/api; Max-Age=604800; HttpOnly; Secure; SameSite=Lax`.
+              required: true
+              schema:
+                type: string
+            Location:
+              description: The session, which `DELETE` ends.
+              schema:
+                type: string
+                enum: [/api/sessions/current]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          description: >-
+            The username is unknown or the password is wrong; the answer is the same for both,
+            so it does not tell which accounts exist (`code` is `auth.invalid_credentials`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: >-
+            The password is right but the account is not confirmed yet, and the server requires
+            confirmation (`code` is `auth.account_unconfirmed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sessions/current:
+    delete:
+      operationId: deleteSession
+      summary: Log out
+      description: >-
+        Ends the session of the `area_session` cookie, if any, and asks the client to drop the
+        cookie. Without a live session it succeeds too: there is nothing left to end.
+      tags: [sessions]
+      security: []
+      parameters:
+        - name: area_session
+          in: cookie
+          required: false
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No session is left; the cookie is dropped.
+          headers:
+            Set-Cookie:
+              description: "`area_session=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Lax`."
+              required: true
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workflows:
+    get:
+      operationId: listWorkflows
+      summary: List the workflows of the session's user
+      description: >-
+        The workflows of the session's user only, oldest first, one page at a time. `total` counts all of them,
+        so a client knows how many pages there are.
+      tags: [workflows]
+      parameters:
+        - name: limit
+          in: query
+          description: How many workflows the page holds, from 1 to 100; 20 when left out.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: How many workflows to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of the workflows of the session's user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowPage"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createWorkflow
+      summary: Create a workflow
+      description: >-
+        Checks the workflow, then stores it for the session's user, disabled until its user enables it with
+        `PATCH /workflows/{id}`.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowInput"
+      responses:
+        "201":
+          description: The workflow was created, disabled.
+          headers:
+            Location:
+              description: The new workflow, `/api/workflows/<id>`.
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/WorkflowInvalid"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workflows/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The id of a workflow of the session's user.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getWorkflow
+      summary: Read a workflow
+      tags: [workflows]
+      responses:
+        "200":
+          description: The workflow.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      operationId: replaceWorkflow
+      summary: Replace the name and the definition of a workflow
+      description: >-
+        Checks the workflow, then replaces its name and its definition; whether it is enabled does not change.
+        The server chooses the id of a workflow, so an id that names none answers 404 and creates nothing.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowInput"
+      responses:
+        "200":
+          description: The workflow as replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          description: >-
+            The id is not a UUID (`code` is `request.invalid_parameter`), or the body is not the JSON the
+            operation expects (`code` is `request.malformed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "422":
+          $ref: "#/components/responses/WorkflowInvalid"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      operationId: updateWorkflow
+      summary: Enable or disable a workflow
+      description: >-
+        Changes only the members the body holds; a body without `enabled` changes nothing and answers the
+        workflow as it is. A disabled workflow does not run when its trigger fires.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowPatch"
+      responses:
+        "200":
+          description: The workflow as changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          description: >-
+            The id is not a UUID (`code` is `request.invalid_parameter`), or the body is not the JSON the
+            operation expects (`code` is `request.malformed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: deleteWorkflow
+      summary: Delete a workflow
+      description: >-
+        Deletes the workflow if the session's user has it. An id that names no workflow of that user answers
+        204 too: nothing is left to delete, and the answer does not tell whether another user has it.
+      tags: [workflows]
+      responses:
+        "204":
+          description: The session's user has no workflow with this id any more.
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workflows/{id}/runs:
+    get:
+      operationId: listWorkflowRuns
+      summary: List the runs of a workflow
+      description: >-
+        The runs of a workflow of the session's user, newest first, one page at a time. `total` counts all of them,
+        so a client knows how many pages there are.
+      tags: [runs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of a workflow of the session's user.
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: How many runs the page holds, from 1 to 100; 20 when left out.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of the runs of the workflow.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPage"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/WorkflowNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /runs/{id}:
+    get:
+      operationId: getRun
+      summary: Read a run
+      tags: [runs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of a run of a workflow of the session's user.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: >-
+            The session's user has no run with this id (`code` is `run.not_found`). Another user's run answers the
+            same, so its existence is not revealed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /connections:
+    get:
+      operationId: listConnections
+      summary: List the services the session's user connected
+      description: >-
+        The connections of the session's user only, sorted by service, on one page: there is at most one per service.
+        Their tokens are never sent.
+      tags: [connections]
+      responses:
+        "200":
+          description: The connections of the session's user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: startConnection
+      summary: Start connecting a service
+      description: >-
+        Answers the page of the provider where the user allows the product to use their account: the client sends the
+        browser there, the one that holds the session. The provider then sends it to
+        `GET /connections/{service}/callback`. The address works once, for 10 minutes, and starting again for the same
+        service ends the previous one. A service already connected stays so until the new connection replaces it.
+      tags: [connections]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionInput"
+      responses:
+        "202":
+          description: Started; the service is connected once the user consents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionStart"
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          description: >-
+            The service does not exist, or cannot be connected on this server, whose OAuth app for it is not configured
+            (`code` is `connection.service_unknown`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /connections/{service}:
+    delete:
+      operationId: deleteConnection
+      summary: Disconnect a service
+      description: >-
+        Deletes the stored tokens of the session's user for the service, and revokes them at the provider when it offers
+        revocation; a revocation that fails does not change the answer. A service that is not connected, or does
+        not exist, answers 204 too: nothing is left to disconnect. The workflows that use the service stop running until
+        it is connected again.
+      tags: [connections]
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service to disconnect.
+          schema:
+            type: string
+          example: github
+      responses:
+        "204":
+          description: The service is not connected any more.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /connections/{service}/callback:
+    get:
+      operationId: finishConnection
+      summary: Finish connecting a service
+      description: >-
+        Where the provider sends the browser of the user back, never called by a client. It stores the connection, then
+        sends the browser to the services screen of the web client (`CONNECTIONS_RETURN_URL`), whatever happened. The
+        browser must hold the session that started the connection: this is what stops a user from getting the
+        account of another one by sending them the address of the provider.
+      tags: [connections]
+      security:
+        - session: []
+        - {}
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service being connected.
+          schema:
+            type: string
+          example: github
+        - name: state
+          in: query
+          description: The state `POST /connections` gave the provider.
+          schema:
+            type: string
+        - name: code
+          in: query
+          description: What the server exchanges for tokens; absent when the user refused.
+          schema:
+            type: string
+        - name: error
+          in: query
+          description: Why there is no code, `access_denied` when the user refused.
+          schema:
+            type: string
+      responses:
+        "303":
+          description: The result of the connection, for the services screen to show.
+          headers:
+            Location:
+              description: >-
+                The services screen, with the query `service=<id>` and, unless the service is now connected, `error`, a
+                code clients translate. `connection.state_invalid`: the connection was not started in this session, took
+                over 10 minutes, or already finished. `connection.consent_refused`: the user refused.
+                `connection.scopes_missing`: the user allowed only a part of what the service needs.
+                `connection.failed`: the provider or the server failed. With an `error`, the connection the user
+                already had, if any, is unchanged.
+              required: true
+              schema:
+                type: string
+              example: http://localhost:5173/services?service=github
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "404":
+          description: The service cannot be connected on this server (`code` is `connection.service_unknown`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /webhooks/{service}:
+    post:
+      operationId: receiveWebhook
+      summary: Receive an event a service pushes
+      description: >-
+        Called by the service, never by a client. The signature of the body is the authentication: for github,
+        X-Hub-Signature-256, the HMAC-SHA256 of the body with the webhook secret of the GitHub App. An event that
+        fires a trigger is stored once and queued; the workflows run later, outside this request.
+      tags: [webhooks]
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Id of the service that sends the event.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: >-
+          The payload exactly as the service sends it, at most 5 MiB (5242880 bytes). GitHub sends JSON; it is
+          declared as bytes because the signature covers them as received.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The event was received. It was stored, or it was already stored, or it fires no trigger.
+        "400":
+          description: The body is signed but cannot be read, or holds the character U+0000, which cannot be stored (`code` is `webhook.unreadable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The signature is missing or does not match the body. Nothing is stored (`code` is `webhook.signature_invalid`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: No webhook is configured for this service (`code` is `webhook.not_configured`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: The body is larger than 5 MiB (`code` is `webhook.body_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: The event could not be stored. Nothing was stored; the delivery can be sent again (`code` is `webhook.unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: area_session
+      description: >-
+        The session token `POST /sessions` sets. An operation without `security: []` answers 401
+        without a live session.
+  responses:
+    Unauthenticated:
+      description: >-
+        No live session: the cookie is missing, unknown, expired or ended by a logout (`code` is
+        `auth.session_required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MalformedRequest:
+      description: The body is not the JSON the operation expects (`code` is `request.malformed`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InvalidParameter:
+      description: A parameter of the path or the query is not of its type or out of its range (`code` is `request.invalid_parameter`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WorkflowNotFound:
+      description: >-
+        The session's user has no workflow with this id (`code` is `workflow.not_found`). Another user's
+        workflow answers the same, so its existence is not revealed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WorkflowInvalid:
+      description: >-
+        The workflow breaks a rule (`code` is `workflow.invalid`). `errors` holds one entry per rule broken,
+        the first 100 of the definition at most, with a step id or a parameter name cut after 64 characters:
+        `step` names the step and `field` its parameter, or `field` is `name` for the name of the workflow;
+        both are absent for a rule about the whole workflow.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: The server failed (`code` is `server.internal`); `detail` gives no internal reason.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   schemas:
+    Problem:
+      type: object
+      description: |
+        Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+        Clients choose what to show from `code`, never from `title` or `detail`.
+        An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+      required: [type, title, status, code, detail]
+      properties:
+        type:
+          type: string
+          pattern: '^urn:area:problem:'
+          description: Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+          example: urn:area:problem:route.not_found
+        title:
+          type: string
+          description: The phrase of the HTTP status, e.g. `Not Found`.
+          example: Not Found
+        status:
+          type: integer
+          description: The HTTP status of the response.
+          example: 404
+        code:
+          type: string
+          description: |
+            Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+            `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+            `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+            `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+            `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+            `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+            `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+            `server.internal` 500. A new code is added to this list before a handler answers it.
+          enum:
+            - request.malformed
+            - request.invalid_parameter
+            - auth.session_required
+            - auth.invalid_credentials
+            - auth.account_unconfirmed
+            - route.not_found
+            - method.not_allowed
+            - user.username_taken
+            - user.email_taken
+            - user.invalid
+            - webhook.signature_invalid
+            - webhook.not_configured
+            - webhook.body_too_large
+            - webhook.unreadable
+            - webhook.unavailable
+            - workflow.not_found
+            - workflow.invalid
+            - connection.service_unknown
+            - run.not_found
+            - server.internal
+          x-enum-varnames:
+            - CodeRequestMalformed
+            - CodeRequestInvalidParameter
+            - CodeAuthSessionRequired
+            - CodeAuthInvalidCredentials
+            - CodeAuthAccountUnconfirmed
+            - CodeRouteNotFound
+            - CodeMethodNotAllowed
+            - CodeUserUsernameTaken
+            - CodeUserEmailTaken
+            - CodeUserInvalid
+            - CodeWebhookSignatureInvalid
+            - CodeWebhookNotConfigured
+            - CodeWebhookBodyTooLarge
+            - CodeWebhookUnreadable
+            - CodeWebhookUnavailable
+            - CodeWorkflowNotFound
+            - CodeWorkflowInvalid
+            - CodeConnectionServiceUnknown
+            - CodeRunNotFound
+            - CodeServerInternal
+          example: route.not_found
+        detail:
+          type: string
+          description: What happened, in English, for developers. Never holds a stack trace, SQL or a secret.
+          example: No route GET /api/nope.
+        errors:
+          type: array
+          description: One entry per field refused, sent with a 422.
+          items:
+            $ref: "#/components/schemas/ProblemField"
+    ProblemField:
+      type: object
+      description: One field refused, located by its name and, in a workflow, by the step it belongs to.
+      required: [detail]
+      properties:
+        field:
+          type: string
+          description: The field refused, a member of the request body or a parameter of a workflow step.
+          example: to
+        step:
+          type: string
+          description: The id of the workflow step the field belongs to, when the request is a workflow.
+          example: node_1
+        detail:
+          type: string
+          description: Why it was refused, in English.
+          example: is required
+    SignUp:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          description: >-
+            Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`,
+            `0-9`, `_`, `.` and `-`. Unique whatever its case.
+          example: tristan
+        email:
+          type: string
+          description: >-
+            Where the confirmation is sent. Spaces around it are removed; what remains is one
+            address of at most 254 characters, with no display name. Unique whatever its case.
+          example: tristan@example.com
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+          minLength: 8
+          maxLength: 64
+          description: 8 to 64 characters, kept as sent (spaces included). No other rule.
+    LogIn:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: Spaces around it are removed; matched whatever its case.
+          example: tristan
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          x-go-type-skip-optional-pointer: true
+    Session:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the session ends, 7 days after the login.
+    User:
+      type: object
+      required: [id, username, email, confirmed, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        confirmed:
+          type: boolean
+          description: False until the user confirms the account.
+        createdAt:
+          type: string
+          format: date-time
+    Workflow:
+      type: object
+      required: [id, name, enabled, blockedBy, definition, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        enabled:
+          type: boolean
+          description: False for a new workflow; a disabled workflow does not run when its trigger fires.
+        blockedBy:
+          type: array
+          description: >-
+            The services that keep the workflow from running, even enabled; empty when none does. The workflow runs
+            again once its user has connected each of them.
+          items:
+            $ref: "#/components/schemas/WorkflowBlock"
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinition"
+        lastRun:
+          $ref: "#/components/schemas/LastRun"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LastRun:
+      type: object
+      description: The newest run of a workflow; absent from a workflow that never ran.
+      required: [id, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        createdAt:
+          type: string
+          format: date-time
+          description: When the trigger fired and the run was recorded.
+    WorkflowBlock:
+      type: object
+      required: [service, reason]
+      properties:
+        service:
+          type: string
+          description: Id of the service, as the service discovery lists it.
+          example: github
+        reason:
+          type: string
+          enum: [connection.missing, connection.broken]
+          x-enum-varnames: [BlockConnectionMissing, BlockConnectionBroken]
+          description: A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
+    WorkflowInput:
+      type: object
+      required: [name, definition]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 1 to 100 characters, without the character U+0000.
+          example: Review my pull requests
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinition"
+    WorkflowPatch:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: True to enable the workflow, false to disable it.
+    WorkflowPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Workflow"
+        total:
+          type: integer
+          description: How many workflows the session's user has, on every page.
+    RunStatus:
+      type: string
+      enum: [queued, running, succeeded, failed]
+      description: >-
+        `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then
+        `succeeded` or `failed`.
+    Run:
+      type: object
+      required: [id, workflowId, status, triggerData, steps, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workflowId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        triggerData:
+          type: object
+          additionalProperties: true
+          description: The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
+        steps:
+          type: array
+          description: >-
+            The steps the run executed, in the order it executed them: the trigger first, then each node that
+            ran, the failing one included. A step that never ran is absent: the steps after a failing one, and
+            those of the branch the condition did not take. Empty until the run is finished.
+          items:
+            $ref: "#/components/schemas/RunStep"
+        error:
+          type: string
+          description: >-
+            Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it
+            needs is not connected: its steps then hold the trigger only.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the trigger fired and the run was recorded.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the worker started executing the run; absent while it is `queued`, and from a run that ended without starting.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When the run ended; only on a `succeeded` or `failed` run.
+    RunStep:
+      type: object
+      required: [id, type, status]
+      properties:
+        id:
+          type: string
+          description: The id of the step in the definition of the workflow.
+          example: node_1
+        type:
+          type: string
+          description: Its node type, `<service>.<name>`.
+          example: gmail.send_email
+        status:
+          type: string
+          enum: [succeeded, failed]
+          x-enum-varnames: [StepSucceeded, StepFailed]
+        params:
+          type: object
+          additionalProperties: true
+          description: The parameters the node received; absent from the trigger.
+        keys:
+          type: object
+          additionalProperties: true
+          description: The values the step published, by key; absent from a failed step, which publishes nothing.
+        error:
+          type: string
+          description: Why the step failed; only on a `failed` step.
+    RunPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Run"
+        total:
+          type: integer
+          description: How many runs the workflow has, on every page.
+    WorkflowDefinition:
+      type: object
+      description: >-
+        A trigger, the reactions that follow it in order, then at most one condition whose two branches end
+        the workflow. A parameter may reference a key an earlier step publishes, as `{{ <step id>.<key> }}`.
+      x-go-type: workflows.Definition
+      x-go-type-import:
+        path: github.com/EwanCz/Area/back/internal/workflows
+      required: [trigger]
+      properties:
+        trigger:
+          $ref: "#/components/schemas/WorkflowStep"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+        condition:
+          $ref: "#/components/schemas/WorkflowCondition"
+    WorkflowStep:
+      type: object
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          description: Lowercase letters, digits and `_`, unique in the workflow; what later steps reference.
+          example: node_1
+        type:
+          type: string
+          description: A node type of the service discovery, `<service>.<name>`.
+          example: gmail.send_email
+        params:
+          type: object
+          additionalProperties: true
+          description: The parameters the node type declares, by name.
+    WorkflowCondition:
+      type: object
+      required: [id, type]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          description: A node type of kind condition.
+        params:
+          type: object
+          additionalProperties: true
+        then:
+          type: array
+          description: The reactions run when the condition publishes true.
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+        else:
+          type: array
+          description: The reactions run when the condition publishes false.
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+    ConnectionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+    ConnectionInput:
+      type: object
+      required: [service]
+      properties:
+        service:
+          type: string
+          description: Id of the service to connect.
+          example: github
+    ConnectionStart:
+      type: object
+      required: [authorizationUrl]
+      properties:
+        authorizationUrl:
+          type: string
+          description: The page of the provider to send the browser to.
+          example: https://github.com/login/oauth/authorize?client_id=…&state=…
+    Connection:
+      type: object
+      description: A service the session's user connected.
+      required: [service, status, connectedAt]
+      properties:
+        service:
+          type: string
+          description: Id of the service, as the service discovery lists it.
+          example: github
+        status:
+          type: string
+          enum: [connected, broken]
+          description: "`broken` when the connection stopped working: the user must connect the service again."
+        reason:
+          type: string
+          description: >-
+            Why the connection is broken, a code clients translate; absent while it works.
+            `connection.refresh_refused`: the user revoked the access, or it ended at the provider.
+            `connection.expired`: the access expired and the provider allows no renewal.
+            `connection.scopes_reduced`: the provider now grants less than the user first allowed.
+        connectedAt:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status]
@@ -34,3 +1195,94 @@ components:
           type: string
           enum: [pass]
           description: Overall status of the API process.
+    About:
+      type: object
+      required: [version, services]
+      properties:
+        version:
+          type: string
+          description: Version of the build that answers, so a client can tell which catalogue it reads.
+          example: "0.1.0"
+        services:
+          type: array
+          description: Every service this build registers, with its nodes. Generated from the node registry, never written by hand.
+          items:
+            $ref: "#/components/schemas/AboutService"
+    AboutService:
+      type: object
+      required: [id, name, description, auth, nodes]
+      properties:
+        id:
+          type: string
+          description: Identifier of the service, the part of a node type before the dot.
+          pattern: "^[a-z0-9_]+$"
+          example: github
+        name:
+          type: string
+          description: Name of the service, as shown to the user.
+          example: GitHub
+        description:
+          type: string
+          description: What the service is, as shown to the user.
+        auth:
+          type: string
+          enum: [none, oauth2]
+          description: How the product acts for a user on this service; `none` when it needs no credentials.
+        nodes:
+          type: array
+          description: Actions, REActions and conditions of this service.
+          items:
+            $ref: "#/components/schemas/AboutNode"
+    AboutNode:
+      type: object
+      required: [type, kind, name, description, params, keys]
+      properties:
+        type:
+          type: string
+          description: Identifier of the node type, `<service>.<name>`.
+          example: github.pull_request_opened
+        kind:
+          type: string
+          enum: [action, reaction, condition]
+          description: Where the node may sit in a workflow.
+        name:
+          type: string
+          description: Name of the node, as shown in the builder.
+        description:
+          type: string
+          description: What the node does, as shown in the builder.
+        params:
+          type: array
+          description: What the user fills in the builder; empty when the node takes nothing.
+          items:
+            $ref: "#/components/schemas/AboutParam"
+        keys:
+          type: array
+          description: Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`.
+          items:
+            type: string
+          example: [author, title]
+        detection:
+          type: string
+          enum: [webhook, polling]
+          description: How the node learns that its event happened. Actions only, absent for the other kinds.
+    AboutParam:
+      type: object
+      required: [name, type, required, secret, description]
+      properties:
+        name:
+          type: string
+          description: Identifier of the parameter, as sent when saving a workflow.
+        type:
+          type: string
+          enum: [string, number, boolean, any]
+          description: Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
+        required:
+          type: boolean
+          description: Whether a workflow is refused at save time without this parameter.
+        secret:
+          type: boolean
+          description: Whether the value is masked in the builder and in the administration views.
+        description:
+          type: string
+          description: What the user should put in it.

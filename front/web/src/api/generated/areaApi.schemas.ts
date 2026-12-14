@@ -6,6 +6,330 @@
  * OpenAPI spec version: 0.1.0
  */
 /**
+ * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+ * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+ * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+ * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+ * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+ * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+ * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+ * `server.internal` 500. A new code is added to this list before a handler answers it.
+ */
+export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
+
+
+export const ProblemCode = {
+  CodeRequestMalformed: 'request.malformed',
+  CodeRequestInvalidParameter: 'request.invalid_parameter',
+  CodeAuthSessionRequired: 'auth.session_required',
+  CodeAuthInvalidCredentials: 'auth.invalid_credentials',
+  CodeAuthAccountUnconfirmed: 'auth.account_unconfirmed',
+  CodeRouteNotFound: 'route.not_found',
+  CodeMethodNotAllowed: 'method.not_allowed',
+  CodeUserUsernameTaken: 'user.username_taken',
+  CodeUserEmailTaken: 'user.email_taken',
+  CodeUserInvalid: 'user.invalid',
+  CodeWebhookSignatureInvalid: 'webhook.signature_invalid',
+  CodeWebhookNotConfigured: 'webhook.not_configured',
+  CodeWebhookBodyTooLarge: 'webhook.body_too_large',
+  CodeWebhookUnreadable: 'webhook.unreadable',
+  CodeWebhookUnavailable: 'webhook.unavailable',
+  CodeWorkflowNotFound: 'workflow.not_found',
+  CodeWorkflowInvalid: 'workflow.invalid',
+  CodeConnectionServiceUnknown: 'connection.service_unknown',
+  CodeRunNotFound: 'run.not_found',
+  CodeServerInternal: 'server.internal',
+} as const;
+
+/**
+ * One field refused, located by its name and, in a workflow, by the step it belongs to.
+ */
+export interface ProblemField {
+  /** The field refused, a member of the request body or a parameter of a workflow step. */
+  field?: string;
+  /** The id of the workflow step the field belongs to, when the request is a workflow. */
+  step?: string;
+  /** Why it was refused, in English. */
+  detail: string;
+}
+
+/**
+ * Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+ * Clients choose what to show from `code`, never from `title` or `detail`.
+ * An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+ */
+export interface Problem {
+  /**
+     * Identifies the problem type, as RFC 9457 asks; always `urn:area:problem:` followed by `code`.
+     * @pattern ^urn:area:problem:
+     */
+  type: string;
+  /** The phrase of the HTTP status, e.g. `Not Found`. */
+  title: string;
+  /** The HTTP status of the response. */
+  status: number;
+  /**
+     * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
+     * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
+     * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+     * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
+     * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
+     * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+     * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+     * `server.internal` 500. A new code is added to this list before a handler answers it.
+     */
+  code: ProblemCode;
+  /** What happened, in English, for developers. Never holds a stack trace, SQL or a secret. */
+  detail: string;
+  /** One entry per field refused, sent with a 422. */
+  errors?: ProblemField[];
+}
+
+export interface SignUp {
+  /** Spaces around it are removed; what remains is 3 to 32 characters among `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`. Unique whatever its case. */
+  username: string;
+  /** Where the confirmation is sent. Spaces around it are removed; what remains is one address of at most 254 characters, with no display name. Unique whatever its case. */
+  email: string;
+  /**
+     * 8 to 64 characters, kept as sent (spaces included). No other rule.
+     * @minLength 8
+     * @maxLength 64
+     */
+  password: string;
+}
+
+export interface LogIn {
+  /** Spaces around it are removed; matched whatever its case. */
+  username: string;
+  password: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  /** False until the user confirms the account. */
+  confirmed: boolean;
+  createdAt: string;
+}
+
+export interface Session {
+  user: User;
+  /** When the session ends, 7 days after the login. */
+  expiresAt: string;
+}
+
+/**
+ * A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again.
+ */
+export type WorkflowBlockReason = typeof WorkflowBlockReason[keyof typeof WorkflowBlockReason];
+
+
+export const WorkflowBlockReason = {
+  BlockConnectionMissing: 'connection.missing',
+  BlockConnectionBroken: 'connection.broken',
+} as const;
+
+export interface WorkflowBlock {
+  /** Id of the service, as the service discovery lists it. */
+  service: string;
+  /** A code clients translate. `connection.missing` when the service is not connected, `connection.broken` when it must be connected again. */
+  reason: WorkflowBlockReason;
+}
+
+/**
+ * The parameters the node type declares, by name.
+ */
+export type WorkflowStepParams = { [key: string]: unknown };
+
+export interface WorkflowStep {
+  /** Lowercase letters, digits and `_`, unique in the workflow; what later steps reference. */
+  id: string;
+  /** A node type of the service discovery, `<service>.<name>`. */
+  type: string;
+  /** The parameters the node type declares, by name. */
+  params?: WorkflowStepParams;
+}
+
+export type WorkflowConditionParams = { [key: string]: unknown };
+
+export interface WorkflowCondition {
+  id: string;
+  /** A node type of kind condition. */
+  type: string;
+  params?: WorkflowConditionParams;
+  /** The reactions run when the condition publishes true. */
+  then?: WorkflowStep[];
+  /** The reactions run when the condition publishes false. */
+  else?: WorkflowStep[];
+}
+
+/**
+ * A trigger, the reactions that follow it in order, then at most one condition whose two branches end the workflow. A parameter may reference a key an earlier step publishes, as `{{ <step id>.<key> }}`.
+ */
+export interface WorkflowDefinition {
+  trigger: WorkflowStep;
+  reactions?: WorkflowStep[];
+  condition?: WorkflowCondition;
+}
+
+/**
+ * `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
+ */
+export type RunStatus = typeof RunStatus[keyof typeof RunStatus];
+
+
+export const RunStatus = {
+  queued: 'queued',
+  running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+} as const;
+
+/**
+ * The newest run of a workflow; absent from a workflow that never ran.
+ */
+export interface LastRun {
+  id: string;
+  status: RunStatus;
+  /** When the trigger fired and the run was recorded. */
+  createdAt: string;
+}
+
+export interface Workflow {
+  id: string;
+  name: string;
+  /** False for a new workflow; a disabled workflow does not run when its trigger fires. */
+  enabled: boolean;
+  /** The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them. */
+  blockedBy: WorkflowBlock[];
+  definition: WorkflowDefinition;
+  lastRun?: LastRun;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowInput {
+  /**
+     * 1 to 100 characters, without the character U+0000.
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  definition: WorkflowDefinition;
+}
+
+export interface WorkflowPatch {
+  /** True to enable the workflow, false to disable it. */
+  enabled?: boolean;
+}
+
+export interface WorkflowPage {
+  items: Workflow[];
+  /** How many workflows the session's user has, on every page. */
+  total: number;
+}
+
+/**
+ * The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
+ */
+export type RunTriggerData = { [key: string]: unknown };
+
+export type RunStepStatus = typeof RunStepStatus[keyof typeof RunStepStatus];
+
+
+export const RunStepStatus = {
+  StepSucceeded: 'succeeded',
+  StepFailed: 'failed',
+} as const;
+
+/**
+ * The parameters the node received; absent from the trigger.
+ */
+export type RunStepParams = { [key: string]: unknown };
+
+/**
+ * The values the step published, by key; absent from a failed step, which publishes nothing.
+ */
+export type RunStepKeys = { [key: string]: unknown };
+
+export interface RunStep {
+  /** The id of the step in the definition of the workflow. */
+  id: string;
+  /** Its node type, `<service>.<name>`. */
+  type: string;
+  status: RunStepStatus;
+  /** The parameters the node received; absent from the trigger. */
+  params?: RunStepParams;
+  /** The values the step published, by key; absent from a failed step, which publishes nothing. */
+  keys?: RunStepKeys;
+  /** Why the step failed; only on a `failed` step. */
+  error?: string;
+}
+
+export interface Run {
+  id: string;
+  workflowId: string;
+  status: RunStatus;
+  /** The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`. */
+  triggerData: RunTriggerData;
+  /** The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Empty until the run is finished. */
+  steps: RunStep[];
+  /** Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it needs is not connected: its steps then hold the trigger only. */
+  error?: string;
+  /** When the trigger fired and the run was recorded. */
+  createdAt: string;
+  /** When the worker started executing the run; absent while it is `queued`, and from a run that ended without starting. */
+  startedAt?: string;
+  /** When the run ended; only on a `succeeded` or `failed` run. */
+  finishedAt?: string;
+}
+
+export interface RunPage {
+  items: Run[];
+  /** How many runs the workflow has, on every page. */
+  total: number;
+}
+
+/**
+ * `broken` when the connection stopped working: the user must connect the service again.
+ */
+export type ConnectionStatus = typeof ConnectionStatus[keyof typeof ConnectionStatus];
+
+
+export const ConnectionStatus = {
+  connected: 'connected',
+  broken: 'broken',
+} as const;
+
+/**
+ * A service the session's user connected.
+ */
+export interface Connection {
+  /** Id of the service, as the service discovery lists it. */
+  service: string;
+  /** `broken` when the connection stopped working: the user must connect the service again. */
+  status: ConnectionStatus;
+  /** Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. */
+  reason?: string;
+  connectedAt: string;
+}
+
+export interface ConnectionList {
+  items: Connection[];
+}
+
+export interface ConnectionInput {
+  /** Id of the service to connect. */
+  service: string;
+}
+
+export interface ConnectionStart {
+  /** The page of the provider to send the browser to. */
+  authorizationUrl: string;
+}
+
+/**
  * Overall status of the API process.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];
@@ -19,4 +343,184 @@ export interface Health {
   /** Overall status of the API process. */
   status: HealthStatus;
 }
+
+/**
+ * How the product acts for a user on this service; `none` when it needs no credentials.
+ */
+export type AboutServiceAuth = typeof AboutServiceAuth[keyof typeof AboutServiceAuth];
+
+
+export const AboutServiceAuth = {
+  none: 'none',
+  oauth2: 'oauth2',
+} as const;
+
+/**
+ * Where the node may sit in a workflow.
+ */
+export type AboutNodeKind = typeof AboutNodeKind[keyof typeof AboutNodeKind];
+
+
+export const AboutNodeKind = {
+  action: 'action',
+  reaction: 'reaction',
+  condition: 'condition',
+} as const;
+
+/**
+ * Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
+ */
+export type AboutParamType = typeof AboutParamType[keyof typeof AboutParamType];
+
+
+export const AboutParamType = {
+  string: 'string',
+  number: 'number',
+  boolean: 'boolean',
+  any: 'any',
+} as const;
+
+export interface AboutParam {
+  /** Identifier of the parameter, as sent when saving a workflow. */
+  name: string;
+  /** Type of value the parameter accepts. `any` accepts a string, a number or a boolean. */
+  type: AboutParamType;
+  /** Whether a workflow is refused at save time without this parameter. */
+  required: boolean;
+  /** Whether the value is masked in the builder and in the administration views. */
+  secret: boolean;
+  /** What the user should put in it. */
+  description: string;
+}
+
+/**
+ * How the node learns that its event happened. Actions only, absent for the other kinds.
+ */
+export type AboutNodeDetection = typeof AboutNodeDetection[keyof typeof AboutNodeDetection];
+
+
+export const AboutNodeDetection = {
+  webhook: 'webhook',
+  polling: 'polling',
+} as const;
+
+export interface AboutNode {
+  /** Identifier of the node type, `<service>.<name>`. */
+  type: string;
+  /** Where the node may sit in a workflow. */
+  kind: AboutNodeKind;
+  /** Name of the node, as shown in the builder. */
+  name: string;
+  /** What the node does, as shown in the builder. */
+  description: string;
+  /** What the user fills in the builder; empty when the node takes nothing. */
+  params: AboutParam[];
+  /** Keys the node publishes, read by later nodes as `{{ <node>.<key> }}`. A condition publishes `result`. */
+  keys: string[];
+  /** How the node learns that its event happened. Actions only, absent for the other kinds. */
+  detection?: AboutNodeDetection;
+}
+
+export interface AboutService {
+  /**
+     * Identifier of the service, the part of a node type before the dot.
+     * @pattern ^[a-z0-9_]+$
+     */
+  id: string;
+  /** Name of the service, as shown to the user. */
+  name: string;
+  /** What the service is, as shown to the user. */
+  description: string;
+  /** How the product acts for a user on this service; `none` when it needs no credentials. */
+  auth: AboutServiceAuth;
+  /** Actions, REActions and conditions of this service. */
+  nodes: AboutNode[];
+}
+
+export interface About {
+  /** Version of the build that answers, so a client can tell which catalogue it reads. */
+  version: string;
+  /** Every service this build registers, with its nodes. Generated from the node registry, never written by hand. */
+  services: AboutService[];
+}
+
+/**
+ * No live session: the cookie is missing, unknown, expired or ended by a logout (`code` is `auth.session_required`).
+ */
+export type UnauthenticatedResponse = Problem;
+
+/**
+ * The body is not the JSON the operation expects (`code` is `request.malformed`).
+ */
+export type MalformedRequestResponse = Problem;
+
+/**
+ * A parameter of the path or the query is not of its type or out of its range (`code` is `request.invalid_parameter`).
+ */
+export type InvalidParameterResponse = Problem;
+
+/**
+ * The session's user has no workflow with this id (`code` is `workflow.not_found`). Another user's workflow answers the same, so its existence is not revealed.
+ */
+export type WorkflowNotFoundResponse = Problem;
+
+/**
+ * The workflow breaks a rule (`code` is `workflow.invalid`). `errors` holds one entry per rule broken, the first 100 of the definition at most, with a step id or a parameter name cut after 64 characters: `step` names the step and `field` its parameter, or `field` is `name` for the name of the workflow; both are absent for a rule about the whole workflow.
+ */
+export type WorkflowInvalidResponse = Problem;
+
+/**
+ * The server failed (`code` is `server.internal`); `detail` gives no internal reason.
+ */
+export type InternalErrorResponse = Problem;
+
+export type GetDescription200Info = { [key: string]: unknown };
+
+export type GetDescription200Paths = { [key: string]: unknown };
+
+/**
+ * An OpenAPI 3.0 document; its full schema is the OpenAPI specification.
+ */
+export type GetDescription200 = {
+  openapi: string;
+  info: GetDescription200Info;
+  paths: GetDescription200Paths;
+};
+
+export type ListWorkflowsParams = {
+  /**
+   * How many workflows the page holds, from 1 to 100; 20 when left out.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * How many workflows to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+   * @minimum 0
+   */
+  offset?: number;
+};
+
+export type ListWorkflowRunsParams = {
+  /**
+   * How many runs the page holds, from 1 to 100; 20 when left out.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+   * @minimum 0
+   */
+  offset?: number;
+};
+
+export type FinishConnectionParams = {
+  /** The state `POST /connections` gave the provider. */
+  state?: string;
+  /** What the server exchanges for tokens; absent when the user refused. */
+  code?: string;
+  /** Why there is no code, `access_denied` when the user refused. */
+  error?: string;
+};
 

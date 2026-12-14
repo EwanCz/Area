@@ -23,14 +23,19 @@ type Service struct {
 	Auth        AuthMode
 }
 
+// ValidServiceID reports whether id can be the id of a service: a lowercase
+// letter, then lowercase letters, digits and _.
+func ValidServiceID(id string) bool { return namePattern.MatchString(id) }
+
 // ErrUnknownType is returned for a type id no node registered.
 var ErrUnknownType = errors.New("unknown node type")
 
-// Registry lists the node types of this build. NewRegistry builds it and
-// nothing changes it afterwards, so any goroutine may read it.
+// Registry lists the services and node types of this build. NewRegistry builds
+// it and nothing changes it afterwards, so any goroutine may read it.
 type Registry struct {
-	byType map[string]Node
-	sorted []Node // by type id, for listings in a stable order
+	services []Service // by id
+	byType   map[string]Node
+	sorted   []Node // by type id, for listings in a stable order
 }
 
 // NewRegistry checks every service and node and returns the registry, or every
@@ -38,10 +43,11 @@ type Registry struct {
 // that fails Check, a node of a service not in services.
 func NewRegistry(services []Service, nodes []Node) (*Registry, error) {
 	var errs []error
+	r := &Registry{byType: make(map[string]Node, len(nodes))}
 	known := make(map[string]bool, len(services))
 	for _, s := range services {
 		switch {
-		case !namePattern.MatchString(s.ID):
+		case !ValidServiceID(s.ID):
 			errs = append(errs, fmt.Errorf("service id %q is not lowercase letters, digits and _", s.ID))
 		case known[s.ID]:
 			errs = append(errs, fmt.Errorf("service %q is registered twice", s.ID))
@@ -49,10 +55,11 @@ func NewRegistry(services []Service, nodes []Node) (*Registry, error) {
 			errs = append(errs, fmt.Errorf("service %q needs a name and a description", s.ID))
 		case s.Auth != AuthNone && s.Auth != AuthOAuth2:
 			errs = append(errs, fmt.Errorf("service %q has the unknown auth mode %q", s.ID, s.Auth))
+		default:
+			r.services = append(r.services, s)
 		}
 		known[s.ID] = true
 	}
-	r := &Registry{byType: make(map[string]Node, len(nodes))}
 	for _, n := range nodes {
 		d := n.Definition()
 		if err := Check(d); err != nil {
@@ -73,8 +80,22 @@ func NewRegistry(services []Service, nodes []Node) (*Registry, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("node registry: %w", err)
 	}
+	slices.SortFunc(r.services, func(a, b Service) int { return cmp.Compare(a.ID, b.ID) })
 	slices.SortFunc(r.sorted, func(a, b Node) int { return cmp.Compare(a.Definition().Type, b.Definition().Type) })
 	return r, nil
+}
+
+// Services returns every service, sorted by id.
+func (r *Registry) Services() []Service { return slices.Clone(r.services) }
+
+// Service returns the service serviceID, the one a node of type
+// "<serviceID>.<name>" belongs to, and false for an unknown id.
+func (r *Registry) Service(serviceID string) (Service, bool) {
+	i, ok := slices.BinarySearchFunc(r.services, serviceID, func(s Service, id string) int { return cmp.Compare(s.ID, id) })
+	if !ok {
+		return Service{}, false
+	}
+	return r.services[i], true
 }
 
 // Node returns the node of type typeID, or an error wrapping ErrUnknownType.

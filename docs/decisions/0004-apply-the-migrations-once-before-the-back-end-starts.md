@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-02
 - **Defended by:** Noah
-- **Linear:** ARE-XX
+- **Linear:** ARE-145
 
 ## Context
 
@@ -16,6 +16,10 @@ Three facts force the answer:
 - **The subject asks for a product "reproducibly buildable and runnable with Docker Compose"**: after `docker compose up`, no manual step.
 
 A server that serves on a half-migrated schema fails in ways nobody can trace, so a failed migration must stop the start-up.
+
+## Why this deserved a record
+
+It decides when the schema changes and which process may change it, for every feature that stores data, under Compose, in the CI and under Kubernetes. A wrong answer leaves a server running on a half-migrated schema, and reversing it changes how every back-end process starts. Every member who adds a table follows it.
 
 ## Options considered
 
@@ -49,7 +53,7 @@ Option A. `docker compose up` runs `migrate` once; `api` and `worker` wait for i
 
 ## How to observe it
 
-Run on 2026-12-02 on this branch. Setup: `cp .env.example .env`, then `docker compose up --build -d --wait` (the commands below are run from the root of the repository, with the stack of that command).
+Run on 2026-12-02 on this branch. Setup: `cp .env.example .env`, set `TOKEN_ENCRYPTION_KEY` in it (since [ADR 0010](0010-encrypt-the-tokens-of-the-connected-services.md)), then `docker compose up --build -d --wait` (the commands below are run from the root of the repository, with the stack of that command).
 
 | Claim | Command | Expected result |
 |---|---|---|
@@ -64,8 +68,9 @@ Run on 2026-12-02 on this branch. Setup: `cp .env.example .env`, then `docker co
 | The check refuses a missing or half-applied migration, and accepts a database that is ahead | `TEST_DATABASE_URL=postgres://… go test ./internal/database/` from `back/` | `TestCheckSchemaNamesOnlyTheMissingMigrations`, `TestCheckSchemaRefusesAMigrationThatStoppedHalfway` and `TestCheckSchemaAcceptsADatabaseThatIsAhead` pass |
 | The API and the worker start only on a migrated database | `TEST_DATABASE_URL=postgres://… go test ./cmd/...` from `back/` | `TestAPIRefusesADatabaseThatWasNeverMigrated` and `TestWorkerRefusesADatabaseThatWasNeverMigrated` pass |
 
-The tests that need a database create one of their own next to the one named by `TEST_DATABASE_URL` (the user needs the `CREATEDB` right) and drop it afterwards; without the variable they are skipped. The CI does not set it yet, so it skips them.
+The tests that need a database create one of their own next to the one named by `TEST_DATABASE_URL` (the user needs the `CREATEDB` right) and drop it afterwards; without the variable they are skipped. The CI sets it, with a PostgreSQL service.
 
 ## Revisions
 
 - 2026-12-02 – First version.
+- 2026-12-09 – Added why it deserved a record, and its Linear issue; no change to the decision.

@@ -2,6 +2,117 @@
 
 The back end stores its data in one PostgreSQL database ([persistence choice](../technology/persistence.md)). Tables are created only by the migrations of `back/migrations/`, applied by the `migrate` service before the back end starts ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)). Each module owns its tables ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md)).
 
+## `users`
+
+Owned by `back/internal/users`. One row per local account, created by `POST /api/users` ([`openapi.yaml`](../../back/openapi.yaml)).
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `username` | `text` | 3 to 32 characters (`CHECK`), unique whatever its case (unique index on `lower(username)`) |
+| `email` | `text` | 3 to 254 characters (`CHECK`), unique whatever its case (unique index on `lower(email)`) |
+| `password_hash` | `text` | the argon2id hash of the password as a PHC string, never the password ([ADR 0007](../decisions/0007-store-passwords-as-argon2id-hashes.md)) |
+| `confirmed_at` | `timestamptz` | `NULL` until the user confirms the account; a new account is unconfirmed |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM when `Store.SignUp` inserts the row |
+
+`Store.SignUp` removes the spaces around the username and the email, then checks the three fields before it inserts anything. A username is letters `A-Z` and `a-z`, digits and `_ . -`; an email is one bare address. The unique indexes, not a read before the insert, decide that a username or an email is taken, so two sign-ups racing for the same name cannot both pass: the second gets `ErrUsernameTaken` or `ErrEmailTaken`, which the API answers `409`.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d users'` lists the seven columns and the two unique indexes `users_username_key` and `users_email_key`.
+- After `curl -X POST localhost:8080/api/users -H 'Content-Type: application/json' -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'` (answer `201`), `docker compose exec db psql -U area -d area -c 'SELECT username, left(password_hash, 31), confirmed_at FROM users'` shows `tristan | $argon2id$v=19$m=19456,t=2,p=1$ |` with an empty `confirmed_at`.
+- `TEST_DATABASE_URL=… go test -v ./internal/users/` (from `back/`): a new account is unconfirmed and stores only the hash (`TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash`); `BOB` after `bob`, and an email in another case, are refused (`TestSignUpRefusesATakenUsernameOrEmailWhateverItsCase`); an invalid field stores nothing (`TestSignUpRefusesAnInvalidFieldBeforeStoringAnything`).
+
+## `sessions`
+
+Owned by `back/internal/users`. One row per open session, created by `POST /api/sessions` and deleted by `DELETE /api/sessions/current` ([`openapi.yaml`](../../back/openapi.yaml)). Why the sessions live here and not in a signed token: [ADR 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md).
+
+| Column | Type | Holds |
+|---|---|---|
+| `token_hash` | `bytea` | primary key, the SHA-256 of the session token; the token itself is only in the client's `area_session` cookie |
+| `user_id` | `uuid` | the user, a foreign key to [`users`](#users); deleting a user deletes their sessions (`ON DELETE CASCADE`) |
+| `created_at` | `timestamptz` | when the user logged in |
+| `expires_at` | `timestamptz` | `created_at` plus `users.SessionLifetime` (7 days), whatever the activity |
+
+`Store.Authenticate` reads the user of a token whose session has not expired, so an expired session is refused even before it is deleted. Each login deletes every expired session (index on `expires_at`), so the table holds about the live sessions without a job of its own. An index on `user_id` serves the cascade.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d sessions'` lists the four columns, the foreign key and the two indexes.
+- After a login (README), `docker compose exec db psql -U area -d area -c "SELECT encode(token_hash, 'hex'), expires_at - created_at FROM sessions"` shows 64 hexadecimal characters and `7 days`, while the cookie holds a 26-character token.
+- `TEST_DATABASE_URL=… go test -v -run 'LogIn|Authenticate|DeletingAUser' ./internal/users/` (from `back/`): only the hash is stored (`TestLogInOpensASessionOfSevenDaysStoringOnlyTheTokenHash`); an unknown, expired or ended session is refused (`TestAuthenticateRefusesAnUnknownAnExpiredOrAnEndedSession`); a login deletes only the expired sessions (`TestLogInRemovesTheExpiredSessionsOnly`); deleting a user ends their sessions (`TestDeletingAUserEndsItsSessions`).
+
+## `connections`
+
+Owned by `back/internal/connections`. One row per user and service, holding the OAuth2 tokens the product acts for the user with. A row is inserted when the user [connects the service](connecting-a-service.md).
+
+| Column | Type | Holds |
+|---|---|---|
+| `user_id` | `uuid` | the user, a foreign key to [`users`](#users); deleting a user deletes their connections (`ON DELETE CASCADE`) |
+| `service` | `text` | the service id, e.g. `github`; the primary key is `(user_id, service)`, so a user has one connection per service |
+| `access_token` | `text` | the token, encrypted ([below](#how-the-tokens-are-encrypted)) |
+| `refresh_token` | `text` | encrypted too; `NULL` when the provider issued none |
+| `expires_at` | `timestamptz` | when the access token expires, `NULL` when it does not |
+| `scopes` | `text` | what the user granted |
+| `broken_reason` | `text` | `NULL` while the connection works, otherwise a code clients translate |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM when a row is inserted; `updated_at` again when it is refreshed or breaks |
+
+The tokens never leave the back end: `Connection` leaves both out of its JSON.
+
+### How the tokens are encrypted
+
+`connections.Cipher` encrypts both tokens with AES-256-GCM and a random nonce, under `TOKEN_ENCRYPTION_KEY`, so a copy of the database without that key gives no access to anyone's account ([ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)). The user, the service and the column are authenticated with each token, so one copied to the row of another user is refused. `api` and `worker` refuse to start without a valid key.
+
+With another key, a token cannot be read: the run fails with an error that names `TOKEN_ENCRYPTION_KEY`, the connection is not marked as broken, and everything works again once the right key is back. Disconnecting still deletes the row, but logs that the token was not revoked.
+
+### Life of a connection
+
+A connector never reads a token here: `node.Input.Token` asks `connections.Tokens.Token` (`back/internal/connections/tokens.go`) for a valid one.
+
+| State | How a connection gets there | What a run gets |
+|---|---|---|
+| obtained | the user [connects the service](connecting-a-service.md) | the stored access token |
+| expired | `expires_at` is less than `expiryMargin` (1 minute) away | a refreshed token |
+| refreshed | the provider answered a new access token; it is saved, with its expiry and the new refresh token if the provider rotated it | the new access token |
+| broken | `broken_reason` holds one of the codes below | fails with `connections.ErrBlocked`, before its first node if the connection was already broken; the provider is not asked again |
+| revoked | the user disconnects the service: the row is deleted, then the token is revoked at the provider | fails with `connections.ErrBlocked` |
+
+| `broken_reason` | Cause |
+|---|---|
+| `connection.refresh_refused` | the provider answered a refresh with the error `invalid_grant` or, for GitHub, `bad_refresh_token`: the user revoked the access, or the refresh token expired |
+| `connection.expired` | the access token expired and the provider issued no refresh token; until that moment the token is used |
+| `connection.scopes_reduced` | the provider answered a refresh with fewer scopes than `scopes` held; the new tokens are kept, so that disconnecting revokes them |
+
+Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `defaultProviderTimeout` (5 s), or a service whose client id and secret are not set. The run fails and the next call tries again.
+
+- **Two refreshes at once:** a refresh locks the row (`SELECT … FOR UPDATE`), so the second one waits, at most 10 s, then reads the token the first one saved. A provider that rotates refresh tokens would refuse the second.
+- **Disconnecting during a refresh:** the deletion waits for the lock, then deletes and revokes the new tokens. A refresh only ever runs an `UPDATE`, so it cannot bring the connection back.
+- **The caller gives up during a refresh:** the new tokens are saved all the same, since the old refresh token may already be dead. A back end killed between the provider's answer and the save loses them: the next refresh is refused and the user must connect the service again.
+- **A connection whose provider gives no expiry** is never refreshed. A user who revokes it at the provider is not noticed here.
+
+`Store.Delete` deletes a connection and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). Connecting a service again goes through `Store.Save`, which replaces the tokens and clears `broken_reason`.
+
+### Observe it
+
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the nine columns, the primary key and the foreign key.
+- `TEST_DATABASE_URL=… go test -v ./internal/connections/` (from `back/`): a user lists only their own connections (`TestListReturnsTheConnectionsOfItsUserSortedByService`), a delete returns the connection once (`TestDeleteReturnsTheConnectionItDeletedThenNothing`, `TestSimultaneousDeletesReturnTheConnectionOnce`) and never another user's (`TestDeleteLeavesTheConnectionOfAnotherUser`), and no token is encoded (`TestAConnectionIsEncodedWithoutItsTokens`).
+- The same command shows the refresh: an expired token is refreshed and saved (`TestTokenOfAnExpiredConnectionIsRefreshedAndSaved`), eight simultaneous refreshes ask the provider once (`TestSimultaneousRefreshesAskTheProviderOnce`), each cause breaks the connection (`TestAConnectionThatCannotBeRefreshedIsMarkedBroken`), a temporary failure does not and shows no token (`TestATemporaryFailureBreaksNothingAndShowsNoToken`), a deletion wins over a refresh (`TestAConnectionDeletedDuringItsRefreshStaysDeleted`), the caller may give up (`TestARefreshIsSavedEvenWhenItsCallerGivesUp`), and a failed save logs no token (`TestAFailedSaveLogsNoToken`). It shows the encryption too: the table holds no token in clear (`TestTheTableHoldsNoTokenInClear`), and a token opens only in its place and with its key (`TestATokenOpensOnlyInItsPlaceAndWithItsKey`).
+- `TEST_DATABASE_URL=… go test -v -run TestAReactionGetsARefreshedToken ./internal/engine/`: a reaction runs with a refreshed token, then fails with the reason once the user revoked the access.
+- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/connections/`: a disconnection revokes the token once (`TestDisconnectRevokesAndDeletesOnce`), and one whose revocation fails deletes the row and logs the failure (`TestARevocationThatFailsIsLoggedAndDisconnectsAnyway`).
+
+## `authorizations`
+
+Owned by `back/internal/connections`. One row per user and service the user is [connecting](connecting-a-service.md), from `POST /api/connections` until the provider sends them back. Starting again replaces the row; one that is never finished stays, unusable, until the user starts again.
+
+| Column | Type | Holds |
+|---|---|---|
+| `user_id`, `service` | `uuid`, `text` | the primary key; `user_id` is a foreign key to [`users`](#users) (`ON DELETE CASCADE`) |
+| `state_hash` | `bytea` | the SHA-256 of the `state` sent to the provider, which is not stored |
+| `verifier` | `text` | the PKCE secret of the exchange, useless without the code of the provider |
+| `expires_at` | `timestamptz` | 10 minutes after the start (`authorizationLifetime`) |
+
+Observe it: `docker compose exec db psql -U area -d area -c '\d authorizations'` lists the five columns and the primary key.
+
 ## `workflows`
 
 Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON column, as n8n keeps a workflow ([n8n database structure](https://docs.n8n.io/hosting/databases/structure)).
@@ -9,36 +120,113 @@ Owned by `back/internal/workflows`. One row per workflow, its shape in one JSON 
 | Column | Type | Holds |
 |---|---|---|
 | `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
-| `user_id` | `uuid` | the owner; **not yet a foreign key**: the migration that creates the users table must add it |
+| `user_id` | `uuid` | the owner, a foreign key to [`users`](#users); deleting a user deletes their workflows (`ON DELETE CASCADE`) |
 | `name` | `text` | 1 to 100 characters, refused by the table otherwise (`CHECK`) |
 | `enabled` | `boolean` | `false` for a new workflow, until its user enables it |
 | `definition` | `jsonb` | the shape of the workflow, below |
-| `created_at`, `updated_at` | `timestamptz` | set by the database at insert |
+| `created_at`, `updated_at` | `timestamptz` | filled by GORM from the back end's clock when `Store.Create` inserts the row; `now()` is only the default of a row inserted without them |
 
-An index on `user_id` serves "the workflows of a user". `Store.Get` reads a workflow by its id **and** its owner, so another user's workflow answers `ErrNotFound` like a missing one.
+An index on `user_id` serves "the workflows of a user". Every operation of `workflows.Store` names the owner in its SQL, never only the id: `Get`, `Replace` and `SetEnabled` answer `ErrNotFound` for another user's workflow as for a missing one, `Delete` deletes nothing and succeeds, and `List` returns the owner's workflows only, oldest first (`created_at`, then `id`), with how many the owner has in all.
 
 ### The definition
 
-A trigger, the reactions that follow it, then at most one condition whose two branches end the workflow. The shape alone rules out a second trigger, a second or nested condition, and branches that merge. Each step has an `id`, which later steps reference as `{{ <id>.<key> }}`, the `type` of a registered node, and its `params`. The MVP workflow:
+A trigger, the reactions that follow it, then at most one condition whose two branches end the workflow. The shape alone rules out a chain that forks, a second condition field and branches that merge; the other rules, such as which kind of node each step may hold, are checked by `workflows.Validate` ([workflow model](workflow-model.md)). Each step has an `id`, which later steps reference as `{{ <id>.<key> }}`, the `type` of a registered node, and its `params`. The MVP workflow:
 
 ```json
 {
   "trigger": {"id": "trigger", "type": "github.pull_request_opened", "params": {"repository": "EwanCz/Area"}},
   "reactions": [],
   "condition": {
-    "id": "node_1", "type": "core.equals", "params": {"left": "{{ trigger.base_branch }}", "right": "main"},
+    "id": "node_1", "type": "core.condition", "params": {"left": "{{ trigger.base_branch }}", "operator": "equals", "right": "main"},
     "then": [
       {"id": "node_2", "type": "gmail.send_email", "params": {"to": "me@example.com", "subject": "{{ trigger.title }}"}},
-      {"id": "node_3", "type": "github.comment", "params": {"number": "{{ trigger.number }}", "text": "Thanks {{ trigger.author }}"}}
+      {"id": "node_3", "type": "github.comment_pull_request", "params": {"repository": "{{ trigger.repository }}", "number": "{{ trigger.number }}", "text": "Thanks @{{ trigger.author }}"}}
     ],
     "else": []
   }
 }
 ```
 
-The node types in this example are planned, not yet registered. The structural rules beyond the shape and the key references are not checked yet.
+`core.condition`, `github.pull_request_opened` and `github.comment_pull_request` are registered; `gmail.send_email` is planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d workflows'` lists the seven columns above.
-- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), and names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`).
+- `TEST_DATABASE_URL=… go test -v ./internal/workflows/` (from `back/`): a workflow with a trigger, five reactions and a condition with two branches is read back unchanged (`TestCreateThenGetReturnsTheSameWorkflow`), another user's workflow is not found (`TestGetAnswersNotFoundForAnotherUserAsForNothing`), names of 0 and 101 characters are refused while 1 and 100 are accepted (`TestNameIsOneToOneHundredCharacters`), and a workflow whose user does not exist is refused (`TestCreateRefusesAWorkflowOfAUserWhoDoesNotExist`). `List` pages the owner's workflows and no one else's, from a user without workflow to an offset past the last one (`TestListPagesTheWorkflowsOfItsUserOldestFirst`); `Replace`, `SetEnabled` and `Delete` change nothing of another user's workflow (`TestReplaceChangesOnlyTheWorkflowOfItsUser`, `TestSetEnabledChangesOnlyTheWorkflowOfItsUser`, `TestDeleteRemovesOnlyTheWorkflowOfItsUser`).
+
+## `events`
+
+Owned by `back/internal/events`. One row per occurrence a service reported.
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `service` | `text` | the service id, e.g. `github` |
+| `subscription` | `text` | where the service reports from; for GitHub, the id of the App installation, read in the signed body |
+| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
+| `type` | `text` | the type of the trigger it fires |
+| `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch`, `url`, `draft` |
+| `received_at` | `timestamptz` | set by the database at insert |
+
+`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. Events are not deleted yet; [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) plans 30 days.
+
+### Observe it
+
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the seven columns above and the unique constraint.
+- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.
+
+## `runs`
+
+Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. Nothing creates or executes a run in the product yet: `runs.Store.Create`, `Start` and `Finish` are ready for the worker, which is not written.
+
+| Column | Type | Holds |
+|---|---|---|
+| `id` | `uuid` | primary key, drawn by `gen_random_uuid()` |
+| `workflow_id` | `uuid` | the workflow, a foreign key to [`workflows`](#workflows); deleting a workflow deletes its runs (`ON DELETE CASCADE`) |
+| `user_id` | `uuid` | the owner of the workflow, a foreign key to [`users`](#users) (`ON DELETE CASCADE`) |
+| `event_id` | `uuid` | the event that started the run, a foreign key to [`events`](#events); `NULL` once that event is deleted (`ON DELETE SET NULL`) |
+| `trigger_data` | `jsonb` | the values the trigger published, copied from the event, so the history stays readable once the event is gone |
+| `status` | `text` | `queued`, `running`, `succeeded` or `failed` (`CHECK`); `Create` writes `queued` |
+| `error` | `text` | why a failed run failed; `NULL` otherwise |
+| `created_at` | `timestamptz` | set by the database at insert |
+| `started_at` | `timestamptz` | when the worker took the run; `NULL` while it is `queued`, and for a run that ended without starting |
+| `finished_at` | `timestamptz` | when the run ended; `NULL` until it is `succeeded` or `failed` |
+
+`(event_id, workflow_id)` is unique, so an event starts each workflow once however many times its `process-event` job runs ([ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)); two runs without an event never collide, since PostgreSQL never finds two `NULL` equal. `Create` writes the row and its `run-workflow` job in one transaction, and the job holds `{"run_id": …}` only: the worker will read the rest from this table, so no trigger data travels through the queue. `Get` and `List` name the owner in their SQL, an index on `(workflow_id, created_at DESC, id DESC)` serves the history, newest first, and an index on `user_id` serves the cascade from `users`. Clients read the runs with `GET /api/workflows/{id}/runs` and `GET /api/runs/{id}`, each with its steps from [`run_steps`](#run_steps), and every workflow route shows the newest run of the workflow as `lastRun` ([`openapi.yaml`](../../back/openapi.yaml)). `Latest` reads it for a whole page of workflows in one query.
+
+The worker is meant to call two methods, in this order (it does not yet):
+
+- `Start` moves a `queued` run to `running`, sets `started_at`, and returns the run. A run already `running` is returned as it is, its first `started_at` kept, so the job of a worker that stopped halfway can run it again. A run that ended is left unchanged and `Start` answers `runs.ErrEnded`, so the worker cannot execute it again.
+- `Finish` writes the status, the error and the steps of the run in one transaction. It changes only a run that is `queued` or `running`, and writes no step otherwise, so a job that runs twice cannot rewrite what the first end recorded.
+
+### Observe it
+
+- `TEST_DATABASE_URL=… go test -v ./internal/runs/` (from `back/`): a run is recorded `queued` with one `run-workflow` job holding its id alone, still `available` and never attempted (`TestCreateRecordsAQueuedRunAndQueuesItsJobWithoutExecutingIt`); the same event starts a workflow once (`TestCreateStartsAWorkflowOncePerEvent`) and every workflow it matches once each (`TestCreateStartsEveryWorkflowOfAnEvent`); when the job cannot be queued no run is kept, and when the run cannot be written no job is (`TestCreateWritesNeitherTheRunNorTheJobAlone`); a run keeps its trigger data after its event is deleted and goes with its workflow (`TestARunOutlivesItsEventButNotItsWorkflow`); `List` pages from 0 runs to an offset past the last one, newest first (`TestListPagesTheRunsNewestFirst`), and shows nothing of another user (`TestListShowsNoRunOfAnotherUser`, `TestGetOnlyFindsTheRunsOfItsUser`).
+- `TEST_DATABASE_URL=… go test -v -run 'Start|Latest' ./internal/runs/`: `Start` marks a queued run `running` once and keeps its first start time when called again (`TestStartMarksAQueuedRunRunningOnce`), leaves a run that ended as it is and answers `ErrEnded` (`TestStartLeavesAnEndedRunAsItIs`), and answers `ErrNotFound` for an unknown run (`TestStartAndFinishOfAnUnknownRun`); `Latest` gives the newest run of each workflow, the greater id first when two runs share their creation time, and nothing for a workflow that never ran nor for another user's (`TestLatestGivesTheNewestRunOfEachWorkflow`).
+- `docker compose exec db psql -U area -d area -c '\d runs'` lists the ten columns, the three foreign keys, and four indexes: `runs_pkey`, `runs_event_id_workflow_id_key`, `runs_user_id_idx` and `runs_workflow_id_created_at_idx`.
+- `TEST_DATABASE_URL=… go test -v ./cmd/api/internal/routes/runs/`: another user's run answers `404` `run.not_found` and the runs of their workflow `404` `workflow.not_found` (`TestAnotherUserSeesNeitherTheRunNorTheRunsOfTheWorkflow`); a workflow that never ran answers `{"items":[],"total":0}` (`TestListWorkflowRunsOfAWorkflowThatNeverRanIsEmpty`); a run that succeeded and one that failed at their second node show their steps, `startedAt` and `finishedAt` on both routes (`TestAnEndedRunShowsTheStepsItExecuted`).
+- `TEST_DATABASE_URL=… go test -v -run TestEveryRouteShowsTheNewestRunOfAWorkflow ./cmd/api/internal/routes/workflows/`: the list, `GET`, `PUT` and `PATCH` of a workflow show its newest run as `lastRun`, first `queued` then `failed`, and a workflow that never ran has no `lastRun`.
+
+## `run_steps`
+
+Owned by `back/internal/runs`. One row per step a run executed: the trigger, then each node that ran, the failing one included. A node that never ran has no row: the nodes after a failing one, and those of the branch the condition did not take. A run has no step until it ends.
+
+| Column | Type | Holds |
+|---|---|---|
+| `run_id` | `uuid` | the run, a foreign key to [`runs`](#runs) (`ON DELETE CASCADE`) |
+| `step_id` | `text` | the id of the step in the definition of the workflow (`node_1`) |
+| `position` | `integer` | the order the run executed its steps in, from 0, the trigger (`CHECK >= 0`) |
+| `type` | `text` | the node type, `<service>.<name>` |
+| `status` | `text` | `succeeded` or `failed` (`CHECK`) |
+| `params` | `jsonb` | the parameters the node received; `NULL` for the trigger |
+| `keys` | `jsonb` | the values the step published; `NULL` for a failed step |
+| `error` | `text` | why a failed step failed; `NULL` otherwise |
+
+`(run_id, step_id)` is the primary key, so a step is unique on (run, node) as [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) requires, and `(run_id, position)` is unique. `Finish` writes every row with `ON CONFLICT DO NOTHING`, so a step already recorded keeps its row. Today `Finish` records the steps once the run ends; marking each step done as it ends, and skipping the steps already done when a job runs again, is not written yet.
+
+No token is stored: a node gets its token through a function, never in its parameters. What a node published or answered can come from a third party, so `Finish` replaces the character U+0000, which PostgreSQL refuses, by U+FFFD (`node.WithoutNUL`) in the steps and the errors. A value JSON cannot hold (a `NaN`) never reaches `Finish`: the engine fails the node that publishes it ([running a workflow](workflow-model.md#running-a-workflow)).
+
+### Observe it
+
+- `TEST_DATABASE_URL=… go test -v -run Finish ./internal/runs/` (from `back/`): a run that succeeded, one that failed at its second node, one refused before any node (its trigger alone), and one that failed without a step are recorded with their status, error and steps in order (`TestFinishRecordsTheStepsOfTheRun`, which also feeds U+0000); a second `Finish` changes nothing and writes no step (`TestFinishKeepsWhatTheFirstEndRecorded`); a step recorded before keeps its row (`TestFinishKeepsAStepAlreadyRecorded`).
+- `docker compose exec db psql -U area -d area -c '\d run_steps'` lists the eight columns, the primary key `run_steps_pkey` on `(run_id, step_id)`, the unique `run_steps_run_id_position_key`, and the foreign key to `runs`.

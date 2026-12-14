@@ -41,9 +41,9 @@ Three questions, each with its options.
 
 ### Question 2 – How a duplicate event is recognized
 
-**Option 2A – The provider's id for the occurrence, under a unique constraint.** Each event carries an identity: the service subscription it came from and the provider's id (`X-GitHub-Delivery` for a GitHub webhook, the message id for a Gmail email). The events table refuses a second row with the same identity; the insert of a duplicate does nothing and no job is queued.
+**Option 2A – The provider's id for the occurrence, under a unique constraint.** Each event carries an identity: the service subscription it came from and the provider's id (`pull_request.id` read in the signed body for a GitHub pull request, since the `X-GitHub-Delivery` header is not signed; the message id for a Gmail email). The events table refuses a second row with the same identity; the insert of a duplicate does nothing and no job is queued.
 
-- Pros: the database enforces it, even with several API replicas receiving the same delivery at once; a redelivery is recognized by the id GitHub documents as kept.
+- Pros: the database enforces it, even with several API replicas receiving the same delivery at once; a redelivery carries the same body, so it is recognized.
 - Cons: every trigger must name the provider id it uses, and a provider that gives none needs a rule of its own.
 
 **Option 2B – A hash of the payload.** The identity is a hash of the event's body.
@@ -73,21 +73,21 @@ An event must be kept at least as long as a duplicate of it can arrive, and no l
 
 The facts above come from the provider documentation read on 2026-12-01, linked where quoted. No code exists yet. The trial is the test planned for the hooks: deliver the same webhook twice, run two overlapping polls, and check that each occurrence starts each matching workflow once; then kill the worker during a run and check that no finished step runs again. A result that contradicts this record reopens it.
 
-What the documentation read does not settle, to check when each connector is written: how long GitHub allows a redelivery (not stated on the pages read), and whether Gmail's send and GitHub's comment endpoints accept an idempotency key (none found).
+GitHub allows the redelivery of a delivery of the past 3 days ([redelivering webhooks](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks)). What the documentation read does not settle, to check when each connector is written: whether Gmail's send and GitHub's comment endpoints accept an idempotency key (none found).
 
 ## Decision
 
 **1B, 2A, 3B**, and events kept **30 days** (**provisional**), deleted by a scheduled job.
 
 - The API stores the event and enqueues one `process-event` job; the worker fans it out into runs. The webhook handler stays short and the matching lives only in the engine.
-- An event is identified by its subscription and the provider's occurrence id, under a unique constraint; a run is unique on (event, workflow), so a `process-event` job that runs twice creates no second run.
+- An event is identified by its service, its subscription and the provider's occurrence id, under a unique constraint (for GitHub, the subscription is the App installation); a run is unique on (event, workflow), so a `process-event` job that runs twice creates no second run.
 - A reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists.
 - The event and its `process-event` job must never be written apart: an event without its job is never processed, a job without its event fails. How depends on the queue:
   - **River** (jobs in PostgreSQL): the event and the job are inserted in one transaction. River allows it: "you can do so in a transaction with any other changes you're making" ([River, transactional enqueueing](https://riverqueue.com/docs/transactional-enqueueing)).
   - **A Redis queue** (Asynq or another): Redis cannot join a PostgreSQL transaction, so the job is first written to an `outbox` table in the same transaction as the event, and a relay moves it to Redis, then marks it sent (transactional outbox). A relay that crashes between the two sends the job again; this is harmless, since a `process-event` that runs twice creates no second run.
 - Uniqueness lives in PostgreSQL, never in the queue: a queue's own unique-job option (Asynq's is best-effort, see Context) may be used to save work, never relied on.
 
-30 days is longer than any redelivery window we expect, and short enough for an event's personal data; it is revised once the GitHub redelivery window is checked.
+30 days is longer than GitHub's 3-day redelivery window, and short enough for an event's personal data.
 
 ## Consequences
 
@@ -105,7 +105,7 @@ Harder:
 
 What the team must now respect:
 
-- The events table has a unique constraint on (subscription, provider occurrence id); a duplicate insert is not an error, and enqueues nothing.
+- The events table has a unique constraint on (service, subscription, provider occurrence id); a duplicate insert is not an error, and enqueues nothing.
 - A webhook handler verifies, stores the event and enqueues `process-event`, then answers; it never matches workflows nor runs a reaction.
 - A run is unique on (event, workflow); a step is unique on (run, node).
 - A poll advances its cursor (Gmail's `historyId`) only in the transaction that stores the events it found.
@@ -116,3 +116,5 @@ What the team must now respect:
 
 - 2026-12-01 – First draft: questions 1 to 4, from the documentation of GitHub, Gmail, Pub/Sub, Discord, River and Stripe; proposed to the team.
 - 2026-12-01 – Accepted by the team. The queue candidates are now River or a Redis queue: the Decision says how the event and its job are written together with each (one transaction, or an outbox), and that uniqueness never relies on the queue.
+- 2026-12-07 – Written for the webhook route: the unique constraint also holds the service; the GitHub subscription is the App installation; the redelivery window is checked (3 days).
+- 2026-12-13 – The table `run_steps` exists, its primary key on (run, node). `runs.Store.Finish` writes the steps when the run ends and keeps a step already recorded; marking each step done as it ends, and skipping it when a job runs again, waits for the worker. `TEST_DATABASE_URL=… go test -run TestFinishKeepsAStepAlreadyRecorded ./internal/runs/` (from `back/`) passes.

@@ -25,6 +25,7 @@ jobs:
     outputs:
       back: ${{ steps.filter.outputs.back }}
       web: ${{ steps.filter.outputs.web }}
+      stack: ${{ steps.filter.outputs.stack }}
     steps:
       - id: filter
         uses: dorny/paths-filter@v4
@@ -36,6 +37,16 @@ jobs:
             web:
               - 'front/web/**'
               - 'back/openapi.yaml'
+              - '.github/workflows/checks.yaml'
+            # What shapes the images; any other back-end or web change is built by its own job.
+            stack:
+              - 'compose.yaml'
+              - '.env.example'
+              - '**/Dockerfile'
+              - '**/.dockerignore'
+              - 'back/go.mod'
+              - 'back/go.sum'
+              - 'back/migrations/**'
               - '.github/workflows/checks.yaml'
 
   conventions:
@@ -133,6 +144,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26.x" # the minimum minor of back/go.mod, at its newest patch
+          check-latest: true # otherwise the patch preinstalled on the runner, which may lack security fixes
           cache-dependency-path: back/go.sum
       - name: Formatted with gofmt
         run: |
@@ -176,11 +188,29 @@ jobs:
           cache: npm
           cache-dependency-path: front/web/package-lock.json
       - run: npm ci
+      - name: No dependency with a high or critical vulnerability
+        run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm test
       - run: npm run build
       - name: Generated client matches openapi.yaml
         run: npm run generate && git diff --exit-code -- src/api/generated
+
+  stack:
+    name: docker stack
+    needs: changes
+    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.stack == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dockerfiles pass hadolint
+        run: git ls-files -z -- '*Dockerfile' | xargs -0 docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint
+      - name: The whole stack builds
+        # .env.example names every variable compose.yaml requires, so a missing one fails here too.
+        # Its secrets are empty on purpose; a build needs them set, not valid.
+        run: |
+          sed 's/=$/=placeholder/' .env.example > "$RUNNER_TEMP/stack.env"
+          docker compose --env-file "$RUNNER_TEMP/stack.env" build
 
   secrets:
     name: no secret committed
@@ -199,7 +229,7 @@ jobs:
 
   all-checks:
     name: all checks passed
-    needs: [changes, conventions, back, web, secrets]
+    needs: [changes, conventions, back, web, stack, secrets]
     if: always()
     runs-on: ubuntu-latest
     steps:

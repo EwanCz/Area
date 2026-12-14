@@ -45,7 +45,7 @@ func TestWorkerRefusesADatabaseThatWasNeverMigrated(t *testing.T) {
 func TestWorkerStartsOnAMigratedDatabaseAndStopsOnSIGTERM(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 
-	res := maintest.StartThenStop(t, "worker started", "DATABASE_URL="+url)
+	res := maintest.StartThenStop(t, "worker started", "DATABASE_URL="+url, "TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey)
 
 	if res.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", res.ExitCode, res.Output)

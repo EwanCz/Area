@@ -1,4 +1,11 @@
-h1:Gb20X6k/gFgBxJE5XdLwfTCtpR8MslVEKfynbPHunWk=
+h1:A0raZLqWkBRYzO2v509dEX+C7hb7IwzZ3NtplDgkj20=
 20261207132126_create_workflows.sql h1:Poyaf5nlxpO5act388W3VFbuPyqhuqUl7++2QuCipq0=
 20261207133705_river.sql h1:szyxe+thlFDLpgEZqhPhgBlz32vtAoUnwd8kDh3wCkA=
 20261207133706_river_pending.sql h1:p+Hx3FxaF70P9D1HO2dvehFlAMZLZHPy1PK+yuHb/q0=
+20261207174003_create_events.sql h1:s6VD61GXa7aX/q9RmVs4vEaiFlZzA35tS4CwR7jMaLI=
+20261208142405_create_users.sql h1:tgVLi3HA/IHaGkOvIbS1XDtzQ4opE8GtxvC2RFUfmDI=
+20261209151055_create_sessions.sql h1:nzwZ0qSn1h1HJJ/0gl3hWeHQ5t0gPRfvpafMIGdUqt0=
+20261210153125_create_connections.sql h1:nVx2HYVi/zZStD3ISkdyrtMBZl4q9vTA7TQpqEFjvvA=
+20261210183101_create_runs.sql h1:Wu+5ZXhOd6rWOqRK8HUHmDX+5HjUKPT3sD9EkUT+JkY=
+20261211124324_create_authorizations.sql h1:wo9/t/J6whmfe+e8XeWwuVdiiJfbf70tUGHZI2loY6o=
+20261213120000_add_steps_to_runs.sql h1:azkjGbE6LEiLLcZGjz8J+TZpqhOKZZLcoe47rW2Ikb8=

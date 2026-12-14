@@ -17,14 +17,22 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if _, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL")); err != nil {
+	db, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
 
 	// A broken node type stops the start-up rather than a user's run.
-	if _, err := connectors.Registry(); err != nil {
+	registry, err := connectors.Registry()
+	if err != nil {
 		slog.Error("node registry", "err", err)
+		os.Exit(1)
+	}
+
+	// The jobs of the queue will run this engine.
+	if _, err := newEngine(db, registry, os.Getenv); err != nil {
+		slog.Error("engine", "err", err)
 		os.Exit(1)
 	}
 

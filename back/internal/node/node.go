@@ -33,7 +33,34 @@ const (
 	TypeString  ParamType = "string"
 	TypeNumber  ParamType = "number"
 	TypeBoolean ParamType = "boolean"
+	// TypeAny accepts a string, a number or a boolean: the operands of a
+	// condition, whose type depends on what the user compares.
+	TypeAny ParamType = "any"
 )
+
+// Valid reports whether t is one of the declared parameter types.
+func (t ParamType) Valid() bool {
+	switch t {
+	case TypeString, TypeNumber, TypeBoolean, TypeAny:
+		return true
+	}
+	return false
+}
+
+// TypeOf returns the type of a value in the encoding/json types Values holds,
+// and false for any other Go type or nil. It never returns TypeAny, which
+// describes a parameter, not a value.
+func TypeOf(v any) (ParamType, bool) {
+	switch v.(type) {
+	case string:
+		return TypeString, true
+	case float64:
+		return TypeNumber, true
+	case bool:
+		return TypeBoolean, true
+	}
+	return "", false
+}
 
 // Param declares one parameter the user fills in the builder.
 type Param struct {
@@ -78,7 +105,7 @@ type Values map[string]any
 // Input is everything Execute may use. A node reads nothing else: no database,
 // no queue, no other node.
 type Input struct {
-	Params Values // resolved: no {{ }} reference left
+	Params Values // as the workflow stores them: (*run).resolve does not replace {{ }} references yet
 	HTTP   *http.Client
 	// Token returns a valid access token of the user for the node's service;
 	// nil when the service needs no credentials.
@@ -103,4 +130,12 @@ type Node interface {
 	Validate(params Values) []FieldError
 	// Execute does the node's work and returns the values of its published keys.
 	Execute(ctx context.Context, in Input) (Values, error)
+}
+
+// Matcher is implemented by a trigger whose parameters narrow the events that
+// start it: Matches reports whether the event data starts a workflow whose
+// trigger has params. A trigger without it is started by every event of its
+// type. It filters events; it never checks that the user may see them.
+type Matcher interface {
+	Matches(params, data Values) bool
 }
