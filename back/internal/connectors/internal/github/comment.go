@@ -52,7 +52,7 @@ func (CommentPullRequest) Validate(params node.Values) []node.FieldError {
 	errs := node.CheckParams(commentDefinition, params)
 	for _, c := range commentChecks {
 		v := params[c.param]
-		if node.Missing(params, c.param) || holdsReference(v) {
+		if s, isText := v.(string); node.Missing(params, c.param) || isText && node.HasReference(s) {
 			continue // CheckParams reports a missing required one
 		}
 		if err := c.check(v); err != nil {
@@ -70,13 +70,6 @@ var commentChecks = []struct {
 	{paramRepository, func(v any) error { _, err := repository(v); return err }},
 	{paramNumber, func(v any) error { _, err := pullNumber(v); return err }},
 	{paramText, func(v any) error { _, err := text(v); return err }},
-}
-
-// holdsReference reports whether v is a text holding a {{ }} reference, whose
-// value is known only when the run starts.
-func holdsReference(v any) bool {
-	s, ok := v.(string)
-	return ok && strings.Contains(s, "{{")
 }
 
 // Execute posts the comment and publishes the address of its page. A value

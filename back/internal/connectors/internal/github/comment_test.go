@@ -228,6 +228,7 @@ func TestCommentRefusesWhatGitHubCannotHave(t *testing.T) {
 		{"number 0", "number", 0.0},
 		{"a negative number", "number", -1.0},
 		{"a fraction", "number", 1.5},
+		{"an unclosed reference", "number", "{{ trigger.number"},
 		{"one past the largest number", "number", 2147483648.0},
 		{"a number as words", "number", "twelve"},
 		{"a boolean number", "number", true},
