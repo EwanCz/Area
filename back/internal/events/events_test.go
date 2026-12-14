@@ -2,10 +2,12 @@ package events_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -220,5 +222,100 @@ func TestTheSameMessageUnderTwoKeysIsTwoEvents(t *testing.T) {
 	// The same message polled again under either key stores nothing more.
 	if created, err := store.SaveAll(t.Context(), list, nil); err != nil || created != 0 {
 		t.Errorf("SaveAll of the same two = %d, %v, want 0 new", created, err)
+	}
+}
+
+// receivedAt stores an event and sets the time it was received.
+func receivedAt(t *testing.T, store *events.Store, db *gorm.DB, id string, at time.Time) {
+	t.Helper()
+	e := delivery("42", id)
+	if _, err := store.Save(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE events SET received_at = ? WHERE id = ?", at, e.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// remaining returns the provider ids of the events still stored, sorted.
+func remaining(t *testing.T, db *gorm.DB) []string {
+	t.Helper()
+	var ids []string
+	if err := db.Raw("SELECT provider_id FROM events ORDER BY provider_id").Scan(&ids).Error; err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+func TestDeleteBeforeKeepsTheEventReceivedAtTheCutoffAndDeletesTheOnesBefore(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	cutoff := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	receivedAt(t, store, db, "a-long-ago", cutoff.AddDate(-1, 0, 0))
+	receivedAt(t, store, db, "b-just-before", cutoff.Add(-time.Microsecond)) // the finest time PostgreSQL keeps
+	receivedAt(t, store, db, "c-at-the-cutoff", cutoff)
+	receivedAt(t, store, db, "d-just-after", cutoff.Add(time.Microsecond))
+
+	n, err := store.DeleteBefore(t.Context(), cutoff)
+
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteBefore = %d, %v, want 2, nil", n, err)
+	}
+	if got, want := remaining(t, db), []string{"c-at-the-cutoff", "d-just-after"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("events left = %v, want %v", got, want)
+	}
+}
+
+func TestDeleteBeforeOnNoEventDeletesNothing(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	if n, err := store.DeleteBefore(t.Context(), time.Now()); err != nil || n != 0 {
+		t.Fatalf("DeleteBefore on an empty table = %d, %v, want 0, nil", n, err)
+	}
+}
+
+// One batch holds events.DeleteBatch events: a backlog of exactly one batch
+// and of one batch plus one are the two sizes where a loop that stops too
+// early or too late is wrong.
+func TestDeleteBeforeDeletesABacklogOfOneBatchAndOfOneBatchPlusOne(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{events.DeleteBatch, events.DeleteBatch + 1} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			t.Parallel()
+			store, db := newStore(t)
+			old := time.Now().Add(-time.Hour)
+			err := db.Exec(`INSERT INTO events (service, subscription, provider_id, type, data, received_at)
+				SELECT 'github', '42', 'old-' || n, 'github.pull_request_opened', '{}', ? FROM generate_series(1, ?) n`, old, size).Error
+			if err != nil {
+				t.Fatal(err)
+			}
+			receivedAt(t, store, db, "recent", time.Now())
+
+			n, err := store.DeleteBefore(t.Context(), time.Now().Add(-time.Minute))
+
+			if err != nil || n != int64(size) {
+				t.Fatalf("DeleteBefore = %d, %v, want %d, nil", n, err, size)
+			}
+			if got := remaining(t, db); !reflect.DeepEqual(got, []string{"recent"}) {
+				t.Fatalf("events left = %v, want only the recent one", got)
+			}
+		})
+	}
+}
+
+// The unique constraint is what recognises a delivery arriving again: once the
+// event is gone, the same occurrence is a new one. The retention is longer
+// than the time a provider redelivers, which is why this is acceptable.
+func TestAnOccurrenceReceivedAfterItsEventWasDeletedIsStoredAgain(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	receivedAt(t, store, db, "a", time.Now().Add(-time.Hour))
+	if _, err := store.DeleteBefore(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if created, err := store.Save(t.Context(), delivery("42", "a")); err != nil || !created {
+		t.Fatalf("Save after the purge = %v, %v, want true, nil", created, err)
 	}
 }

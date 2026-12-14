@@ -37,6 +37,13 @@ type ProcessArgs struct {
 // Kind names the job in the queue.
 func (ProcessArgs) Kind() string { return "process-event" }
 
+// PurgeArgs is the job that deletes the events kept long enough. It carries
+// nothing: the retention is read by the worker that runs it.
+type PurgeArgs struct{}
+
+// Kind names the job in the queue.
+func (PurgeArgs) Kind() string { return "purge-events" }
+
 // Store writes the table events.
 type Store struct {
 	db    *gorm.DB
@@ -115,4 +122,30 @@ func (s *Store) Get(ctx context.Context, id uuid.UUID) (Event, error) {
 		return Event{}, fmt.Errorf("reading an event: %w", err)
 	}
 	return e, nil
+}
+
+// DeleteBatch is how many events one DELETE removes: a purge of a large
+// backlog is many short statements, never one that holds the table.
+const DeleteBatch = 1000
+
+// DeleteBefore deletes the events received strictly before cutoff, in batches
+// of DeleteBatch, and returns how many it deleted. An event received exactly
+// at cutoff stays. The runs an event started are kept, with no event
+// (runs.event_id is set to null). On an error or a cancelled ctx it returns
+// the number deleted so far: each batch is committed, so a later call carries
+// on from there.
+func (s *Store) DeleteBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	var total int64
+	for {
+		res := s.db.WithContext(ctx).Exec(
+			"DELETE FROM events WHERE id IN (SELECT id FROM events WHERE received_at < ? ORDER BY received_at LIMIT ?)",
+			cutoff, DeleteBatch)
+		if res.Error != nil {
+			return total, fmt.Errorf("deleting old events: %w", res.Error)
+		}
+		total += res.RowsAffected
+		if res.RowsAffected < DeleteBatch {
+			return total, nil
+		}
+	}
 }

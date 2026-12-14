@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/riverqueue/river"
 
@@ -33,6 +34,12 @@ func main() {
 	concurrency, err := readConcurrency(os.Getenv)
 	if err != nil {
 		slog.Error("queue concurrency", "err", err)
+		os.Exit(1)
+	}
+
+	retention, err := readRetention(os.Getenv)
+	if err != nil {
+		slog.Error("events retention", "err", err)
 		os.Exit(1)
 	}
 
@@ -86,7 +93,10 @@ func main() {
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
 	})
-	client, pool, err := newQueue(ctx, dbURL, workers, timeouts, concurrency)
+	river.AddWorker(workers, &purgeWorker{
+		events: eventStore, retention: retention, now: time.Now, logger: slog.Default(),
+	})
+	client, pool, err := newQueue(ctx, dbURL, workers, timeouts, concurrency, purgeJob())
 	if err != nil {
 		slog.Error("queue", "err", err)
 		os.Exit(1)
@@ -99,7 +109,7 @@ func main() {
 		slog.Error("queue", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("worker started", "concurrency", concurrency)
+	slog.Info("worker started", "concurrency", concurrency, "event_retention", retention)
 	<-client.Stopped()
 	slog.Info("worker stopped")
 }
