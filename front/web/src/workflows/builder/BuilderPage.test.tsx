@@ -247,6 +247,29 @@ describe('BuilderPage', () => {
     expect(requestsOf(server).filter((r) => r === 'POST /api/workflows')).toHaveLength(1)
   })
 
+  it('announces a refusal that only names parameters, where a screen reader hears it', async () => {
+    const user = userEvent.setup()
+    builder({
+      'POST /api/workflows': () =>
+        problem(422, 'workflow.invalid', { errors: [{ step: 'node_1', field: 'to', detail: 'is required' }] }),
+    })
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Add a step')
+    await choose(user, 'Send an email')
+    // The region is there before the answer: a region that appears with its text is not always read.
+    const news = screen.getByRole('status')
+    expect(news).toBeEmptyDOMElement()
+    await press(user, 'Save')
+
+    await waitFor(() =>
+      expect(news).toHaveTextContent('The server refuses the workflow: 1 error is marked where it applies.'),
+    )
+    await type(user, 'to (required)', 'me@example.com')
+    expect(news).toBeEmptyDOMElement()
+  })
+
   it('opens a workflow, and saves it in place', async () => {
     const user = userEvent.setup()
     const stored = workflow({ id: 'w1', name: 'PR to main', definition: mvpDefinition })
@@ -322,7 +345,7 @@ describe('BuilderPage', () => {
     document.body.innerHTML = ''
     const back = renderApp('/services?service=gmail')
 
-    expect(await screen.findByText('Gmail is connected.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Gmail is connected.'))
     expect(back.state.location.pathname).toBe('/workflows/new')
     expect(screen.getByRole('button', { name: 'Send an email' })).toBeInTheDocument()
     await press(user, 'Send an email')

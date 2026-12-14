@@ -14,6 +14,7 @@ import { FormField } from '../../components/FormField'
 import { LoadState } from '../../components/LoadState'
 import { Button } from '../../components/ui/button'
 import { together } from '../../lib/together'
+import { cn } from '../../lib/utils'
 import { ProviderFailure } from '../../services/ProviderFailure'
 import { providerReturn } from '../../services/providerReturn'
 import { useCatalog } from '../catalog'
@@ -188,7 +189,15 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
   const nameRefused = refused.filter((f) => f.step === undefined && f.field === 'name')
   // What names no step of the draft, nor the name, is about the whole workflow.
   const general = refused.filter((f) => !(f.step !== undefined && steps.has(f.step)) && !nameRefused.includes(f))
+  const marked = refused.length - general.length
   const back = providerReturn(params, about.data?.services, connections)
+  // What is marked on a step or a field is not announced there: it is here.
+  let news = ''
+  if (marked > 0) {
+    news = t('builder.errors.summary', { count: marked })
+  } else if (back.connected !== undefined) {
+    news = t('services.connected', { name: back.connected })
+  }
 
   return (
     <BuilderContext value={builder}>
@@ -223,8 +232,9 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
             </Button>
           </div>
         </div>
-        <div className="space-y-2 px-6 empty:hidden [&>*]:mt-3">
-          {back.connected !== undefined && <output className="block text-sm">{t('services.connected', { name: back.connected })}</output>}
+        <div className="space-y-2 px-6 [&>*]:mt-3">
+          {/* Always there, so that a screen reader announces what appears in it. */}
+          <output className={cn('block text-sm empty:sr-only', marked > 0 && 'text-destructive')}>{news}</output>
           <ProviderFailure failed={back.failed} />
           <ErrorMessage error={failure} />
           {general.length > 0 && (

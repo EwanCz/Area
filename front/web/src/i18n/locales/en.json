@@ -278,7 +278,9 @@
       "step": "The server refuses this step:",
       "field": "The server refuses this parameter:",
       "count_one": "{{count}} error",
-      "count_other": "{{count}} errors"
+      "count_other": "{{count}} errors",
+      "summary_one": "The server refuses the workflow: {{count}} error is marked where it applies.",
+      "summary_other": "The server refuses the workflow: {{count}} errors are marked where they apply."
     },
     "flow": {
       "nodeDescription": "Each step is a group of buttons: Tab moves from one to the next.",

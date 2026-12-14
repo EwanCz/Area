@@ -278,7 +278,9 @@
       "step": "Le serveur refuse cette étape :",
       "field": "Le serveur refuse ce paramètre :",
       "count_one": "{{count}} erreur",
-      "count_other": "{{count}} erreurs"
+      "count_other": "{{count}} erreurs",
+      "summary_one": "Le serveur refuse le workflow : {{count}} erreur est signalée là où elle s'applique.",
+      "summary_other": "Le serveur refuse le workflow : {{count}} erreurs sont signalées là où elles s'appliquent."
     },
     "flow": {
       "nodeDescription": "Chaque étape est un groupe de boutons : Tab passe de l'une à la suivante.",
