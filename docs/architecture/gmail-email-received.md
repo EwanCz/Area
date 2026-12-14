@@ -2,9 +2,9 @@
 
 The trigger `gmail.email_received` starts a workflow when a new email that matches a Gmail search arrives in the user's mailbox. It is the node `gmail.EmailReceived` (`back/internal/connectors/internal/gmail/email_received.go`), found by polling (`node.DetectionPolling`): it implements `node.Poller`, which asks Gmail's [`users.messages.list`](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) and `users.messages.get` with the user's access token. The choice of a search and a date cursor is [ADR 0011](../decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md).
 
-**Not yet usable in a workflow.** The trigger is not registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` does not list it, and no scheduler job calls `Poll` yet. What exists is the node and its tests, run against a fake Gmail; it has never been run against a real mailbox (ADR 0011, "How to observe it").
+It is registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` lists it under the service `gmail`. It has never been run against a real mailbox (ADR 0011, "How to observe it"): everything below is observed against a fake Gmail.
 
-Observe what exists, from `back/`: `go test -v -count=1 -run 'EmailReceived|Watch|Poll' ./internal/connectors/internal/gmail/` prints 17 lines `--- PASS`, from `TestEmailReceivedKeepsTheNodeContract` to `TestPollCutsAndCleansWhatAThirdPartyWrote`, then `ok`.
+Observe the node, from `back/`: `go test -v -count=1 -run 'EmailReceived|Watch|Poll' ./internal/connectors/internal/gmail/` prints 17 lines `--- PASS`, from `TestEmailReceivedKeepsTheNodeContract` to `TestPollCutsAndCleansWhatAThirdPartyWrote`, then `ok`. Observe the registration: `go test -v -count=1 -run TestRegistryHoldsTheGmailTriggerThatIsPolled ./internal/connectors/` prints `--- PASS`.
 
 ## Parameter and keys
 
@@ -60,9 +60,37 @@ A poll that fails returns the error and **nothing it found**, so the caller keep
 
 Observe it: `TestPollFailsOnAnyOtherAnswerAndReturnsNothingFound`, `TestPollKeepsABlockedConnectionVisibleAndCallsNothing`, `TestEmailReceivedIsNeverExecuted`.
 
+## How a poll is queued and stored
+
+Three parts, each in its own process ([ADR 0011](../decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md)):
+
+1. **Enabling** a workflow whose trigger is a `node.Poller` records its key in [`workflow_watches`](persistence-model.md#workflow_watches) and creates the cursor of the key in [`poll_cursors`](persistence-model.md#poll_cursors), set to that moment, unless another workflow already watches the key. No email older than the enabling starts the workflow.
+2. **The scheduler** (`back/cmd/scheduler`) queues one `poll` job per key of `poll_cursors` every `POLL_PERIOD` (60 s by default, **provisional**). A job still waiting, running or retrying for a key is not queued twice, and a poll is tried once: when it fails, the next period queues it again.
+3. **The worker** works the job (`pollWorker`, `back/cmd/worker/poll.go`). It reads the cursor, then polls with the token of the oldest enabled workflow that watches the key; an owner whose connection is broken, or whose token now reaches another account (`ErrWatchChanged`), is passed over for the next one (20 at most). When no owner can poll, nothing is stored and the cursor stays. The occurrences become `events` (one per message id, subscription and resource set to the key) and their `process-event` jobs, and the cursor moves, **in one transaction**: a poll that fails or is cut stores nothing and moves nothing.
+
+The cursor moves only when the poll read everything it found (`PollResult.Complete`), to the start of the poll less 5 minutes (`cursorMargin`, **provisional**), and never backwards. The next poll then reads the last 5 minutes again, which stores nothing twice: the events are unique by message id. So an email whose date is a little older than the poll that could have seen it is still found.
+
+Timeline of a new email, at worst: it arrives just after a poll read the mailbox (t=0); the scheduler queues the next poll at t=60 s; the worker takes the job at once if it is free, then calls Gmail (up to 4 minutes for the whole poll, `pollBudget`); its `process-event` job then starts the runs. The detection delay is therefore about 60 s plus the time of the poll, plus the wait in the queue when the workers are busy.
+
+What a poll found is a third party's text and is never logged.
+
+Observe it, with a database (`TEST_DATABASE_URL=…`, from `back/`):
+
+| Claim | Test |
+|---|---|
+| Each message found is one event with its job; the cursor moves to the start less 5 minutes | `go test -v -run TestAPollStoresWhatItFoundOnceAndMovesTheCursorToItsStartLessFiveMinutes ./cmd/worker/` |
+| The same emails polled twice are stored once | `TestTwoPollsOfTheSameEmailsStoreThemOnce` |
+| A poll that found nothing still moves the cursor | `TestAPollThatFoundNothingStillMovesTheCursor` |
+| A poll stopped at its bound stores what it read and keeps the cursor | `TestAPollStoppedAtItsBoundStoresWhatItReadAndKeepsTheCursor` |
+| A failed poll stores nothing and keeps the cursor | `TestAPollThatFailsStoresNothingAndKeepsTheCursor`; the transaction itself: `TestSaveAllWritesNothingWhenAfterFails` (`./internal/events/`) |
+| A broken connection or another account passes to the next owner | `TestAnOwnerWhoseConnectionIsBrokenIsPassedOverForTheNextOne`, `TestAnOwnerWhoseTokenReachesAnotherAccountIsPassedOverAndNothingIsStoredWhenAllAre` |
+| What was found is never logged | `TestWhatAPollFoundIsNeverLogged` |
+| The scheduler queues one job per key until the poll ends | `go test -v -run TestTicksQueueOnePollPerWatchedKeyUntilItEnds ./cmd/scheduler/`; `POLL_PERIOD` is read by `TestReadPollPeriod` |
+| Enabling creates the cursor and disabling deletes it | `go test -v -run TestEnablingAWorkflowWhoseTriggerIsPolledCreatesTheCursorOfItsKey ./cmd/api/internal/routes/workflows/` |
+
 ## What is not done yet
 
-- The trigger is not registered, so no workflow can use it; `about.json` is unchanged.
-- The scheduler job that calls `Poll`, the `poll_cursors` table and the cursor that advances with the stored events (ADR 0011) are not built.
-- How the clients show a poll stopped by `ErrWatchChanged` is not decided.
-- No run against a real mailbox: what `after:` compares, whether the metadata format returns `from`, `subject`, `date` and the snippet, and the order of the results are still read from Google's documentation.
+- No run against a real mailbox: what `after:` compares, whether the metadata format returns `from`, `subject`, `date` and the snippet, the order of the results, and the 5-minute margin are still read from Google's documentation.
+- How the clients show a poll stopped by `ErrWatchChanged` is not decided: the worker logs it (`no owner could poll`, with the counts) and keeps the cursor, but no screen shows it.
+- Two users who watch the same account and the same search share one key, so one poll serves both; it uses the token of the first owner whose connection works.
+- One poll reads at most 1,000 messages (10 pages of 100); with more matches since the cursor, it never completes (accepted in ADR 0011).

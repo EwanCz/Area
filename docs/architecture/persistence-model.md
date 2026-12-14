@@ -147,7 +147,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-`core.condition`, `github.pull_request_opened` and `github.comment_pull_request` are registered; `gmail.send_email` is registered too. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition`, `github.pull_request_opened` and `github.comment_pull_request` are registered; `gmail.send_email` and `gmail.email_received` are registered too. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
@@ -172,6 +172,24 @@ Owned by `back/internal/workflows`. One row per enabled workflow whose trigger w
 
 - `docker compose exec db psql -U area -d area -c '\d workflow_watches'` lists the five columns above and the index `workflow_watches_resource_idx`.
 - `TEST_DATABASE_URL=… go test -v -run 'Watching|Enable|Disable|Rebinds|DeletingAnEnabled|WrittenSince' ./internal/workflows/` (from `back/`): `Enable` then `Disable` adds then removes the row (`TestEnableRecordsWhatTheWorkflowWatchesAndDisableRemovesIt`); two users' workflows on one resource, and one recorded under another installation, are all found, while another resource, service or trigger type and a disabled workflow with a stale row are not (`TestWatchingFindsEveryWorkflowOfTheResourceAndNoOther`); `Enable` and `Replace` of a workflow written since it was read answer `ErrChanged` and write nothing (`TestAWriteAfterACheckRefusesAWorkflowWrittenSince`); a `Replace` rebinds an enabled workflow (`TestReplaceRebindsAnEnabledWorkflow`); deleting the workflow deletes the row (`TestDeletingAnEnabledWorkflowDeletesWhatItWatches`).
+
+## `poll_cursors`
+
+Owned by `back/internal/polls`. One row per key that an enabled workflow watches by polling: for `gmail.email_received`, the Gmail account and the search ([Gmail: a new email matches a search](gmail-email-received.md#what-an-enabled-workflow-watches)). The row says from when the poll of that key reads ([decision 0011](../decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md)).
+
+| Column | Type | Holds |
+|---|---|---|
+| `service` | `text` | the service of the trigger, e.g. `gmail`; with `subscription`, the primary key |
+| `subscription` | `text` | the key of the poll, as [`workflow_watches`](#workflow_watches) records it |
+| `since` | `timestamptz` | the date the next poll reads from; it only moves forward |
+
+Enabling a workflow whose trigger is polled creates the row at that moment (`now()`), unless another workflow already watches the key, so no email older than the enabling starts it. Disabling, deleting or changing the watch of the last workflow that watches a key deletes the row, in the same transaction. A poll moves `since` in the transaction that stores the events it found, never before ([`events`](#events)).
+
+### Observe it
+
+- `\d poll_cursors` on a database that holds the migration `20261214160000_create_poll_cursors.sql` lists `service`, `subscription` and `since`, all `not null`, and the index `poll_cursors_pkey` on (`service`, `subscription`).
+- `TEST_DATABASE_URL=… go test -v -run 'Cursor|WatchingKey|NotPolled' ./internal/workflows/` (from `back/`): the row exists while a workflow watches the key and goes with the last one (`TestTheCursorOfAPolledKeyLivesAsLongAsAWorkflowWatchesIt`), follows a changed watch (`TestChangingWhatAPolledWorkflowWatchesMovesItsCursor`), and a webhook trigger creates none (`TestAWatchThatIsNotPolledCreatesNoCursor`).
+- `go test -v ./internal/polls/`: `since` never goes back (`TestAdvanceMovesACursorForwardOnly`, an earlier date and the same date change nothing).
 
 ## `events`
 

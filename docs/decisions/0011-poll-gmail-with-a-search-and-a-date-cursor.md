@@ -95,7 +95,7 @@ River stays the queue in both options.
 - A poll costs 5 units a minute per key, so a user with ten different searches spends 50 of the 6,000 units a minute; each email found adds 20.
 - A quota answer (`403` or `429`), a timeout or a `5xx` leaves the cursor where it was and the poll is tried again; the connection is marked broken only when Google answers `invalid_grant`, as for the token refresh ([life of a connection](../architecture/persistence-model.md#life-of-a-connection)).
 - The poll is a job like any other: it runs in the worker, so its timeout, its capacity and its resume after a stop are those of ENG-ASYNC.
-- Pages that still say otherwise, to correct with the code: the `historyId` cursor in ADR 0003, "Pub/Sub push" in [`eng-ext.md`](../catalog/eng-ext.md), "planned, not yet registered" for `gmail.send_email` and "Not built" for the scheduler in the architecture pages, and `429` alone for the sending quota in [`gmail-send-email.md`](../architecture/gmail-send-email.md).
+- Pages that said otherwise were corrected with the code: the `historyId` cursor in ADR 0003, "Pub/Sub push" in [`eng-ext.md`](../catalog/eng-ext.md), "planned, not yet registered" for `gmail.send_email` and "Not built" for the scheduler in the architecture pages, and `429` alone for the sending quota in [`gmail-send-email.md`](../architecture/gmail-send-email.md).
 
 ### Decided after the first draft
 
@@ -108,18 +108,19 @@ River stays the queue in both options.
 
 ## How to observe it
 
-The trigger node and its poll are built and tested against a fake Gmail ([page](../architecture/gmail-email-received.md)); the cursor table, the scheduler and the real-mailbox trial are not. What must be shown, and is planned with the rest of the code of ARE-130:
+The trigger node, the cursor table, the `poll` job and the scheduler are built and tested against a fake Gmail ([page](../architecture/gmail-email-received.md#how-a-poll-is-queued-and-stored)); the real-mailbox trial is not run. What is shown, and how:
 
-| Claim | Planned demonstration |
+| Claim | Demonstration |
 |---|---|
-| `history.list` has no search, `messages.list` finds by `q` and `after:` | the trial below, on a real mailbox |
-| A poll finds one new matching email once, and the same email twice is one event | a test against a fake Gmail that serves a message on two polls, with PostgreSQL |
-| Two searches of one user that match one email give two events | a test with two keys and one message id |
-| A quota error leaves the cursor in place | a test against a fake Gmail answering `403` then `200` |
-| The scheduler queues one `poll` job per due key | a test with two schedulers started on one database |
+| `history.list` has no search, `messages.list` finds by `q` and `after:` | the trial below, on a real mailbox: **not run yet** |
+| A poll finds one new matching email once, and the same email twice is one event | `TestTwoPollsOfTheSameEmailsStoreThemOnce` (`./cmd/worker/`), with PostgreSQL and a fake poller; the search itself: `TestPollSearchesTheQueryInParenthesesAfterTheCursorAndReadsEachMessage` (`./internal/connectors/internal/gmail/`) |
+| Two searches of one user that match one email give two events | the two keys differ: `TestWatchGivesOneKeyToTwoSpellingsOfASearchAndTwoToTwoSearches`; the unique key of the events holds the key: not yet a test with one message id under two keys |
+| A failed poll leaves the cursor in place | `TestAPollThatFailsStoresNothingAndKeepsTheCursor` (a `503` answer; a `403` or `429` is the same path, one error of the service) |
+| The scheduler queues one `poll` job per due key | `TestTicksQueueOnePollPerWatchedKeyUntilItEnds` (`./cmd/scheduler/`): not yet a test with two schedulers on one database, since the uniqueness is the queue's |
 
 **The trial that decides the open values** (to run before the code is written): on a real mailbox, with the token of a test user, send an email to it, then read `GET /gmail/v1/users/me/messages?q=<search> after:<seconds>` and `messages.get?format=metadata` for the same message; write down what `after:` compares (send an email dated in the past), whether the metadata format returns `from`, `subject`, `date` and the snippet, and the order of the results.
 
 ## Revisions
 
+- 2026-12-14 – Built: the table `poll_cursors`, the `poll` job in the worker, the scheduler and the registration of `gmail.email_received`. The cursor of a completed poll is its start less 5 minutes (**provisional**), a poll is tried once and queued again by the next period, and the poll uses the token of the first owner of a key whose connection works.
 - 2026-12-14 – Both open cases decided with the team: the cursor stays when the bound of pages is reached, and a poll stops when the account of the token is not the one recorded.
