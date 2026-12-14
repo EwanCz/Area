@@ -84,14 +84,14 @@ River stays the queue in both options.
 - **Search and date.** A poll asks `messages.list` for `q = "<the user's search> after:<cursor in seconds>"`, reads every page up to a bound, reads each new message with `messages.get` in the `metadata` format, and stores one event per message, with the Gmail message id as provider id. `full` is never used: it costs three times as much.
 - **One poll per (user, Gmail account, normalised search).** The subscription and the resource of the event are that key; the account is the address Gmail gives for the token of the connection. Enabling the workflow records it in `workflow_watches` and creates the cursor at that time, so no older email starts anything. The cursor lives in `poll_cursors`, and a poll advances it only in the transaction that stores its events (ADR 0003).
 - **The scheduler queues the polls.** It runs as its own process, one instance, and inserts one unique `poll` job per key, so two polls of one key do not pile up; the unique key of the events remains what guarantees one run per email.
-- **Provisional values:** one poll per key every 60 seconds, set by a variable; 10 pages of 100 messages at most per poll; the cursor starts a few minutes before the poll that reads it, so an email whose date is slightly older than the last poll is still found (the exact margin is fixed by the trial below). A quota error never moves the cursor.
+- **Provisional values:** one poll per key every 60 seconds, set by a variable; 10 pages of 100 messages at most per poll; the cursor starts a few minutes before the poll that reads it, so an email whose date is slightly older than the last poll is still found (5 minutes; the trial below did not measure the delay between a delivery and the search finding it, so the margin stays a guess). A quota error never moves the cursor.
 - **Scopes.** `gmail.send` and `gmail.readonly`, as already requested (`gmail.Scopes`): `gmail.metadata` refuses the search, and `gmail.readonly` is the narrowest scope that allows it.
 - **The data of an event** (`from`, `subject`, `snippet`, `date`, `message_id`) is the text of a third party. It is stored like every event, for 30 days, and never logged.
 
 ## Consequences
 
 - Detection takes up to the poll period plus the wait in the queue plus one call of at most 15 seconds (the limit proposed for every third-party call in the pull request that adds the shared HTTP client, not merged yet); the timeline is written with the code and the page that describes it.
-- An email found before the cursor's margin is never started; an email older than that margin whose `Date` is in the past is missed. The trial below says what `after:` compares.
+- An email found before the cursor's margin is never started; a `Date` header in the past hides nothing, since `after:` compares the delivery time (trial below).
 - A poll costs 5 units a minute per key, so a user with ten different searches spends 50 of the 6,000 units a minute; each email found adds 20.
 - A quota answer (`403` or `429`), a timeout or a `5xx` leaves the cursor where it was and the poll is tried again; the connection is marked broken only when Google answers `invalid_grant`, as for the token refresh ([life of a connection](../architecture/persistence-model.md#life-of-a-connection)).
 - The poll is a job like any other: it runs in the worker, so its timeout, its capacity and its resume after a stop are those of ENG-ASYNC.
@@ -108,17 +108,38 @@ River stays the queue in both options.
 
 ## How to observe it
 
-The trigger node, the cursor table, the `poll` job and the scheduler are built and tested against a fake Gmail ([page](../architecture/gmail-email-received.md#how-a-poll-is-queued-and-stored)); the real-mailbox trial is not run. What is shown, and how:
+The trigger node, the cursor table, the `poll` job and the scheduler are built and tested against a fake Gmail ([page](../architecture/gmail-email-received.md#how-a-poll-is-queued-and-stored)); the trial on a real mailbox was run on 2026-12-14 (below). What is shown, and how:
 
 | Claim | Demonstration |
 |---|---|
-| `history.list` has no search, `messages.list` finds by `q` and `after:` | the trial below, on a real mailbox: **not run yet** |
+| `history.list` has no search, `messages.list` finds by `q` and `after:` | the trial below, run on a real mailbox: `TestEmailReceivedAgainstARealMailbox` |
 | A poll finds one new matching email once, and the same email twice is one event | `TestTwoPollsOfTheSameEmailsStoreThemOnce` (`./cmd/worker/`), with PostgreSQL and a fake poller; the search itself: `TestPollSearchesTheQueryInParenthesesAfterTheCursorAndReadsEachMessage` (`./internal/connectors/internal/gmail/`) |
 | Two searches of one user that match one email give two events | the two keys differ: `TestWatchGivesOneKeyToTwoSpellingsOfASearchAndTwoToTwoSearches`; one message id under two keys is two events: `TestTheSameMessageUnderTwoKeysIsTwoEvents` (`./internal/events/`) |
 | A failed poll leaves the cursor in place | `TestAPollThatFailsStoresNothingAndKeepsTheCursor` (a `503` answer; a `403` or `429` is the same path, one error of the service) |
 | The scheduler queues one `poll` job per due key | `TestTicksQueueOnePollPerWatchedKeyUntilItEnds` (`./cmd/scheduler/`): not yet a test with two schedulers on one database, since the uniqueness is the queue's |
 
-**The trial that decides the open values** (to run before the code is written): on a real mailbox, with the token of a test user, send an email to it, then read `GET /gmail/v1/users/me/messages?q=<search> after:<seconds>` and `messages.get?format=metadata` for the same message; write down what `after:` compares (send an email dated in the past), whether the metadata format returns `from`, `subject`, `date` and the snippet, and the order of the results.
+**The trial** (run on 2026-12-14, one mailbox of a test account, the token of the OAuth 2.0 Playground with the scopes `gmail.send` and `gmail.readonly`): the test sends four emails to the account, the fourth with a `Date` header two days old, polls them, then moves the cursor around their dates. Observe it: `GMAIL_LIVE_ACCESS_TOKEN=<token> go test -count=1 -v -run TestEmailReceivedAgainstARealMailbox ./internal/connectors/internal/gmail/` (from `back/`), which sends four emails to that mailbox and leaves them there. Its output, with the account written `<account>`:
+
+```text
+account read from /profile: "<account>", key "<account>/dfa0b62a…"
+poll since 2026-12-14T20:32:08+01:00 found 4 emails, complete true
+result 0: date 2026-12-14T19:33:12Z subject "AREA live poll … dated" from "<account>" snippet "Sent by TestEmailReceivedAgainstARealMailbox."
+result 1: date 2026-12-14T19:33:11Z subject "AREA live poll … #3"
+result 2: date 2026-12-14T19:33:10Z subject "AREA live poll … #2"
+result 3: date 2026-12-14T19:33:09Z subject "AREA live poll … #1"
+after: the second of the latest email (19:33:12Z) finds 1 of the 4 emails
+after: one second after the latest email (19:33:13Z) finds 0 of the 4 emails
+after: the second of the earliest email (19:33:09Z) finds 4 of the 4 emails
+--- PASS: TestEmailReceivedAgainstARealMailbox (12.61s)
+```
+
+What it shows:
+
+- **`after:` compares the delivery time, not the `Date` header.** The fourth email says it is two days old and was found by a poll that started a minute before the sending, with the date of its delivery.
+- **`after:<seconds>` includes that second**: the email delivered at 19:33:12 is found by `after:` of that second and not by the next one. A cursor that stands on the second of an event reads it again, which the unique key of the events absorbs.
+- **The metadata format returns** the sender, the subject, the snippet and the date (`internalDate`), as the trigger publishes them.
+- **The order** of the four results was the newest first. Google does not document it, so the poll still reads every page and does not rely on it.
+- **Not measured**: the delay between a delivery and the search finding it (the test polls every 2 seconds, up to 15 times, and found the four emails; the whole test lasted 12.6 seconds including the sending), and a mailbox with more than 100 matches, so the page bound is not observed live. The 5-minute margin of the cursor is still a guess, kept for that reason.
 
 ## Revisions
 

@@ -2,7 +2,7 @@
 
 The trigger `gmail.email_received` starts a workflow when a new email that matches a Gmail search arrives in the user's mailbox. It is the node `gmail.EmailReceived` (`back/internal/connectors/internal/gmail/email_received.go`), found by polling (`node.DetectionPolling`): it implements `node.Poller`, which asks Gmail's [`users.messages.list`](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) and `users.messages.get` with the user's access token. The choice of a search and a date cursor is [ADR 0011](../decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md).
 
-It is registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` lists it under the service `gmail`. It has never been run against a real mailbox (ADR 0011, "How to observe it"): everything below is observed against a fake Gmail.
+It is registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` lists it under the service `gmail`. It was run once against a real mailbox on 2026-12-14 (ADR 0011, [the trial](../decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md#how-to-observe-it): `TestEmailReceivedAgainstARealMailbox`, which needs `GMAIL_LIVE_ACCESS_TOKEN`); everything else below is observed against a fake Gmail.
 
 Observe the node, from `back/`: `go test -v -count=1 -run 'EmailReceived|Watch|Poll' ./internal/connectors/internal/gmail/` prints 17 lines `--- PASS`, from `TestEmailReceivedKeepsTheNodeContract` to `TestPollCutsAndCleansWhatAThirdPartyWrote`, then `ok`. Observe the registration: `go test -v -count=1 -run TestRegistryHoldsTheGmailTriggerThatIsPolled ./internal/connectors/` prints `--- PASS`.
 
@@ -13,6 +13,8 @@ Observe the node, from `back/`: `go test -v -count=1 -run 'EmailReceived|Watch|P
 | `query` | yes | a Gmail search as typed in the Gmail search box: `from:billing has:attachment` |
 
 It publishes five keys, read by later nodes as `{{ trigger.<key> }}`: `date`, `from`, `message_id`, `snippet`, `subject`. The texts are written by a third party: `from` and `subject` are cut at 1,000 characters (`maxTextRunes`) and the character U+0000, which PostgreSQL refuses, is replaced. A message without a subject publishes an empty one.
+
+`date` is the time Gmail delivered the email (RFC 3339, UTC), never the `Date` header the sender wrote: observed on a real mailbox, where an email dated two days back was published with the date of its delivery.
 
 Observe it: `TestEmailReceivedIsATriggerFoundByPollingThatPublishesFiveKeys`, `TestPollOfAMessageWithoutSubjectPublishesAnEmptyOne`, `TestPollCutsAndCleansWhatAThirdPartyWrote`.
 
@@ -90,7 +92,7 @@ Observe it, with a database (`TEST_DATABASE_URL=…`, from `back/`):
 
 ## What is not done yet
 
-- No run against a real mailbox: what `after:` compares, whether the metadata format returns `from`, `subject`, `date` and the snippet, the order of the results, and the 5-minute margin are still read from Google's documentation.
+- The 5-minute margin of the cursor is a guess: the trial did not measure the delay between a delivery and the search finding it, nor a mailbox with more than 100 matches (the page bound).
 - How the clients show a poll stopped by `ErrWatchChanged` is not decided: the worker logs it (`no owner could poll`, with the counts) and keeps the cursor, but no screen shows it.
 - Two users who watch the same account and the same search share one key, so one poll serves both; it uses the token of the first owner whose connection works.
 - One poll reads at most 1,000 messages (10 pages of 100); with more matches since the cursor, it never completes (accepted in ADR 0011).
