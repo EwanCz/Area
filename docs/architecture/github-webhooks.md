@@ -87,7 +87,7 @@ It returns the installation id and the repository id. Only the repository id is 
 |---|---|---|
 | no working GitHub connection (missing or broken) | `409`, GitHub is not called | `connection.required` |
 | no installation on the owner, a repository the user cannot see or that the installation was not given, or none among the first 1,000 | `422`, the same `detail` for each, so a private repository's existence is never revealed | `workflow.source_unreachable` |
-| an error of GitHub (`401`, `403`, `5xx`, rate limit), a call over its 10 s (`callTimeout`), or the whole check over 20 s (`watchBudget`) | `502`, logged | `service.unavailable` |
+| an error of GitHub (`401`, `403`, `5xx`, rate limit), a call over `HTTP_REQUEST_TIMEOUT` (15 s), or the whole check over 20 s (`watchBudget`) | `502`, logged | `service.unavailable` |
 
 Limits:
 
@@ -103,7 +103,7 @@ Before an event starts a workflow, the worker checks again, with the owner's tok
 |---|---|
 | the repository | gets its run |
 | not the repository among the first 1,000, an installation the user cannot reach or that is gone (`404`), or an event without a numeric installation id | is skipped, logged `workflow skipped: its user may no longer see what it watches`, with no run; it stays enabled |
-| an error of GitHub (`401`, `403`, `429`, `5xx`), a call over its 10 s (`callTimeout`), the check over 20 s (`recheckBudget`), or no working GitHub connection | gets no run yet: the job fails once the other workflows were tried, and River runs it again ([in the worker](workflow-model.md#in-the-worker)) |
+| an error of GitHub (`401`, `403`, `429`, `5xx`), a call over `HTTP_REQUEST_TIMEOUT` (15 s), the check over 20 s (`recheckBudget`), or no working GitHub connection | gets no run yet: the job fails once the other workflows were tried, and River runs it again ([in the worker](workflow-model.md#in-the-worker)) |
 
 Observe it, from `back/`, with a PostgreSQL reachable at `TEST_DATABASE_URL`:
 

@@ -23,7 +23,7 @@ sequenceDiagram
 
 1. `POST /api/connections` draws a random `state` and a PKCE secret, stores them in [`authorizations`](persistence-model.md#authorizations), and answers the address of the provider.
 2. The provider sends the browser to `GET /api/connections/{service}/callback`, whether the user consented or refused.
-3. The API deletes the `state`, so it works once, then exchanges the code for tokens, in 5 s at most, and stores the connection. It replaces the one the user had to the same service; the old tokens are not revoked, since revoking them at Google would end the new ones too.
+3. The API deletes the `state`, so it works once, then exchanges the code for tokens and stores the connection, in 8 s at most (`finishBudget`; the call itself has the 15 s of `HTTP_REQUEST_TIMEOUT` at most, [calls to third parties](overview.md#calls-to-third-parties)). It replaces the one the user had to the same service; the old tokens are not revoked, since revoking them at Google would end the new ones too.
 4. It always sends the browser to the services screen, with `?service=<id>` and, when the service was not connected, an `error` code ([`openapi.yaml`](../../back/openapi.yaml) lists them). With an `error`, the connection the user had is unchanged.
 
 ## What stops an attack
