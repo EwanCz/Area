@@ -46,6 +46,9 @@
         "not_found": "This workflow does not exist or is not yours.",
         "invalid": "The workflow breaks a rule. Check its steps."
       },
+      "connection": {
+        "service_unknown": "This service cannot be connected on this server."
+      },
       "run": {
         "not_found": "This run does not exist or is not yours."
       },
@@ -119,5 +122,46 @@
   "session": {
     "loading": "Loading…",
     "retry": "Try again"
+  },
+  "services": {
+    "subtitle": "Connect the accounts your workflows act on.",
+    "empty": "This server offers no service to connect.",
+    "descriptions": {
+      "github": "Pull requests and issues of your repositories.",
+      "gmail": "The emails you receive and send."
+    },
+    "status": {
+      "none": "Not connected",
+      "connected": "Connected",
+      "broken": "Not working"
+    },
+    "connectedOn": "Connected on {{date}}.",
+    "connect": "Connect",
+    "connectName": "Connect {{name}}",
+    "reconnect": "Reconnect",
+    "reconnectName": "Reconnect {{name}}",
+    "disconnect": "Disconnect",
+    "disconnectName": "Disconnect {{name}}",
+    "connected": "{{name}} is connected.",
+    "disconnected": "{{name}} is disconnected.",
+    "notConnected": "{{name}} was not connected.",
+    "confirm": {
+      "title": "Disconnect {{name}}?",
+      "body": "AREA loses access to your account. The workflows that use {{name}} stop until you connect it again.",
+      "cancel": "Cancel",
+      "sending": "Disconnecting…"
+    },
+    "broken": {
+      "refresh_refused": "You removed AREA's access, or it ended at the provider. Reconnect to run your workflows again.",
+      "expired": "AREA's access has expired. Reconnect to run your workflows again.",
+      "scopes_reduced": "AREA lost some of the permissions it needs. Reconnect and allow them all to run your workflows again.",
+      "other": "The connection stopped working. Reconnect to run your workflows again."
+    },
+    "connectError": {
+      "state_invalid": "The request expired or was already used. Try again.",
+      "consent_refused": "You refused the access.",
+      "scopes_missing": "Some permissions were left out. Try again and allow them all.",
+      "failed": "Something went wrong. Try again later."
+    }
   }
 }

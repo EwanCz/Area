@@ -135,25 +135,26 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for ProblemCode.
 const (
-	CodeAuthAccountUnconfirmed  ProblemCode = "auth.account_unconfirmed"
-	CodeAuthInvalidCredentials  ProblemCode = "auth.invalid_credentials"
-	CodeAuthSessionRequired     ProblemCode = "auth.session_required"
-	CodeMethodNotAllowed        ProblemCode = "method.not_allowed"
-	CodeRequestInvalidParameter ProblemCode = "request.invalid_parameter"
-	CodeRequestMalformed        ProblemCode = "request.malformed"
-	CodeRouteNotFound           ProblemCode = "route.not_found"
-	CodeRunNotFound             ProblemCode = "run.not_found"
-	CodeServerInternal          ProblemCode = "server.internal"
-	CodeUserEmailTaken          ProblemCode = "user.email_taken"
-	CodeUserInvalid             ProblemCode = "user.invalid"
-	CodeUserUsernameTaken       ProblemCode = "user.username_taken"
-	CodeWebhookBodyTooLarge     ProblemCode = "webhook.body_too_large"
-	CodeWebhookNotConfigured    ProblemCode = "webhook.not_configured"
-	CodeWebhookSignatureInvalid ProblemCode = "webhook.signature_invalid"
-	CodeWebhookUnavailable      ProblemCode = "webhook.unavailable"
-	CodeWebhookUnreadable       ProblemCode = "webhook.unreadable"
-	CodeWorkflowInvalid         ProblemCode = "workflow.invalid"
-	CodeWorkflowNotFound        ProblemCode = "workflow.not_found"
+	CodeAuthAccountUnconfirmed   ProblemCode = "auth.account_unconfirmed"
+	CodeAuthInvalidCredentials   ProblemCode = "auth.invalid_credentials"
+	CodeAuthSessionRequired      ProblemCode = "auth.session_required"
+	CodeConnectionServiceUnknown ProblemCode = "connection.service_unknown"
+	CodeMethodNotAllowed         ProblemCode = "method.not_allowed"
+	CodeRequestInvalidParameter  ProblemCode = "request.invalid_parameter"
+	CodeRequestMalformed         ProblemCode = "request.malformed"
+	CodeRouteNotFound            ProblemCode = "route.not_found"
+	CodeRunNotFound              ProblemCode = "run.not_found"
+	CodeServerInternal           ProblemCode = "server.internal"
+	CodeUserEmailTaken           ProblemCode = "user.email_taken"
+	CodeUserInvalid              ProblemCode = "user.invalid"
+	CodeUserUsernameTaken        ProblemCode = "user.username_taken"
+	CodeWebhookBodyTooLarge      ProblemCode = "webhook.body_too_large"
+	CodeWebhookNotConfigured     ProblemCode = "webhook.not_configured"
+	CodeWebhookSignatureInvalid  ProblemCode = "webhook.signature_invalid"
+	CodeWebhookUnavailable       ProblemCode = "webhook.unavailable"
+	CodeWebhookUnreadable        ProblemCode = "webhook.unreadable"
+	CodeWorkflowInvalid          ProblemCode = "workflow.invalid"
+	CodeWorkflowNotFound         ProblemCode = "workflow.not_found"
 )
 
 // Valid indicates whether the value is a known member of the ProblemCode enum.
@@ -164,6 +165,8 @@ func (e ProblemCode) Valid() bool {
 	case CodeAuthInvalidCredentials:
 		return true
 	case CodeAuthSessionRequired:
+		return true
+	case CodeConnectionServiceUnknown:
 		return true
 	case CodeMethodNotAllowed:
 		return true
@@ -354,9 +357,25 @@ type Connection struct {
 // ConnectionStatus `broken` when the connection stopped working: the user must connect the service again.
 type ConnectionStatus string
 
+// ConnectionInput defines model for ConnectionInput.
+type ConnectionInput struct {
+	// Service Id of the service to connect.
+	//
+	// Example: github
+	Service string `json:"service"`
+}
+
 // ConnectionList defines model for ConnectionList.
 type ConnectionList struct {
 	Items []Connection `json:"items"`
+}
+
+// ConnectionStart defines model for ConnectionStart.
+type ConnectionStart struct {
+	// AuthorizationUrl The page of the provider to send the browser to.
+	//
+	// Example: https://github.com/login/oauth/authorize?client_id=…&state=…
+	AuthorizationUrl string `json:"authorizationUrl"`
 }
 
 // Health defines model for Health.
@@ -388,7 +407,8 @@ type Problem struct {
 	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 	// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 	// `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-	// `run.not_found` 404, `server.internal` 500. A new code is added to this list before a handler answers it.
+	// `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+	// `server.internal` 500. A new code is added to this list before a handler answers it.
 	//
 	//
 	// Example: route.not_found
@@ -424,7 +444,8 @@ type Problem struct {
 // `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 // `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 // `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
-// `run.not_found` 404, `server.internal` 500. A new code is added to this list before a handler answers it.
+// `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
+// `server.internal` 500. A new code is added to this list before a handler answers it.
 //
 // Example: route.not_found
 type ProblemCode string
@@ -626,6 +647,18 @@ type WorkflowInvalid = Problem
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type WorkflowNotFound = Problem
 
+// FinishConnectionParams defines parameters for FinishConnection.
+type FinishConnectionParams struct {
+	// State The state `POST /connections` gave the provider.
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+
+	// Code What the server exchanges for tokens; absent when the user refused.
+	Code *string `form:"code,omitempty" json:"code,omitempty"`
+
+	// Error Why there is no code, `access_denied` when the user refused.
+	Error *string `form:"error,omitempty" json:"error,omitempty"`
+}
+
 // DeleteSessionParams defines parameters for DeleteSession.
 type DeleteSessionParams struct {
 	AreaSession *string `form:"area_session,omitempty" json:"area_session,omitempty"`
@@ -648,6 +681,9 @@ type ListWorkflowRunsParams struct {
 	// Offset How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// StartConnectionJSONRequestBody defines body for StartConnection for application/json ContentType.
+type StartConnectionJSONRequestBody = ConnectionInput
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = LogIn
@@ -672,9 +708,15 @@ type ServerInterface interface {
 	// ListConnections List the services the session's user connected
 	// (GET /connections)
 	ListConnections(w http.ResponseWriter, r *http.Request)
+	// StartConnection Start connecting a service
+	// (POST /connections)
+	StartConnection(w http.ResponseWriter, r *http.Request)
 	// DeleteConnection Disconnect a service
 	// (DELETE /connections/{service})
 	DeleteConnection(w http.ResponseWriter, r *http.Request, service string)
+	// FinishConnection Finish connecting a service
+	// (GET /connections/{service}/callback)
+	FinishConnection(w http.ResponseWriter, r *http.Request, service string, params FinishConnectionParams)
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -756,6 +798,20 @@ func (siw *ServerInterfaceWrapper) ListConnections(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// StartConnection operation middleware
+func (siw *ServerInterfaceWrapper) StartConnection(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartConnection(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteConnection operation middleware
 func (siw *ServerInterfaceWrapper) DeleteConnection(w http.ResponseWriter, r *http.Request) {
 
@@ -773,6 +829,74 @@ func (siw *ServerInterfaceWrapper) DeleteConnection(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteConnection(w, r, service)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishConnection operation middleware
+func (siw *ServerInterfaceWrapper) FinishConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "service" -------------
+	var service string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service", r.PathValue("service"), &service, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FinishConnectionParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code", r.URL.Query(), &params.Code, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "error" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "error", r.URL.Query(), &params.Error, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "error"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "error", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishConnection(w, r, service, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1279,7 +1403,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{id}/runs", wrapper.ListWorkflowRuns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}", wrapper.GetRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections", wrapper.ListConnections)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/connections", wrapper.StartConnection)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/connections/{service}", wrapper.DeleteConnection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections/{service}/callback", wrapper.FinishConnection)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/webhooks/{service}", wrapper.ReceiveWebhook)
 
 	return m
@@ -1371,6 +1497,90 @@ func (response ListConnections500ApplicationProblemPlusJSONResponse) VisitListCo
 	return err
 }
 
+type StartConnectionRequestObject struct {
+	Body *StartConnectionJSONRequestBody
+}
+
+type StartConnectionResponseObject interface {
+	VisitStartConnectionResponse(w http.ResponseWriter) error
+}
+
+type StartConnection202JSONResponse ConnectionStart
+
+func (response StartConnection202JSONResponse) VisitStartConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartConnection400ApplicationProblemPlusJSONResponse struct {
+	MalformedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response StartConnection400ApplicationProblemPlusJSONResponse) VisitStartConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MalformedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartConnection401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response StartConnection401ApplicationProblemPlusJSONResponse) VisitStartConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartConnection422ApplicationProblemPlusJSONResponse Problem
+
+func (response StartConnection422ApplicationProblemPlusJSONResponse) VisitStartConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartConnection500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response StartConnection500ApplicationProblemPlusJSONResponse) VisitStartConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteConnectionRequestObject struct {
 	Service string `json:"service"`
 }
@@ -1408,6 +1618,81 @@ type DeleteConnection500ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DeleteConnection500ApplicationProblemPlusJSONResponse) VisitDeleteConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishConnectionRequestObject struct {
+	Service string `json:"service"`
+	Params  FinishConnectionParams
+}
+
+type FinishConnectionResponseObject interface {
+	VisitFinishConnectionResponse(w http.ResponseWriter) error
+}
+
+type FinishConnection303ResponseHeaders struct {
+	Location string
+}
+
+type FinishConnection303Response struct {
+	Headers FinishConnection303ResponseHeaders
+}
+
+func (response FinishConnection303Response) VisitFinishConnectionResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(303)
+	return nil
+}
+
+type FinishConnection400ApplicationProblemPlusJSONResponse struct {
+	InvalidParameterApplicationProblemPlusJSONResponse
+}
+
+func (response FinishConnection400ApplicationProblemPlusJSONResponse) VisitFinishConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InvalidParameterApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishConnection404ApplicationProblemPlusJSONResponse Problem
+
+func (response FinishConnection404ApplicationProblemPlusJSONResponse) VisitFinishConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishConnection500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response FinishConnection500ApplicationProblemPlusJSONResponse) VisitFinishConnectionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
@@ -2513,9 +2798,15 @@ type StrictServerInterface interface {
 	// ListConnections List the services the session's user connected
 	// (GET /connections)
 	ListConnections(ctx context.Context, request ListConnectionsRequestObject) (ListConnectionsResponseObject, error)
+	// StartConnection Start connecting a service
+	// (POST /connections)
+	StartConnection(ctx context.Context, request StartConnectionRequestObject) (StartConnectionResponseObject, error)
 	// DeleteConnection Disconnect a service
 	// (DELETE /connections/{service})
 	DeleteConnection(ctx context.Context, request DeleteConnectionRequestObject) (DeleteConnectionResponseObject, error)
+	// FinishConnection Finish connecting a service
+	// (GET /connections/{service}/callback)
+	FinishConnection(ctx context.Context, request FinishConnectionRequestObject) (FinishConnectionResponseObject, error)
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -2650,6 +2941,37 @@ func (sh *strictHandler) ListConnections(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// StartConnection operation middleware
+func (sh *strictHandler) StartConnection(w http.ResponseWriter, r *http.Request) {
+	var request StartConnectionRequestObject
+
+	var body StartConnectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartConnection(ctx, request.(StartConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartConnection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartConnectionResponseObject); ok {
+		if err := validResponse.VisitStartConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteConnection operation middleware
 func (sh *strictHandler) DeleteConnection(w http.ResponseWriter, r *http.Request, service string) {
 	var request DeleteConnectionRequestObject
@@ -2669,6 +2991,33 @@ func (sh *strictHandler) DeleteConnection(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteConnectionResponseObject); ok {
 		if err := validResponse.VisitDeleteConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FinishConnection operation middleware
+func (sh *strictHandler) FinishConnection(w http.ResponseWriter, r *http.Request, service string, params FinishConnectionParams) {
+	var request FinishConnectionRequestObject
+
+	request.Service = service
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FinishConnection(ctx, request.(FinishConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FinishConnection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FinishConnectionResponseObject); ok {
+		if err := validResponse.VisitFinishConnectionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
