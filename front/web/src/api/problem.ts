@@ -34,7 +34,6 @@ const isContractCode = (value: unknown): value is ProblemCode =>
 const stringField = (body: Record<string, unknown>, key: string): string | undefined =>
   typeof body[key] === 'string' ? body[key] : undefined
 
-
 const readFields = (value: unknown): ProblemField[] | undefined => {
   if (!Array.isArray(value)) {
     return undefined

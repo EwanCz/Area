@@ -257,7 +257,6 @@
     "insertHere_then": "Ajouter une étape ici, si vrai",
     "insertHere_else": "Ajouter une étape ici, sinon",
     "condition": {
-      "name": "Condition",
       "onlyOne": "Un workflow a une condition au plus.",
       "atEnd": "La condition se place après la dernière réaction."
     },
