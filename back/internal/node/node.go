@@ -164,3 +164,18 @@ var ErrNotWatchable = errors.New("the user cannot watch this")
 type Watcher interface {
 	Watch(ctx context.Context, in Input) (Watch, error)
 }
+
+// Rechecker is implemented by a Watcher whose user's access can be checked
+// again on each event, by what was recorded rather than by the parameters, so
+// a place renamed since the workflow was enabled is still found. Recheck is
+// given the Subscription the event came from and the Resource it concerns, and
+// returns nil when the user of in may still see it, an error wrapping
+// ErrNotWatchable when the service says they may not any more (the workflow is
+// not started by this event), and any other error when the service could not
+// tell (the caller tries again later). Its errors never hold a token.
+//
+// A Watcher without it is started on what was recorded when its workflow was
+// enabled: losing access afterwards is not noticed.
+type Rechecker interface {
+	Recheck(ctx context.Context, in Input, w Watch) error
+}
