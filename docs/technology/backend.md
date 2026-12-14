@@ -193,7 +193,7 @@ Redis with Asynq looks simpler to start, but it needs the outbox and its relay, 
 **What we give up:**
 
 - Jobs share the database's resources with the application; the effect under load was not measured.
-- A job whose worker was killed waits 1 hour by default. We must set the rescue delay (`RescueStuckJobsAfter`), longer than the job timeout.
+- A job whose worker was killed waits 1 hour by default. We set the rescue delay (`RescueStuckJobsAfter`) to 6 min, longer than the 5 min job timeout ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
 - River's periodic schedule is kept in memory and starts over when the leader changes, so the list of due polls must be read from the database.
 
 **Consequences:**
