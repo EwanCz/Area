@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -25,9 +24,11 @@ var pullRequestOpenedDefinition = node.Definition{
 }
 
 // PullRequestOpened is the trigger github.pull_request_opened. Parse turns the
-// webhook into its event; the trigger only declares it and filters by
-// repository.
-type PullRequestOpened struct{}
+// webhook into its event; the trigger declares it, and Watch finds the
+// repository an enabled workflow watches.
+type PullRequestOpened struct {
+	baseURL string // of the GitHub API; empty means defaultAPI, tests set a fake
+}
 
 func (PullRequestOpened) Definition() node.Definition { return pullRequestOpenedDefinition }
 
@@ -39,13 +40,4 @@ func (PullRequestOpened) Validate(params node.Values) []node.FieldError {
 // executes a trigger.
 func (PullRequestOpened) Execute(context.Context, node.Input) (node.Values, error) {
 	return nil, errors.New("a trigger is not executed")
-}
-
-// Matches reports whether data, the keys of an opened pull request, comes from
-// the repository of params. GitHub's names are case-insensitive and the event
-// carries them in GitHub's case.
-func (PullRequestOpened) Matches(params, data node.Values) bool {
-	want, _ := params[paramRepository].(string)
-	got, _ := data[paramRepository].(string)
-	return want != "" && strings.EqualFold(want, got)
 }

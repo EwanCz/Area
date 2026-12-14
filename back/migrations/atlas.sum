@@ -1,4 +1,4 @@
-h1:A0raZLqWkBRYzO2v509dEX+C7hb7IwzZ3NtplDgkj20=
+h1:7E49OK/X9PvHPmOWqBLhufTIe18/6H93yT4kg2y7fZQ=
 20261207132126_create_workflows.sql h1:Poyaf5nlxpO5act388W3VFbuPyqhuqUl7++2QuCipq0=
 20261207133705_river.sql h1:szyxe+thlFDLpgEZqhPhgBlz32vtAoUnwd8kDh3wCkA=
 20261207133706_river_pending.sql h1:p+Hx3FxaF70P9D1HO2dvehFlAMZLZHPy1PK+yuHb/q0=
@@ -9,3 +9,4 @@ h1:A0raZLqWkBRYzO2v509dEX+C7hb7IwzZ3NtplDgkj20=
 20261210183101_create_runs.sql h1:Wu+5ZXhOd6rWOqRK8HUHmDX+5HjUKPT3sD9EkUT+JkY=
 20261211124324_create_authorizations.sql h1:wo9/t/J6whmfe+e8XeWwuVdiiJfbf70tUGHZI2loY6o=
 20261213120000_add_steps_to_runs.sql h1:azkjGbE6LEiLLcZGjz8J+TZpqhOKZZLcoe47rW2Ikb8=
+20261214131317_record_what_workflows_watch.sql h1:wb1Tz04QUuuP0bMHPPZOHUMn/lX+xCYvUTo0pGo9hUg=

@@ -28,8 +28,8 @@ It fixes how many processes the back end runs, which binaries exist and how they
 One Go module, organised in modules (`auth`, `workflows`, `engine`, `connectors`, `admin`…) that talk only through interfaces. The module builds three binaries, `back/cmd/api`, `back/cmd/worker` and `back/cmd/scheduler`, each of which wires only the modules its role needs; the three are packaged in one Docker image, and each container starts one of them. Each runs as its own process and container:
 
 - **API**: serves the HTTP API described in `back/openapi.yaml`, stateless, N replicas. This includes the routes that receive webhooks (`/webhooks/<service>`): they verify the signature, store the event, put a job in the queue and answer at once;
-- **worker**: takes jobs from the queue and runs workflows, polls and webhook renewals through the engine and the connectors, M replicas set by configuration;
-- **scheduler**: a clock that puts due jobs in the queue: polling checks, timer triggers, and renewals of webhook subscriptions that expire. The worker runs them. The scheduler runs either as its own process with one replica or inside the worker with a single active instance; this follows the queue choice, and in the second case `back/cmd/scheduler` goes away.
+- **worker**: takes jobs from the queue and runs workflows and polls through the engine and the connectors, M replicas set by configuration;
+- **scheduler**: a clock that puts due jobs in the queue: polling checks and timer triggers. No service of the product has a webhook subscription that expires (GitHub App webhooks do not, and Gmail is polled), so no renewal is built until a service needs one. The worker runs them. The scheduler runs either as its own process with one replica or inside the worker with a single active instance; this follows the queue choice, and in the second case `back/cmd/scheduler` goes away.
 
 The entry point (reverse proxy or Ingress) holds none of our code: it forwards client requests and webhooks unchanged to an API replica.
 
@@ -130,3 +130,4 @@ Still to decide, in their own records: the queue (Redis with Asynq, PostgreSQL w
 - 2026-11-28 – Three binaries (`back/cmd/api`, `back/cmd/worker`, `back/cmd/scheduler`) packaged in one image, instead of one binary started in three modes: each `main` wires only what its role needs, and the single image keeps the three on the same version. Team size corrected to four.
 - 2026-11-30 – Context reworded as the product's requirements; no change to the decision.
 - 2026-12-09 – Added why it deserved a record; option B's cons reworded as the reasons that hold for this project, and its spelling fixed; no change to the decision.
+- 2026-12-14 – Renewals of webhook subscriptions removed from the worker and the scheduler: no service of the product has a subscription that expires, so enabling a workflow records what it watches instead ([GitHub webhooks](../architecture/github-webhooks.md#what-an-enabled-workflow-watches)); no change to the decision.

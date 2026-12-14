@@ -10,7 +10,7 @@ import (
 )
 
 // A trigger the engine or the event fan-out reaches through package node only.
-var _ node.Matcher = PullRequestOpened{}
+var _ node.Watcher = PullRequestOpened{}
 
 func TestValidateAcceptsARepositoryGitHubAllows(t *testing.T) {
 	for _, repository := range []string{
@@ -63,30 +63,6 @@ func TestValidateRefusesAnUndeclaredParameter(t *testing.T) {
 	errs := PullRequestOpened{}.Validate(node.Values{"repository": "a/b", "branch": "main"})
 	if len(errs) != 1 || errs[0].Param != "branch" {
 		t.Fatalf("errors = %v, want one error on branch", errs)
-	}
-}
-
-func TestMatchesTheRepositoryOfTheTrigger(t *testing.T) {
-	tests := []struct {
-		name         string
-		params, data node.Values
-		want         bool
-	}{
-		{"same repository", node.Values{"repository": "EwanCz/Area"}, node.Values{"repository": "EwanCz/Area"}, true},
-		{"another case", node.Values{"repository": "ewancz/area"}, node.Values{"repository": "EwanCz/Area"}, true},
-		{"another repository", node.Values{"repository": "EwanCz/Area"}, node.Values{"repository": "EwanCz/Other"}, false},
-		{"another owner", node.Values{"repository": "EwanCz/Area"}, node.Values{"repository": "Other/Area"}, false},
-		{"a prefix", node.Values{"repository": "EwanCz/Are"}, node.Values{"repository": "EwanCz/Area"}, false},
-		{"no repository in params", node.Values{}, node.Values{"repository": ""}, false},
-		{"no repository in data", node.Values{"repository": "EwanCz/Area"}, node.Values{}, false},
-		{"neither has one", node.Values{}, node.Values{}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := (PullRequestOpened{}).Matches(tt.params, tt.data); got != tt.want {
-				t.Fatalf("Matches = %v, want %v", got, tt.want)
-			}
-		})
 	}
 }
 

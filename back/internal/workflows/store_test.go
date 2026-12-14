@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -26,9 +27,16 @@ func newStore(t *testing.T) (*workflows.Store, uuid.UUID) {
 // the users it creates there, one per name.
 func newStoreWithUsers(t *testing.T, names ...string) (*workflows.Store, []uuid.UUID) {
 	t.Helper()
+	store, _, ids := storeAndDB(t, names...)
+	return store, ids
+}
+
+// storeAndDB is newStoreWithUsers with its database, to read what no method
+// of the store reads.
+func storeAndDB(t *testing.T, names ...string) (*workflows.Store, *gorm.DB, []uuid.UUID) {
+	t.Helper()
 	db := dbtest.MigratedDB(t)
-	ids := dbtest.Users(t, db, names...)
-	return workflows.NewStore(db), ids
+	return workflows.NewStore(db), db, dbtest.Users(t, db, names...)
 }
 
 func step(id, typ string, params map[string]any) workflows.Step {

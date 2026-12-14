@@ -18,11 +18,14 @@ import type {
 } from 'swr/mutation';
 
 import type {
+  ConnectionRequiredResponse,
   InternalErrorResponse,
   InvalidParameterResponse,
   ListWorkflowsParams,
   MalformedRequestResponse,
   Problem,
+  ServiceUnavailableResponse,
+  SourceUnreachableResponse,
   UnauthenticatedResponse,
   Workflow,
   WorkflowInput,
@@ -227,7 +230,7 @@ export const getReplaceWorkflowUrl = (id: string,) => {
 }
 
 /**
- * Checks the workflow, then replaces its name and its definition; whether it is enabled does not change. The server chooses the id of a workflow, so an id that names none answers 404 and creates nothing.
+ * Checks the workflow, then replaces its name and its definition; whether it is enabled does not change. The server chooses the id of a workflow, so an id that names none answers 404 and creates nothing. When the workflow is enabled, what its new trigger watches is checked as `PATCH` with `enabled: true` checks it, and recorded in the same request; a refusal (409, 422, 502) changes nothing.
  * @summary Replace the name and the definition of a workflow
  */
 export const replaceWorkflow = async (id: string,
@@ -257,7 +260,7 @@ export type ReplaceWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeo
 /**
  * @summary Replace the name and the definition of a workflow
  */
-export const useReplaceWorkflow = <TError = Problem | UnauthenticatedResponse | WorkflowNotFoundResponse | WorkflowInvalidResponse | InternalErrorResponse>(
+export const useReplaceWorkflow = <TError = Problem | UnauthenticatedResponse | WorkflowNotFoundResponse | ConnectionRequiredResponse | InternalErrorResponse | ServiceUnavailableResponse>(
   id: string, options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof replaceWorkflow>>, TError, Key, WorkflowInput, Awaited<ReturnType<typeof replaceWorkflow>>> & { swrKey?: string }, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
@@ -282,7 +285,7 @@ export const getUpdateWorkflowUrl = (id: string,) => {
 }
 
 /**
- * Changes only the members the body holds; a body without `enabled` changes nothing and answers the workflow as it is. A disabled workflow does not run when its trigger fires.
+ * Changes only the members the body holds; a body without `enabled` changes nothing and answers the workflow as it is. A disabled workflow does not run when its trigger fires. Enabling a workflow whose trigger watches something its user must be allowed to see (for `github.pull_request_opened`, a repository) checks it with the user's connection to the trigger's service, then records it; an event starts the workflow only when it comes from what was recorded. Enabling twice checks again. Disabling deletes the record and needs no connection.
  * @summary Enable or disable a workflow
  */
 export const updateWorkflow = async (id: string,
@@ -312,7 +315,7 @@ export type UpdateWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof
 /**
  * @summary Enable or disable a workflow
  */
-export const useUpdateWorkflow = <TError = Problem | UnauthenticatedResponse | WorkflowNotFoundResponse | InternalErrorResponse>(
+export const useUpdateWorkflow = <TError = Problem | UnauthenticatedResponse | WorkflowNotFoundResponse | ConnectionRequiredResponse | SourceUnreachableResponse | InternalErrorResponse | ServiceUnavailableResponse>(
   id: string, options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof updateWorkflow>>, TError, Key, WorkflowPatch, Awaited<ReturnType<typeof updateWorkflow>>> & { swrKey?: string }, request?: SecondParameter<typeof apiFetch>}
 ) => {
 

@@ -16,7 +16,13 @@ func create(t *testing.T, store *workflows.Store, owner uuid.UUID, name string) 
 	if err := store.Create(t.Context(), &w); err != nil {
 		t.Fatal(err)
 	}
-	return w
+	// As stored: the database keeps microseconds of updated_at, which a
+	// checked write compares, and Create filled in nanoseconds.
+	stored, err := store.Get(t.Context(), owner, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
 }
 
 func names(list []workflows.Workflow) []string {
@@ -79,7 +85,7 @@ func TestReplaceChangesOnlyTheWorkflowOfItsUser(t *testing.T) {
 		"another user's workflow":        {other, w.ID},
 		"a workflow that does not exist": {owner, uuid.New()},
 	} {
-		if _, err := store.Replace(t.Context(), ids[0], ids[1], "stolen", after); !errors.Is(err, workflows.ErrNotFound) {
+		if _, err := store.Replace(t.Context(), workflows.Workflow{UserID: ids[0], ID: ids[1], UpdatedAt: w.UpdatedAt}, "stolen", after, nil); !errors.Is(err, workflows.ErrNotFound) {
 			t.Errorf("%s: Replace() error = %v, want ErrNotFound", name, err)
 		}
 	}
@@ -87,7 +93,7 @@ func TestReplaceChangesOnlyTheWorkflowOfItsUser(t *testing.T) {
 		t.Fatalf("a refused Replace changed the workflow: %+v", got)
 	}
 
-	got, err := store.Replace(t.Context(), owner, w.ID, "after", after)
+	got, err := store.Replace(t.Context(), w, "after", after, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,28 +104,6 @@ func TestReplaceChangesOnlyTheWorkflowOfItsUser(t *testing.T) {
 	for label, x := range map[string]workflows.Workflow{"returned": got, "read back": read} {
 		if x.ID != w.ID || x.Name != "after" || !reflect.DeepEqual(x.Definition, after) || !x.UpdatedAt.After(w.UpdatedAt) || !x.CreatedAt.Equal(w.CreatedAt) {
 			t.Errorf("%s: %+v; want the new name and definition, the same id and creation, a later update than %v", label, x, w.UpdatedAt)
-		}
-	}
-}
-
-func TestSetEnabledChangesOnlyTheWorkflowOfItsUser(t *testing.T) {
-	t.Parallel()
-	store, ids := newStoreWithUsers(t, "owner", "other")
-	owner, other := ids[0], ids[1]
-	w := create(t, store, owner, "mine")
-
-	if _, err := store.SetEnabled(t.Context(), other, w.ID, true); !errors.Is(err, workflows.ErrNotFound) {
-		t.Errorf("another user's workflow: SetEnabled() error = %v, want ErrNotFound", err)
-	}
-	// false after true checks the store writes a zero value too.
-	for _, enabled := range []bool{true, true, false} {
-		got, err := store.SetEnabled(t.Context(), owner, w.ID, enabled)
-		if err != nil {
-			t.Fatal(err)
-		}
-		read, _ := store.Get(t.Context(), owner, w.ID)
-		if got.Enabled != enabled || read.Enabled != enabled || got.Name != "mine" {
-			t.Errorf("SetEnabled(%v) returned %+v, read back enabled %v", enabled, got, read.Enabled)
 		}
 	}
 }
