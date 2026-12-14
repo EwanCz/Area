@@ -1,0 +1,10 @@
+{
+  "entries": [
+    { "path": ".agents/rules/core" },
+    { "path": ".agents/rules/fix/architecture" },
+    { "path": ".agents/rules/fix/execution" },
+    { "path": ".agents/rules/fix/format" },
+    { "path": ".agents/rules/fix/process" },
+    { "path": ".agents/rules/fix/reasoning" }
+  ]
+}
