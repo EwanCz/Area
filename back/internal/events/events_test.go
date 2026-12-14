@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
@@ -137,24 +138,18 @@ func TestGetReadsTheStoredEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != e.ID || got.Service != "github" || got.Subscription != "42" || got.Resource != "1296269" ||
-		got.ProviderID != "a" || got.Type != "github.pull_request_opened" || !reflect.DeepEqual(got.Data, e.Data) || got.ReceivedAt.IsZero() {
-		t.Fatalf("Get = %+v, want the event saved: %+v", got, e)
+	want := *e
+	want.ReceivedAt = got.ReceivedAt
+	if !reflect.DeepEqual(got, want) || got.ReceivedAt.IsZero() {
+		t.Fatalf("Get = %+v, want the event saved: %+v and a reception time", got, want)
 	}
 }
 
 func TestGetAnswersErrNotFoundForAnEventNotStored(t *testing.T) {
 	t.Parallel()
-	store, db := newStore(t)
-	e := delivery("42", "a")
-	if _, err := store.Save(t.Context(), e); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("DELETE FROM events WHERE id = ?", e.ID).Error; err != nil {
-		t.Fatal(err)
-	}
+	store, _ := newStore(t)
 
-	if _, err := store.Get(t.Context(), e.ID); !errors.Is(err, events.ErrNotFound) {
-		t.Fatalf("Get of a deleted event = %v, want ErrNotFound", err)
+	if _, err := store.Get(t.Context(), uuid.New()); !errors.Is(err, events.ErrNotFound) {
+		t.Fatalf("Get of an event not stored = %v, want ErrNotFound", err)
 	}
 }

@@ -29,7 +29,8 @@ type processWorker struct {
 // read, or a run could not be recorded: River then runs the job again, and
 // the runs already recorded are not recorded twice (one per event and
 // workflow). An event deleted, of an unknown trigger type, or that no
-// workflow watches, completes the job with no run.
+// workflow watches (one without a resource included), completes the job with
+// no run.
 //
 // The workflows are found through what each one watches, recorded when it was
 // enabled after checking the user may see it (workflows.Store.Watching):
@@ -51,13 +52,6 @@ func (w *processWorker) Work(ctx context.Context, job *river.Job[events.ProcessA
 	trigger, err := w.registry.Node(e.Type)
 	if err != nil {
 		log.Warn("event of a trigger type no node has, nothing to start", "type", e.Type)
-		return nil
-	}
-	if e.Resource == "" {
-		// Watching would compare it with the watches of every subscription of
-		// the service: an event that does not say what it concerns starts
-		// nothing, like those stored before events had a resource.
-		log.Warn("event without a resource, nothing to start", "type", e.Type)
 		return nil
 	}
 	list, err := w.workflows.Watching(ctx, e.Service, e.Resource, e.Type)

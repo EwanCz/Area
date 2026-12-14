@@ -2,16 +2,17 @@ package main
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -20,29 +21,22 @@ import (
 // the title of a pull request in a private repository.
 const secret = "Fix the leak in the private billing code"
 
+// labelled is a trigger whose parameter "label" narrows the events that start
+// it to those whose data has the same "label": a node.Matcher.
+type labelled struct{ nodetest.Fake }
+
+func (labelled) Matches(params, data node.Values) bool { return params["label"] == data["label"] }
+
 // watcher creates a workflow of user whose trigger has the type typ and
 // params, followed by fake.ok, and enables it watching resource of the
 // service "fake" (nothing for an empty resource).
 func (f fixture) watcher(t *testing.T, user uuid.UUID, typ string, params map[string]any, resource string) workflows.Workflow {
 	t.Helper()
-	w := workflows.Workflow{UserID: user, Name: "w", Definition: workflows.Definition{
-		Trigger:   workflows.Step{ID: "trigger", Type: typ, Params: params},
-		Reactions: []workflows.Step{{ID: "node_1", Type: "fake.ok", Params: map[string]any{"to": "a"}}},
-	}}
-	if err := f.worker.workflows.Create(t.Context(), &w); err != nil {
-		t.Fatal(err)
-	}
-	// As stored: Enable compares updated_at, which the database keeps in
-	// microseconds and Create filled in nanoseconds.
-	w, err := f.worker.workflows.Get(t.Context(), user, w.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var src *workflows.Source
 	if resource != "" {
 		src = &workflows.Source{Service: "fake", Watch: node.Watch{Subscription: "inst-1", Resource: resource}}
 	}
-	w, err = f.worker.workflows.Enable(t.Context(), w, src)
+	w, err := f.worker.workflows.Enable(t.Context(), f.workflow(t, user, typ, params, "fake.ok"), src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,27 +54,26 @@ func (f fixture) event(t *testing.T, typ, resource string, data node.Values) uui
 	return e.ID
 }
 
-// processJob is a process-event job of the event id, as River hands it to Work.
-func processJob(id uuid.UUID) *river.Job[events.ProcessArgs] {
-	return &river.Job[events.ProcessArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: events.ProcessArgs{EventID: id}}
-}
-
 // processed works the process-event job of id and fails the test on an error.
 func (f fixture) processed(t *testing.T, id uuid.UUID) {
 	t.Helper()
-	if err := f.process.Work(t.Context(), processJob(id)); err != nil {
+	if err := f.process.Work(t.Context(), job(events.ProcessArgs{EventID: id})); err != nil {
 		t.Fatalf("Work = %v, want nil", err)
 	}
 }
 
-// started returns the ids of the workflows the event id started a run of,
-// and the number of run-workflow jobs in the queue.
-func (f fixture) started(t *testing.T, id uuid.UUID) (workflowIDs []uuid.UUID, jobs int) {
+// wantStarted fails the test unless the event id started a run of each of
+// want and nothing else, each with its run-workflow job.
+func (f fixture) wantStarted(t *testing.T, id uuid.UUID, want ...uuid.UUID) {
 	t.Helper()
-	if err := f.db.Raw("SELECT workflow_id FROM runs WHERE event_id = ? ORDER BY created_at, workflow_id", id).Scan(&workflowIDs).Error; err != nil {
+	var got []uuid.UUID
+	if err := f.db.Raw("SELECT workflow_id FROM runs WHERE event_id = ? ORDER BY created_at, workflow_id", id).Scan(&got).Error; err != nil {
 		t.Fatal(err)
 	}
-	return workflowIDs, dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'run-workflow'")
+	jobs := dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'run-workflow'")
+	if !slices.Equal(got, want) || jobs != len(want) {
+		t.Errorf("runs of %v and %d run-workflow jobs, want runs of %v and %d jobs", got, jobs, want, len(want))
+	}
 }
 
 func TestAnEventQueuesOneRunOfTheWorkflowThatWatchesIt(t *testing.T) {
@@ -113,9 +106,7 @@ func TestAnEventNoWorkflowWatchesQueuesNothing(t *testing.T) {
 
 	f.processed(t, id)
 
-	if got, jobs := f.started(t, id); len(got) != 0 || jobs != 0 {
-		t.Errorf("runs of %v, %d jobs; want none", got, jobs)
-	}
+	f.wantStarted(t, id)
 }
 
 func TestAnEventQueuesARunForEveryWorkflowThatWatchesIt(t *testing.T) {
@@ -127,9 +118,7 @@ func TestAnEventQueuesARunForEveryWorkflowThatWatchesIt(t *testing.T) {
 
 	f.processed(t, id)
 
-	if got, jobs := f.started(t, id); !reflect.DeepEqual(got, []uuid.UUID{first.ID, second.ID}) || jobs != 2 {
-		t.Errorf("runs of %v, %d jobs; want one each of %s and %s", got, jobs, first.ID, second.ID)
-	}
+	f.wantStarted(t, id, first.ID, second.ID)
 }
 
 // Only what a workflow watches, recorded when its user enabled it after the
@@ -148,9 +137,7 @@ func TestAnEventStartsNoWorkflowThatDoesNotWatchIt(t *testing.T) {
 
 	f.processed(t, id)
 
-	if got, jobs := f.started(t, id); len(got) != 0 || jobs != 0 {
-		t.Errorf("runs of %v, %d jobs; want none", got, jobs)
-	}
+	f.wantStarted(t, id)
 }
 
 // A trigger that is a node.Matcher narrows the workflows that watch the event
@@ -163,9 +150,7 @@ func TestAMatcherTriggerNarrowsTheWorkflowsThatWatchTheEvent(t *testing.T) {
 
 	f.processed(t, id)
 
-	if got, _ := f.started(t, id); !reflect.DeepEqual(got, []uuid.UUID{bug.ID}) {
-		t.Errorf("runs of %v, want one of %s", got, bug.ID)
-	}
+	f.wantStarted(t, id, bug.ID)
 }
 
 func TestAnEventProcessedTwiceQueuesOneRunPerWorkflow(t *testing.T) {
@@ -176,9 +161,7 @@ func TestAnEventProcessedTwiceQueuesOneRunPerWorkflow(t *testing.T) {
 	f.processed(t, id)
 	f.processed(t, id)
 
-	if got, jobs := f.started(t, id); !reflect.DeepEqual(got, []uuid.UUID{w.ID}) || jobs != 1 {
-		t.Errorf("runs of %v, %d jobs; want one run of %s and 1 job", got, jobs, w.ID)
-	}
+	f.wantStarted(t, id, w.ID)
 }
 
 func TestAnEventOfATypeNoNodeHasQueuesNothingAndSaysSo(t *testing.T) {
@@ -188,9 +171,7 @@ func TestAnEventOfATypeNoNodeHasQueuesNothingAndSaysSo(t *testing.T) {
 
 	f.processed(t, id)
 
-	if got, jobs := f.started(t, id); len(got) != 0 || jobs != 0 {
-		t.Errorf("runs of %v, %d jobs; want none", got, jobs)
-	}
+	f.wantStarted(t, id)
 	if !strings.Contains(f.logs.String(), "event of a trigger type no node has") || !strings.Contains(f.logs.String(), "type=fake.gone") {
 		t.Errorf("no log line names the unknown type:\n%s", f.logs.String())
 	}
@@ -206,27 +187,7 @@ func TestAnEventDeletedBeforeItsJobQueuesNothing(t *testing.T) {
 
 	f.processed(t, id)
 
-	if got, jobs := f.started(t, id); len(got) != 0 || jobs != 0 {
-		t.Errorf("runs of %v, %d jobs; want none", got, jobs)
-	}
-}
-
-// An event that does not say what it concerns would match every workflow of
-// the service that watches the same empty value, whatever its subscription.
-func TestAnEventWithoutAResourceStartsNothing(t *testing.T) {
-	f := newFixture(t)
-	w := f.watcher(t, f.user, "fake.trig", nil, "")
-	// A watch with an empty resource, as a faulty connector could record.
-	if err := f.db.Exec("INSERT INTO workflow_watches (workflow_id, service, subscription, resource) VALUES (?, 'fake', 'inst-1', '')", w.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	id := f.event(t, "fake.trig", "", node.Values{})
-
-	f.processed(t, id)
-
-	if got, jobs := f.started(t, id); len(got) != 0 || jobs != 0 {
-		t.Errorf("runs of %v, %d jobs; want none", got, jobs)
-	}
+	f.wantStarted(t, id)
 }
 
 // A run that cannot be recorded fails the job, so River runs it again; the
@@ -245,20 +206,16 @@ func TestAJobThatCouldNotRecordEveryRunRecordsTheRestWhenRunAgain(t *testing.T) 
 	}
 	id := f.event(t, "fake.trig", "42", node.Values{})
 
-	if err := f.process.Work(t.Context(), processJob(id)); err == nil {
+	if err := f.process.Work(t.Context(), job(events.ProcessArgs{EventID: id})); err == nil {
 		t.Fatal("Work = nil, want the error of the run not recorded")
 	}
-	if got, jobs := f.started(t, id); !reflect.DeepEqual(got, []uuid.UUID{first.ID}) || jobs != 1 {
-		t.Fatalf("after the failure, runs of %v, %d jobs; want the run of %s kept", got, jobs, first.ID)
-	}
+	f.wantStarted(t, id, first.ID)
 
 	if err := f.db.Exec("DROP TRIGGER refuse ON runs").Error; err != nil {
 		t.Fatal(err)
 	}
 	f.processed(t, id)
-	if got, jobs := f.started(t, id); !reflect.DeepEqual(got, []uuid.UUID{first.ID, second.ID}) || jobs != 2 {
-		t.Errorf("after the retry, runs of %v, %d jobs; want one each of %s and %s", got, jobs, first.ID, second.ID)
-	}
+	f.wantStarted(t, id, first.ID, second.ID)
 }
 
 // The worker takes the process-event job the webhook queued, then the

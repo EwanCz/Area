@@ -167,7 +167,12 @@ func setWatch(tx *gorm.DB, id uuid.UUID, src *Source) error {
 // Watching returns the enabled workflows whose trigger has the type
 // triggerType and that watch resource of service, for the process-event job.
 // The subscription is not compared: an App reinstalled keeps its resources.
+// An empty resource returns none: compared without its subscription, it would
+// match the watches of every subscription of the service.
 func (s *Store) Watching(ctx context.Context, service, resource, triggerType string) ([]Workflow, error) {
+	if resource == "" {
+		return nil, nil
+	}
 	var list []Workflow
 	err := s.db.WithContext(ctx).
 		Joins("JOIN workflow_watches s ON s.workflow_id = workflows.id").

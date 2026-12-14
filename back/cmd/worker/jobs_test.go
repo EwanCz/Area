@@ -22,6 +22,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/maintest"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
+	"github.com/EwanCz/Area/back/internal/queue"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -98,32 +99,41 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
-// labelled is a trigger whose parameter "label" narrows the events that start
-// it to those whose data has the same "label": a node.Matcher.
-type labelled struct{ nodetest.Fake }
-
-func (labelled) Matches(params, data node.Values) bool { return params["label"] == data["label"] }
-
 // queue records a queued run of a new workflow whose reactions are types,
 // node_1 first.
 func (f fixture) queue(t *testing.T, types ...string) uuid.UUID {
 	t.Helper()
-	reactions := make([]workflows.Step, len(types))
-	for i, typ := range types {
-		reactions[i] = workflows.Step{ID: fmt.Sprintf("node_%d", i+1), Type: typ, Params: map[string]any{"to": "a"}}
-	}
-	w := workflows.Workflow{UserID: f.user, Name: "w", Enabled: true, Definition: workflows.Definition{
-		Trigger:   workflows.Step{ID: "trigger", Type: "fake.trig"},
-		Reactions: reactions,
-	}}
-	if err := f.worker.workflows.Create(t.Context(), &w); err != nil {
-		t.Fatal(err)
-	}
+	w := f.workflow(t, f.user, "fake.trig", nil, types...)
 	r, _, err := f.worker.runs.Create(t.Context(), w, nil, node.Values{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r.ID
+}
+
+// workflow creates an enabled workflow of user whose trigger has the type
+// trigger and params, followed by a reaction of each of types, node_1 first,
+// and returns it as stored.
+func (f fixture) workflow(t *testing.T, user uuid.UUID, trigger string, params map[string]any, types ...string) workflows.Workflow {
+	t.Helper()
+	reactions := make([]workflows.Step, len(types))
+	for i, typ := range types {
+		reactions[i] = workflows.Step{ID: fmt.Sprintf("node_%d", i+1), Type: typ, Params: map[string]any{"to": "a"}}
+	}
+	w := workflows.Workflow{UserID: user, Name: "w", Enabled: true, Definition: workflows.Definition{
+		Trigger:   workflows.Step{ID: "trigger", Type: trigger, Params: params},
+		Reactions: reactions,
+	}}
+	if err := f.worker.workflows.Create(t.Context(), &w); err != nil {
+		t.Fatal(err)
+	}
+	// As stored: Enable compares updated_at, which the database keeps in
+	// microseconds and Create filled in nanoseconds.
+	stored, err := f.worker.workflows.Get(t.Context(), user, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
 }
 
 // start runs a River client with the worker until the end of the test and
@@ -162,9 +172,9 @@ func waitFor(t *testing.T, ended <-chan *river.Event, n int) []*river.Event {
 	return got
 }
 
-// job is a run-workflow job of the run id, as River hands it to Work.
-func job(id uuid.UUID) *river.Job[runs.ExecuteArgs] {
-	return &river.Job[runs.ExecuteArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: runs.ExecuteArgs{RunID: id}}
+// job is the first attempt of a job of args, as River hands it to Work.
+func job[T river.JobArgs](args T) *river.Job[T] {
+	return &river.Job[T]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: args}
 }
 
 func (f fixture) run(t *testing.T, id uuid.UUID) runs.Run {
@@ -235,16 +245,16 @@ func TestAFailingNodeFailsItsRunAndTheNextJobStillRuns(t *testing.T) {
 func TestAJobOfAnEndedOrUnknownRunDoesNothing(t *testing.T) {
 	f := newFixture(t)
 	id := f.queue(t, "fake.ok")
-	if err := f.worker.Work(t.Context(), job(id)); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.worker.Work(t.Context(), job(id)); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatalf("second job of an ended run: %v", err)
 	}
 	if f.ok.calls.Load() != 1 {
 		t.Fatalf("reaction called %d times, want 1", f.ok.calls.Load())
 	}
-	if err := f.worker.Work(t.Context(), job(uuid.New())); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: uuid.New()})); err != nil {
 		t.Fatalf("job of an unknown run: %v", err)
 	}
 }
@@ -255,7 +265,7 @@ func TestARunCutByTheStopIsRecordedFailed(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	f.stopping.during = cancel // the soft stop ends while node_1 runs
 
-	if err := f.worker.Work(ctx, job(id)); err != nil {
+	if err := f.worker.Work(ctx, job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatalf("a run cut by the stop is recorded and its job completes, got %v", err)
 	}
 	r := f.run(t, id)
@@ -267,12 +277,20 @@ func TestARunCutByTheStopIsRecordedFailed(t *testing.T) {
 	}
 }
 
+// laterKind is a job no worker of this version handles.
+type laterKind struct{}
+
+func (laterKind) Kind() string { return "a-later-kind" }
+
 // A job of a kind this worker has no worker for stays for the version that
 // will: River would otherwise fail it as unknown.
 func TestAJobOfAnotherKindWaitsForItsWorker(t *testing.T) {
 	f := newFixture(t)
-	if err := f.db.Exec(`INSERT INTO river_job (args, kind, max_attempts, priority, queue, state)
-		VALUES ('{}', 'a-later-kind', 25, 1, 'default', 'available')`).Error; err != nil {
+	inserter, err := queue.NewInserter(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Transaction(func(tx *gorm.DB) error { return inserter.InsertTx(t.Context(), tx, laterKind{}) }); err != nil {
 		t.Fatal(err)
 	}
 	id := f.queue(t, "fake.ok")
