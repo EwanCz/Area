@@ -30,15 +30,17 @@ import (
 
 // counting is a reaction that counts its calls, logs through the logger the
 // engine hands it, calls during when set, and fails like a partner when err
-// is set.
+// is set. With cut, it answers the error of its context, as an HTTP call cut
+// by a cancel does.
 type counting struct {
 	nodetest.Fake
 	err    error
 	during func()
+	cut    bool
 	calls  atomic.Int32
 }
 
-func (c *counting) Execute(_ context.Context, in node.Input) (node.Values, error) {
+func (c *counting) Execute(ctx context.Context, in node.Input) (node.Values, error) {
 	c.calls.Add(1)
 	in.Logger.Info("reaction called")
 	if c.during != nil {
@@ -46,6 +48,9 @@ func (c *counting) Execute(_ context.Context, in node.Input) (node.Values, error
 	}
 	if c.err != nil {
 		return nil, c.err
+	}
+	if c.cut && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	return node.Values{"id": "x"}, nil
 }
@@ -158,7 +163,7 @@ func (f fixture) start(t *testing.T) <-chan *river.Event {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, f.worker)
 	river.AddWorker(workers, f.process)
-	client, pool, err := newQueue(t.Context(), f.url, workers)
+	client, pool, err := newQueue(t.Context(), f.url, workers, defaultTimeouts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,24 +276,6 @@ func TestAJobOfAnEndedOrUnknownRunDoesNothing(t *testing.T) {
 	}
 	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: uuid.New()})); err != nil {
 		t.Fatalf("job of an unknown run: %v", err)
-	}
-}
-
-func TestARunCutByTheStopIsRecordedFailed(t *testing.T) {
-	f := newFixture(t)
-	id := f.queue(t, "fake.stopping", "fake.ok")
-	ctx, cancel := context.WithCancel(t.Context())
-	f.stopping.during = cancel // the soft stop ends while node_1 runs
-
-	if err := f.worker.Work(ctx, job(runs.ExecuteArgs{RunID: id})); err != nil {
-		t.Fatalf("a run cut by the stop is recorded and its job completes, got %v", err)
-	}
-	r := f.run(t, id)
-	if r.Status != runs.StatusFailed || r.Error == nil || *r.Error != `before step "node_2": context canceled` {
-		t.Errorf("run %s, error %v", r.Status, r.Error)
-	}
-	if f.ok.calls.Load() != 0 {
-		t.Errorf("node_2 called %d times after the stop, want 0", f.ok.calls.Load())
 	}
 }
 

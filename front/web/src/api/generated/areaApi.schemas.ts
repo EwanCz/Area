@@ -278,7 +278,7 @@ export interface Run {
   status: RunStatus;
   /** The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`. */
   triggerData: RunTriggerData;
-  /** The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Empty until the run is finished. */
+  /** The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Each step is listed as soon as it ends, so a run still running shows the steps it finished. */
   steps: RunStep[];
   /** Why the run failed; only on a `failed` run. A run can fail before any node runs, when a service it needs is not connected: its steps then hold the trigger only. */
   error?: string;
