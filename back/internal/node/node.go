@@ -165,7 +165,7 @@ type Watcher interface {
 	Watch(ctx context.Context, in Input) (Watch, error)
 }
 
-// Rechecker is implemented by a Watcher whose user's access can be checked
+// Rechecker is a Watcher whose user's access can be checked
 // again on each event, by what was recorded rather than by the parameters, so
 // a place renamed since the workflow was enabled is still found. Recheck is
 // given the Subscription the event came from and the Resource it concerns, and
@@ -177,5 +177,6 @@ type Watcher interface {
 // A Watcher without it is started on what was recorded when its workflow was
 // enabled: losing access afterwards is not noticed.
 type Rechecker interface {
+	Watcher
 	Recheck(ctx context.Context, in Input, w Watch) error
 }

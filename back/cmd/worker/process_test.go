@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -34,17 +33,22 @@ func (labelled) Matches(params, data node.Values) bool { return params["label"] 
 // guarded is the trigger vault.trig, a node.Rechecker: Recheck asks for the
 // owner's token, as a connector does before calling its service, then
 // answers what answers holds for that token (nil when absent). It records the
-// watches it was given once it had a token.
+// watches it was given once it had a token. The worker never calls Watch.
 type guarded struct {
 	nodetest.Fake
-	mu      sync.Mutex
 	answers map[string]error
 	seen    []recheckCall
 }
 
+var _ node.Rechecker = (*guarded)(nil)
+
 type recheckCall struct {
 	token string
 	watch node.Watch
+}
+
+func (g *guarded) Watch(context.Context, node.Input) (node.Watch, error) {
+	return node.Watch{}, errors.New("not called by the worker")
 }
 
 func (g *guarded) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
@@ -52,23 +56,8 @@ func (g *guarded) Recheck(ctx context.Context, in node.Input, w node.Watch) erro
 	if err != nil {
 		return err
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	g.seen = append(g.seen, recheckCall{token, w})
 	return g.answers[token]
-}
-
-// answer sets what Recheck answers for token.
-func (g *guarded) answer(token string, err error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.answers[token] = err
-}
-
-func (g *guarded) calls() []recheckCall {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return slices.Clone(g.seen)
 }
 
 // watcher creates a workflow of user whose trigger has the type typ and
@@ -303,7 +292,7 @@ func TestEachOwnerIsCheckedAgainWithTheirTokenOnWhatTheEventConcerns(t *testing.
 
 	f.wantStarted(t, id, w.ID)
 	want := []recheckCall{{"tok-bob", node.Watch{Subscription: "inst-2", Resource: "42"}}}
-	if got := f.guarded.calls(); !reflect.DeepEqual(got, want) {
+	if got := f.guarded.seen; !reflect.DeepEqual(got, want) {
 		t.Errorf("Recheck calls = %+v, want %+v", got, want)
 	}
 }
@@ -316,7 +305,7 @@ func TestAnOwnerWhoLostAccessGetsNoRunAndTheOthersDo(t *testing.T) {
 	f.tokens[f.user], f.tokens[alice] = "tok-bob", "tok-alice"
 	lost := f.watcher(t, alice, "vault.trig", nil, "42")
 	kept := f.watcher(t, f.user, "vault.trig", nil, "42")
-	f.guarded.answer("tok-alice", notVisible)
+	f.guarded.answers["tok-alice"] = notVisible
 	id := f.event(t, "vault.trig", "42", node.Values{})
 
 	f.processed(t, id)
@@ -332,7 +321,7 @@ func TestAnOwnerWhoLostAccessGetsNoRunAndTheOthersDo(t *testing.T) {
 // started meanwhile, and are neither checked nor started again on the retry.
 func TestACheckThatCouldNotBeDoneRunsTheJobAgainForThatWorkflowOnly(t *testing.T) {
 	cases := map[string]func(f fixture, alice uuid.UUID){
-		"the service fails":         func(f fixture, _ uuid.UUID) { f.guarded.answer("tok-alice", errors.New("the service answered 503")) },
+		"the service fails":         func(f fixture, _ uuid.UUID) { f.guarded.answers["tok-alice"] = errors.New("the service answered 503") },
 		"the connection is missing": func(f fixture, alice uuid.UUID) { delete(f.tokens, alice) },
 	}
 	for name, fail := range cases {
@@ -351,11 +340,11 @@ func TestACheckThatCouldNotBeDoneRunsTheJobAgainForThatWorkflowOnly(t *testing.T
 			f.wantStarted(t, id, other.ID)
 
 			f.tokens[alice] = "tok-alice"
-			f.guarded.answer("tok-alice", nil)
+			delete(f.guarded.answers, "tok-alice")
 			f.processed(t, id)
 			f.wantStarted(t, id, other.ID, failing.ID)
 			var bobs int
-			for _, c := range f.guarded.calls() {
+			for _, c := range f.guarded.seen {
 				if c.token == "tok-bob" {
 					bobs++
 				}
