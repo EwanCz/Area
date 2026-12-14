@@ -258,7 +258,7 @@ During the defense, a trivial node type must be added by following this page. Th
 
 A workflow node is a trigger, a REAction or a condition. Every node type implements the interface `node.Node` of `back/internal/node` ([ADR 0005](docs/decisions/0005-declare-node-parameters-and-keys-in-go.md)): the engine and the save-time validation only use that interface, so a new node changes nothing in them.
 
-1. **Implement `node.Node`** in the package of its service. `Definition` describes it: its type id `<service>.<name>` (the service is the part before the dot), its kind, its parameters and the keys it publishes. `Validate` checks the parameters when a workflow is saved, with no side effect and no network call; it starts with `node.CheckParams`. `Execute` does the work with only what `node.Input` gives it (the resolved parameters, the shared HTTP client, the user's token, a logger) and returns the values of its keys.
+1. **Implement `node.Node`** in the package of its service. `Definition` describes it: its type id `<service>.<name>` (the service is the part before the dot), its kind, its parameters and the keys it publishes. `Validate` checks the parameters when a workflow is saved, with no side effect and no network call; it starts with `node.CheckParams`, which refuses a missing or undeclared parameter and a value of the wrong type (a string is accepted for every type, since it may be a `{{ … }}` reference). `Execute` does the work with only what `node.Input` gives it (the resolved parameters, the shared HTTP client, the user's token, a logger) and returns the values of its keys.
    ```go
    type sendEmail struct{}
 

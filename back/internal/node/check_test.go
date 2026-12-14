@@ -79,6 +79,54 @@ func TestCheckParams(t *testing.T) {
 	}
 }
 
+func TestCheckParamsTypes(t *testing.T) {
+	values := map[string]any{"string": "x", "reference": "{{ trigger.author }}", "number": 2.0, "zero": 0.0, "boolean": true, "false": false, "list": []any{"a"}, "object": map[string]any{"a": 1.0}}
+	accepted := map[node.ParamType][]string{
+		node.TypeString:  {"string", "reference"},
+		node.TypeNumber:  {"string", "reference", "number", "zero"},
+		node.TypeBoolean: {"string", "reference", "boolean", "false"},
+		node.TypeAny:     {"string", "reference", "number", "zero", "boolean", "false"},
+	}
+	for typ, fits := range accepted {
+		for name, v := range values {
+			t.Run(string(typ)+"/"+name, func(t *testing.T) {
+				d := nodetest.Reaction("send").Def
+				d.Params = []node.Param{{Name: "p", Type: typ}}
+				errs := node.CheckParams(d, node.Values{"p": v})
+				if want := !slices.Contains(fits, name); (len(errs) > 0) != want {
+					t.Fatalf("CheckParams(%s = %#v) = %v, refused should be %v", typ, v, errs, want)
+				}
+				if len(errs) > 0 && (errs[0].Param != "p" || errs[0].Message == "") {
+					t.Errorf("error %+v, want one on p with a message", errs[0])
+				}
+			})
+		}
+	}
+}
+
+func TestCheckParamsAcceptsAnOptionalParameterLeftOutOrNull(t *testing.T) {
+	d := nodetest.Reaction("send").Def
+	d.Params = []node.Param{{Name: "p", Type: node.TypeNumber}}
+	for name, params := range map[string]node.Values{"left out": {}, "null": {"p": nil}} {
+		if errs := node.CheckParams(d, params); errs != nil {
+			t.Errorf("%s: CheckParams = %v, want nil", name, errs)
+		}
+	}
+}
+
+func TestCheckParamsSaysWhichTypeItWants(t *testing.T) {
+	d := nodetest.Reaction("send").Def
+	d.Params = []node.Param{{Name: "n", Type: node.TypeNumber}, {Name: "a", Type: node.TypeAny}}
+	got := node.CheckParams(d, node.Values{"n": true, "a": []any{}})
+	want := []node.FieldError{
+		{Param: "a", Message: "must be a string, a number or a boolean"},
+		{Param: "n", Message: "is a boolean, must be a number"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("CheckParams = %+v, want %+v", got, want)
+	}
+}
+
 func TestFakeReactionKeepsTheContract(t *testing.T) {
 	nodetest.Conformance(t, nodetest.Reaction("send"))
 }

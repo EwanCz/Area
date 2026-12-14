@@ -15,7 +15,9 @@ import (
 )
 
 // Conformance fails t unless n passes node.Check and its Validate refuses
-// every required parameter left out.
+// every required parameter left out, an undeclared parameter, and a value of
+// the wrong type for each parameter: the rules of node.CheckParams, which a
+// node that skips it would break.
 func Conformance(t *testing.T, n node.Node) {
 	t.Helper()
 	d := n.Definition()
@@ -31,6 +33,38 @@ func Conformance(t *testing.T, n node.Node) {
 			t.Errorf("%s: Validate accepts a workflow without the required parameter %q", d.Type, p.Name)
 		}
 	}
+	const undeclared = "not_a_parameter"
+	if !refuses(n, node.Values{undeclared: "x"}, undeclared) {
+		t.Errorf("%s: Validate accepts the undeclared parameter %q", d.Type, undeclared)
+	}
+	for _, p := range d.Params {
+		if v := misfit(p.Type); !refuses(n, node.Values{p.Name: v}, p.Name) {
+			t.Errorf("%s: Validate accepts %#v for the %s parameter %q", d.Type, v, p.Type, p.Name)
+		}
+	}
+}
+
+// refuses reports whether n's Validate refuses param in params.
+func refuses(n node.Node, params node.Values, param string) bool {
+	for _, e := range n.Validate(params) {
+		if e.Param == param {
+			return true
+		}
+	}
+	return false
+}
+
+// misfit returns a value no parameter of type t accepts.
+func misfit(t node.ParamType) any {
+	switch t {
+	case node.TypeString:
+		return 1.0
+	case node.TypeNumber:
+		return true
+	case node.TypeBoolean:
+		return 1.0
+	}
+	return []any{} // TypeAny accepts every value but a list or an object
 }
 
 // Fake is a node type for tests: it validates with node.CheckParams and its
