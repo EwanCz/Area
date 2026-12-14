@@ -76,6 +76,12 @@ var documentedCases = []contractCase{
 		wantStatus: http.StatusOK,
 	},
 	{
+		name:       "the description of the API this binary was built from",
+		method:     http.MethodGet,
+		path:       routes.BasePath + "/openapi.yaml",
+		wantStatus: http.StatusOK,
+	},
+	{
 		name:       "the catalogue of services this build registers",
 		method:     http.MethodGet,
 		path:       routes.BasePath + "/about.json",
@@ -363,7 +369,8 @@ func refusedCase(name, method, path, body string, handler func(*testing.T) http.
 const (
 	contractSecret    = "contract secret"
 	pullRequestOpened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"https://github.com/EwanCz/Area/pull/7","draft":false,` +
+		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
 )
 
 // signature is X-Hub-Signature-256 for body, signed with contractSecret.

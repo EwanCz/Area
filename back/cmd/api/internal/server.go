@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/swaggest/swgui/v5emb"
 	"golang.org/x/oauth2"
 
 	"github.com/EwanCz/Area/back/cmd/api/internal/problem"
@@ -106,6 +107,11 @@ func NewHandler(s *Server) http.Handler {
 			problem.Write(w, r, problem.New(http.StatusBadRequest, api.CodeRequestInvalidParameter, err.Error()))
 		},
 	})
+	// Swagger UI and its files, embedded in the binary, reading the description
+	// from GET /api/openapi.yaml. It sits outside /api, being no operation of
+	// the API, and on the same address so that "Try it out" sends the session
+	// cookie.
+	mux.Handle("GET /docs/", v5emb.New("AREA API", routes.BasePath+"/openapi.yaml", "/docs/"))
 	matched := problem.AnswerUnmatched(mux)
 	limited := http.MaxBytesHandler(matched, maxBodyBytes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

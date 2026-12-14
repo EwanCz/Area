@@ -474,6 +474,19 @@ export type WorkflowInvalidResponse = Problem;
  */
 export type InternalErrorResponse = Problem;
 
+export type GetDescription200Info = { [key: string]: unknown };
+
+export type GetDescription200Paths = { [key: string]: unknown };
+
+/**
+ * An OpenAPI 3.0 document; its full schema is the OpenAPI specification.
+ */
+export type GetDescription200 = {
+  openapi: string;
+  info: GetDescription200Info;
+  paths: GetDescription200Paths;
+};
+
 export type ListWorkflowsParams = {
   /**
    * How many workflows the page holds, from 1 to 100; 20 when left out.

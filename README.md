@@ -81,7 +81,8 @@ The addresses it results in:
 |---|---|
 | The HTTP API | `http://localhost:8080`, every route under `/api`: `http://localhost:8080/api/health`. From this machine only (Compose binds `127.0.0.1`); `API_PORT` in `.env` changes the port |
 | The web client | **not a service of the stack yet** — run it next to the stack, at `http://localhost:5173`: see [The web client](#the-web-client) |
-| The browsable API interface | **not served yet** — build it from the contract: see [The public API](#the-public-api) |
+| The browsable API interface | `http://localhost:8080/docs/` (Swagger UI): see [The public API](#the-public-api) |
+| The API description | `http://localhost:8080/api/openapi.yaml` |
 
 ### What the stack runs
 
@@ -180,6 +181,7 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 
 | Route | Does |
 |---|---|
+| `GET /api/openapi.yaml` | `200`, `application/yaml`: this description, embedded in the binary when it is built. Swagger UI, at `/docs/`, reads it; `/docs/` is a page for people, outside `/api` and outside the description |
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
@@ -197,18 +199,20 @@ cd back && go test -run TestContract ./cmd/api/internal/
 # ok  github.com/EwanCz/Area/back/cmd/api/internal  0.019s
 ```
 
-**The API serves no browsable interface yet**: the stack exposes no documentation page, and which renderer to serve is still open ([docs/technology/ci.md](docs/technology/ci.md) keeps Redoc as a candidate). Until it does, build the page from the contract and open the file it writes:
+The running API serves this description and a browsable interface to it, Swagger UI ([why Swagger UI](docs/technology/backend.md#browsable-interface-swagger-ui)):
 
 ```bash
-npx --yes @redocly/cli@2.86.0 build-docs back/openapi.yaml -o /tmp/area-api.html
-# 🎉 bundled successfully in: /tmp/area-api.html (289 KiB)
+curl -s http://localhost:8080/api/openapi.yaml | head -1   # openapi: 3.0.3
+curl -sI http://localhost:8080/docs/ | head -1             # HTTP/1.1 200 OK
 ```
+
+Open `http://localhost:8080/docs/` in a browser: every route is listed by tag, and **Try it out**, then **Execute**, calls it from the page. The page is served by the API itself, on the same address, so the session cookie set by `POST /sessions` is sent with the next calls: log in from the page with an existing account, and `GET /users/me` answers `200` with that account instead of `401`. Tests: `TestTheDescriptionIsTheCommittedFile`, `TestDocsServeSwaggerUIReadingTheDescription`, `TestDocsAnswerOnlyWhatTheyServe` (`back/cmd/api/internal/docs_test.go`).
 
 ## Receiving webhooks on this machine
 
-The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. **No trigger receives one yet**, so the stack exposes no webhook route and binds the API to `127.0.0.1` only; nothing has to be reachable from the internet to run the commands on this page.
+The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. The stack binds the API to `127.0.0.1` only, so nothing has to be reachable from the internet to run the commands on this page.
 
-The first webhook trigger will change that: a developer must then give their local API a public URL through a tunnel, and register that URL in the Service's own application. The tool is not chosen yet, and this section must give its command once it is. Whichever it is, the server must verify a delivery's signature on the raw body before anything runs, so that a forged request sent to a public tunnel triggers no workflow.
+To receive GitHub's deliveries, give your local API a public URL through an ngrok tunnel and register it in your GitHub App, as [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) describes. The server verifies a delivery's signature on the raw body before anything runs, so a forged request sent to the tunnel is answered `401` and triggers nothing: `cd back && go test -run 'TestWebhookAnswers/wrong_signature' ./cmd/api/internal/routes/webhooks/` answers `ok`.
 
 ## Contributing
 

@@ -97,7 +97,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 
 - **Options:** vacuum (Go, v0.43.0); Redocly CLI (Node, 2.86.0); Spectral (Node).
 - **Choice:** Redocly CLI 2.86.0, ruleset `recommended`, run with `npx` on Node 22 (it needs Node 22.12 or later).
-- **Why (team choice):** a stable major version, a version pinned in the workflow rather than a script downloaded at run time (vacuum's documented CI install pipes `install_vacuum.sh` into `sh`), and the same vendor as Redoc, a candidate for the browsable API interface. In its source at 2.86.0, `recommended` makes `no-empty-servers` and `security-defined` errors: `openapi.yaml` therefore declares a server and marks `/health` public with `security: []`.
+- **Why (team choice):** a stable major version, a version pinned in the workflow rather than a script downloaded at run time (vacuum's documented CI install pipes `install_vacuum.sh` into `sh`), and the same vendor as Redoc, which was a candidate for the browsable API interface (Swagger UI was chosen instead: [backend.md](backend.md#browsable-interface-swagger-ui)). In its source at 2.86.0, `recommended` makes `no-empty-servers` and `security-defined` errors: `openapi.yaml` therefore declares a server and marks `/health` public with `security: []`.
 - **What we give up:** Node is installed in the back-end job; locally, running the linter needs Node or Docker.
 
 ### Workflow files: actionlint

@@ -131,3 +131,11 @@ type Node interface {
 	// Execute does the node's work and returns the values of its published keys.
 	Execute(ctx context.Context, in Input) (Values, error)
 }
+
+// Matcher is implemented by a trigger whose parameters narrow the events that
+// start it: Matches reports whether the event data starts a workflow whose
+// trigger has params. A trigger without it is started by every event of its
+// type. It filters events; it never checks that the user may see them.
+type Matcher interface {
+	Matches(params, data Values) bool
+}
