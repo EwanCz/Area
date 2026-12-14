@@ -332,6 +332,8 @@ paths:
       description: >-
         Checks the workflow, then replaces its name and its definition; whether it is enabled does not change.
         The server chooses the id of a workflow, so an id that names none answers 404 and creates nothing.
+        When the workflow is enabled, what its new trigger watches is checked as `PATCH` with `enabled: true`
+        checks it, and recorded in the same request; a refusal (409, 422, 502) changes nothing.
       tags: [workflows]
       requestBody:
         required: true
@@ -358,8 +360,19 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/WorkflowNotFound"
+        "409":
+          $ref: "#/components/responses/ConnectionRequired"
         "422":
-          $ref: "#/components/responses/WorkflowInvalid"
+          description: >-
+            The workflow breaks a rule (`code` is `workflow.invalid`, `errors` as for `POST /workflows`), or, when
+            the workflow is enabled, its user may not watch what the new trigger names (`code` is
+            `workflow.source_unreachable`, `errors` as for `PATCH`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "502":
+          $ref: "#/components/responses/ServiceUnavailable"
         "500":
           $ref: "#/components/responses/InternalError"
     patch:
@@ -368,6 +381,10 @@ paths:
       description: >-
         Changes only the members the body holds; a body without `enabled` changes nothing and answers the
         workflow as it is. A disabled workflow does not run when its trigger fires.
+        Enabling a workflow whose trigger watches something its user must be allowed to see (for
+        `github.pull_request_opened`, a repository) checks it with the user's connection to the trigger's
+        service, then records it; an event starts the workflow only when it comes from what was recorded.
+        Enabling twice checks again. Disabling deletes the record and needs no connection.
       tags: [workflows]
       requestBody:
         required: true
@@ -394,6 +411,12 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/WorkflowNotFound"
+        "409":
+          $ref: "#/components/responses/ConnectionRequired"
+        "422":
+          $ref: "#/components/responses/SourceUnreachable"
+        "502":
+          $ref: "#/components/responses/ServiceUnavailable"
         "500":
           $ref: "#/components/responses/InternalError"
     delete:
@@ -742,6 +765,34 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    ConnectionRequired:
+      description: >-
+        Enabling the workflow needs a working connection to the service of its trigger, to check what the
+        trigger watches, and the session's user has none, or a broken one (`code` is `connection.required`).
+        `detail` names the service; `blockedBy` of the workflow says the same. Nothing changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    SourceUnreachable:
+      description: >-
+        The session's user may not watch what the trigger names (`code` is `workflow.source_unreachable`): for
+        GitHub, the App is not installed on the repository, or the user cannot see it, or it is not among the
+        first 1,000 repositories the App lets the user see. The cases answer the same, so the existence of
+        another user's private repository is not revealed. `errors` holds one entry, whose `step` is the
+        trigger and `field` its parameter. Nothing changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: >-
+        The service of the trigger did not answer the check in time, or failed, or refused the user's token
+        (`code` is `service.unavailable`). Nothing changed; trying again later may succeed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     InternalError:
       description: The server failed (`code` is `server.internal`); `detail` gives no internal reason.
       content:
@@ -779,6 +830,7 @@ components:
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
             `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
             `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+            `workflow.source_unreachable` 422, `connection.required` 409, `service.unavailable` 502,
             `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
             `server.internal` 500. A new code is added to this list before a handler answers it.
           enum:
@@ -799,6 +851,9 @@ components:
             - webhook.unavailable
             - workflow.not_found
             - workflow.invalid
+            - workflow.source_unreachable
+            - connection.required
+            - service.unavailable
             - connection.service_unknown
             - run.not_found
             - server.internal
@@ -820,6 +875,9 @@ components:
             - CodeWebhookUnavailable
             - CodeWorkflowNotFound
             - CodeWorkflowInvalid
+            - CodeWorkflowSourceUnreachable
+            - CodeConnectionRequired
+            - CodeServiceUnavailable
             - CodeConnectionServiceUnknown
             - CodeRunNotFound
             - CodeServerInternal
@@ -930,7 +988,8 @@ components:
           type: array
           description: >-
             The services that keep the workflow from running, even enabled; empty when none does. The workflow runs
-            again once its user has connected each of them.
+            again once its user has connected each of them. A workflow whose trigger watches something (see
+            `PATCH /workflows/{id}`) cannot be enabled while the service of its trigger is among them.
           items:
             $ref: "#/components/schemas/WorkflowBlock"
         definition:

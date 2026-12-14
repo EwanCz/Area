@@ -5,7 +5,10 @@ package nodetest
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/node"
@@ -99,4 +102,60 @@ func OAuth2Registry(t testing.TB) *node.Registry {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// Watcher is a trigger whose parameter source says what Watch answers:
+// "repo-<id>" is watched as the resource <id> of the subscription "inst",
+// "hidden" may not be watched, "slow" answers once its context is done, and
+// anything else fails as a service that answers 503. It refuses any token but
+// Token, and counts in Calls the calls that reach the service, after a token
+// was given.
+type Watcher struct {
+	Fake
+	Token string
+	Calls *atomic.Int32
+}
+
+func (w Watcher) Watch(ctx context.Context, in node.Input) (node.Watch, error) {
+	if in.Token == nil {
+		return node.Watch{}, errors.New("no token")
+	}
+	token, err := in.Token(ctx)
+	if err != nil {
+		return node.Watch{}, err // as a connector does: the service is not called
+	}
+	w.Calls.Add(1)
+	if token != w.Token {
+		return node.Watch{}, errors.New("the service refused the token")
+	}
+	source, _ := in.Params["source"].(string)
+	switch {
+	case strings.HasPrefix(source, "repo-"):
+		return node.Watch{Subscription: "inst", Resource: strings.TrimPrefix(source, "repo-")}, nil
+	case source == "hidden":
+		return node.Watch{}, fmt.Errorf("%w: %w", node.ErrNotWatchable, node.FieldError{Param: "source", Message: "not visible"})
+	case source == "slow":
+		<-ctx.Done()
+		return node.Watch{}, ctx.Err()
+	}
+	return node.Watch{}, errors.New("the service answered 503")
+}
+
+// WatchRegistry is OAuth2Registry with the trigger secure.watched (required
+// parameter source, key author), a Watcher that accepts token. It returns the
+// calls of that Watcher too.
+func WatchRegistry(t testing.TB, token string) (*node.Registry, *atomic.Int32) {
+	t.Helper()
+	calls := new(atomic.Int32)
+	trigger := Watcher{Token: token, Calls: calls, Fake: Fake{Def: node.Definition{
+		Type: "secure.watched", Kind: node.KindAction, Name: "watched", Description: "A trigger that exists only in tests.",
+		Params: []node.Param{{Name: "source", Type: node.TypeString, Required: true}}, Keys: []string{"author"},
+		Detection: node.DetectionWebhook,
+	}}}
+	base := OAuth2Registry(t)
+	r, err := node.NewRegistry(base.Services(), append(base.Nodes(), trigger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, calls
 }
