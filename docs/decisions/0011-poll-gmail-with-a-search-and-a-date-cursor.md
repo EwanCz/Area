@@ -108,7 +108,7 @@ River stays the queue in both options.
 
 ## How to observe it
 
-Nothing in this record is built yet. What must be shown, and is planned with the code of ARE-130:
+The trigger node and its poll are built and tested against a fake Gmail ([page](../architecture/gmail-email-received.md)); the cursor table, the scheduler and the real-mailbox trial are not. What must be shown, and is planned with the rest of the code of ARE-130:
 
 | Claim | Planned demonstration |
 |---|---|
