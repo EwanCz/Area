@@ -28,7 +28,8 @@ import (
 const (
 	secret = "test secret"
 	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"https://github.com/EwanCz/Area/pull/7","draft":false,` +
+		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
 	// 5 MiB, the limit openapi.yaml states.
 	limit = 5242880
 )
@@ -81,7 +82,10 @@ func TestAValidDeliveryIsStored(t *testing.T) {
 	}
 	want := []events.Event{{
 		Service: "github", Subscription: "42", ProviderID: "1001", Type: "github.pull_request_opened",
-		Data: node.Values{"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main"},
+		Data: node.Values{
+			"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main",
+			"url": "https://github.com/EwanCz/Area/pull/7", "draft": false,
+		},
 	}}
 	if !reflect.DeepEqual(store.saved, want) {
 		t.Fatalf("saved %#v, want %#v", store.saved, want)
