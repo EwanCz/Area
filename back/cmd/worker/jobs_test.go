@@ -52,6 +52,7 @@ type fixture struct {
 	url      string
 	db       *gorm.DB
 	worker   *executeWorker
+	process  *processWorker
 	logs     *maintest.SyncBuffer
 	ok       *counting
 	broken   *counting
@@ -76,18 +77,32 @@ func newFixture(t *testing.T) fixture {
 	stopping := &counting{Fake: nodetest.Reaction("stopping")}
 	trig := nodetest.Reaction("trig")
 	trig.Def.Kind, trig.Def.Detection, trig.Def.Params = node.KindAction, node.DetectionPolling, nil
-	reg, err := node.NewRegistry([]node.Service{{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone}}, []node.Node{trig, ok, broken, stopping})
+	picky := labelled{trig}
+	picky.Def.Type, picky.Def.Params = "fake.picky", []node.Param{{Name: "label", Type: node.TypeString}}
+	reg, err := node.NewRegistry([]node.Service{{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone}}, []node.Node{trig, picky, ok, broken, stopping})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventStore, err := events.NewStore(db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := &maintest.SyncBuffer{}
+	logger := slog.New(slog.NewTextHandler(out, nil))
+	wfs := workflows.NewStore(db)
 	return fixture{
 		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping,
-		user: dbtest.User(t, db, "bob"),
-		worker: &executeWorker{runs: store, workflows: workflows.NewStore(db),
-			engine: &engine.Engine{Registry: reg}, logger: slog.New(slog.NewTextHandler(out, nil))},
+		user:    dbtest.User(t, db, "bob"),
+		worker:  &executeWorker{runs: store, workflows: wfs, engine: &engine.Engine{Registry: reg}, logger: logger},
+		process: &processWorker{events: eventStore, workflows: wfs, runs: store, registry: reg, logger: logger},
 	}
 }
+
+// labelled is a trigger whose parameter "label" narrows the events that start
+// it to those whose data has the same "label": a node.Matcher.
+type labelled struct{ nodetest.Fake }
+
+func (labelled) Matches(params, data node.Values) bool { return params["label"] == data["label"] }
 
 // queue records a queued run of a new workflow whose reactions are types,
 // node_1 first.
@@ -117,6 +132,7 @@ func (f fixture) start(t *testing.T) <-chan *river.Event {
 	t.Helper()
 	workers := river.NewWorkers()
 	river.AddWorker(workers, f.worker)
+	river.AddWorker(workers, f.process)
 	client, pool, err := newQueue(t.Context(), f.url, workers)
 	if err != nil {
 		t.Fatal(err)
@@ -251,13 +267,12 @@ func TestARunCutByTheStopIsRecordedFailed(t *testing.T) {
 	}
 }
 
-func TestAProcessEventJobWaitsForItsWorker(t *testing.T) {
+// A job of a kind this worker has no worker for stays for the version that
+// will: River would otherwise fail it as unknown.
+func TestAJobOfAnotherKindWaitsForItsWorker(t *testing.T) {
 	f := newFixture(t)
-	store, err := events.NewStore(f.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Save(t.Context(), &events.Event{Service: "github", Subscription: "1", ProviderID: "d1", Type: "github.x", Data: node.Values{}}); err != nil {
+	if err := f.db.Exec(`INSERT INTO river_job (args, kind, max_attempts, priority, queue, state)
+		VALUES ('{}', 'a-later-kind', 25, 1, 'default', 'available')`).Error; err != nil {
 		t.Fatal(err)
 	}
 	id := f.queue(t, "fake.ok")
@@ -266,7 +281,7 @@ func TestAProcessEventJobWaitsForItsWorker(t *testing.T) {
 	if f.run(t, id).Status != runs.StatusSucceeded {
 		t.Fatal("run not executed")
 	}
-	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'process-event' AND state = 'available' AND attempt = 0"); n != 1 {
-		t.Fatalf("%d process-event jobs left untouched, want 1", n)
+	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'a-later-kind' AND state = 'available' AND attempt = 0"); n != 1 {
+		t.Fatalf("%d jobs of the later kind left untouched, want 1", n)
 	}
 }
