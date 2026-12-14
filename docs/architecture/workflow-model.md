@@ -34,7 +34,7 @@ A parameter passes data from an earlier step with `{{ <step id>.<key> }}`, for e
 | The step comes before on the same path: the chain, then the condition, then the reactions before it in its own branch | a reaction reading a later one, a branch reading the other branch, the condition reading itself |
 | The step's node declares the key (`Keys` of its definition; a condition publishes `result`) | `{{ trigger.body }}` when the trigger publishes `author` and `subject` |
 
-A problem names the step, the parameter and the reference. Text with single braces or a `{{` never closed is plain text. A reference to a step whose type is unknown is not reported again: the unknown type already is. Replacing a reference with its value is the engine's job when the workflow runs, not written yet; it must substitute data only and never evaluate code.
+A problem names the step, the parameter and the reference. Text with single braces or a `{{` never closed is plain text. A reference to a step whose type is unknown is not reported again: the unknown type already is. When the workflow runs, the engine replaces each reference with its value before calling the node, substituting data only and never evaluating code (see [Running a workflow](#running-a-workflow)).
 
 `POST /api/workflows` and `PUT /api/workflows/{id}` run these checks before anything is stored, and check the name of the workflow too: 1 to 100 characters (`workflows.MaxNameLength`), without the character U+0000. A workflow that breaks a rule answers `422` with the code `workflow.invalid` and one entry of `errors` per problem: `step` names the step and `field` its parameter, or `field` is `name`; both are absent for a rule about the whole workflow. `TestAnInvalidWorkflowIsRefusedWithEachRuleItBreaks` (`back/internal/api/workflows_test.go`) sends an empty name and a reaction without its required parameter, to both routes, and reads the two entries.
 
@@ -51,7 +51,7 @@ Every route that answers a workflow says so in `blockedBy`: one entry per servic
 3. At the condition, the engine runs the node and reads the boolean it publishes under `result`: `true` runs `then`, `false` runs `else`, and that branch ends the run. `Result.Branch` says which was taken, even when it is empty, which succeeds.
 4. A node that fails, an unknown node type, a condition that publishes no boolean, a node that publishes a value JSON cannot hold (`ErrKeysNotJSON`: a `NaN`, a channel; `TestANodeThatPublishesAValueJSONCannotHoldFails`) or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error, its parameters and no keys, even if its node returned some; the steps after it are absent, so they never ran.
 
-The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with a value is the next piece of work and goes in `(*run).resolve`; the job queue is ENG-ASYNC.
+Before a node runs, `(*run).resolve` (`back/internal/engine/resolve.go`) substitutes every `{{ <step id>.<key> }}` in its parameters (nested lists and objects included) from the keys earlier steps published, walking parameter names in sorted order so the first error is deterministic. A standalone reference (`{{ trigger.number }}`, with no text around it) keeps the published value's native type (`string`, `float64`, `bool`, defensively copied list or object), except on parameters declared `string`, which always receive text so text-only nodes accept numbers and booleans. An embedded reference (`PR #{{ trigger.number }}: {{ trigger.title }}`) is written into text: strings verbatim, every other JSON value as compact JSON without HTML escaping. Substitution makes one left-to-right pass over the stored parameter text, so a value holding `{{ … }}` or code is never re-scanned or evaluated. If a referenced step or key was not published in this run (or is `null`), or if a `{{ … }}` is malformed, the step fails (`ErrMissingValue` or `ErrInvalidReference`, naming the parameter and reference) before the node is called, and never substitutes an empty string; `""`, `0` and `false` are real values and succeed. The job queue is ENG-ASYNC.
 
 ### In the worker
 
@@ -99,6 +99,13 @@ go test -count=1 -v -run 'TestExecute|TestValidate' ./internal/connectors/core/
 
 Expected: `TestExecuteComparesAccordingToTheOperator`, `TestExecuteRefusesTypesTheOperatorDoesNotAccept`, `TestExecuteFailsWhenAnOperandIsAbsent` and `TestValidate` all `--- PASS`, then `ok`.
 
+```bash
+go test -count=1 -v -run 'TestResolve' ./internal/engine/
+go test -count=1 -v -run 'TestConditionComparesResolvedTriggerValues' ./internal/connectors/
+```
+
+Expected: `TestResolveSubstitutesPublishedValues`, `TestResolvePreservesTypesAndFormatsTextParams`, `TestResolveNeverRescansOrEvaluatesValues`, `TestResolveNestedValuesAndDefensiveCopies`, `TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference`, `TestResolveMissingErrorIsDeterministicAcrossParameters` and `TestConditionComparesResolvedTriggerValues` all `--- PASS`, then `ok`.
+
 The engine asks the registry only: `git grep -n "internal/connectors" -- back/internal/engine` finds nothing (exit code 1).
 
 ### Observe it (save-time rules)
@@ -118,7 +125,7 @@ cd back && go test -run Validate -v ./internal/workflows/
 | A service sends the same occurrence twice (a retried webhook, a new delivery id for the same body) | stored once: an event is unique on its service, its subscription and the provider's occurrence id (`UNIQUE (service, subscription, provider_id)`) | yes. `TestSaveIgnoresTheSameOccurrence`, and `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` on the webhook route |
 | The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | the constraint, yes (`TestCreateStartsAWorkflowOncePerEvent`); the job itself, not yet |
 | The job that executes a run runs twice | must not repeat a reaction: a reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists | not yet |
-| A step references a key the run does not have at run time | must fail the run before the node is called, never send an empty value (references are replaced, never evaluated) | not yet: the engine hands the parameters over as stored (`resolve` in `back/internal/engine/engine.go`), so a `{{ … }}` reaches the node unchanged. Save-time checks already refuse a reference to an undeclared key (see [References between steps](#references-between-steps)) |
+| A step references a key the run does not have at run time | fails the run before the node is called (`ErrMissingValue`, naming the parameter and reference), never sends an empty value; values are substituted verbatim in one pass and never evaluated | yes. `TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference`, `TestResolveMissingErrorIsDeterministicAcrossParameters`, `TestResolveNeverRescansOrEvaluatesValues` (`back/internal/engine/resolve_test.go`); save-time checks also refuse references to undeclared keys (see [References between steps](#references-between-steps)) |
 
 Observe what is built, from `back/`, with a database:
 

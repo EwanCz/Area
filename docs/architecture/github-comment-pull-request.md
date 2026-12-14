@@ -12,7 +12,7 @@
 
 It publishes one key, `comment_url`: the `html_url` GitHub gives the comment, the page a person opens. The MVP workflow wires it as `"repository": "{{ trigger.repository }}"`, `"number": "{{ trigger.number }}"` and `"text": "Thanks @{{ trigger.author }}"`; that workflow passes `workflows.Validate`, and the literal repository `EwanCz/..` is refused at save time.
 
-Not yet: the run does not substitute the references (`(*run).resolve` in `back/internal/engine/engine.go` hands the parameters over as stored), so a reaction wired to the trigger fails at run time with `number is not a whole number` until substitution lands, and no job runs a workflow yet.
+Not yet: no job runs a workflow yet. The engine already substitutes the references above before calling `Execute` ([workflow model](workflow-model.md#running-a-workflow)).
 
 ## What it sends
 
