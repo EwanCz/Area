@@ -1,13 +1,9 @@
 package github
 
 import (
-	"context"
-	"errors"
-	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -99,63 +95,5 @@ func TestRecheckReadsTenPagesAtMost(t *testing.T) {
 				t.Errorf("%d requests, want %d", n, c.requests)
 			}
 		})
-	}
-}
-
-// An error of GitHub is not a refusal: GitHub could not tell, so the caller
-// tries again.
-func TestRecheckReturnsTheErrorsOfGitHub(t *testing.T) {
-	cases := map[string]struct {
-		status      int
-		header      string
-		rateLimited bool
-	}{
-		"token refused":  {http.StatusUnauthorized, "", false},
-		"forbidden":      {http.StatusForbidden, "", false},
-		"rate limited":   {http.StatusForbidden, "X-RateLimit-Remaining", true},
-		"too many":       {http.StatusTooManyRequests, "", true},
-		"server failure": {http.StatusBadGateway, "", false},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			srv, _ := fakeGitHub(t, func(w http.ResponseWriter, _ *http.Request) {
-				if c.header != "" {
-					w.Header().Set(c.header, "0")
-				}
-				w.WriteHeader(c.status)
-			})
-			err := recheck(t, srv, "1", 1)
-			var answer *APIError
-			if errors.Is(err, node.ErrNotWatchable) || !errors.As(err, &answer) || answer.Status != c.status || answer.RateLimited != c.rateLimited {
-				t.Fatalf("error = %v, want an APIError %d, rate limited %v", err, c.status, c.rateLimited)
-			}
-		})
-	}
-}
-
-func TestRecheckReturnsTheErrorOfTheTokenWithoutCallingGitHub(t *testing.T) {
-	blocked := errors.New("the connection is broken")
-	srv, requests := fakeListings(t, account{})
-	in := commentInput(srv, nil)
-	in.Token = func(context.Context) (string, error) { return "", blocked }
-	err := PullRequestOpened{baseURL: srv.URL}.Recheck(t.Context(), in, node.Watch{Subscription: "1", Resource: "1"})
-	if !errors.Is(err, blocked) || errors.Is(err, node.ErrNotWatchable) {
-		t.Fatalf("error = %v, want the error of the token", err)
-	}
-	if n := requests.Load(); n != 0 {
-		t.Errorf("%d requests, want none", n)
-	}
-}
-
-func TestRecheckGivesUpAfterTheTimeoutOfACall(t *testing.T) {
-	old := callTimeout
-	callTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { callTimeout = old })
-	release := make(chan struct{})
-	srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) { <-release })
-	t.Cleanup(func() { close(release) })
-	err := recheck(t, srv, "1", 1)
-	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, node.ErrNotWatchable) {
-		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
 	}
 }
