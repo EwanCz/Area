@@ -13,7 +13,7 @@ The product grows by services: we plan five, and each brings its own actions and
 
 | Service | Status | Webhook system | Planned action / reaction |
 |---|---|---|---|
-| GitHub | Decided | Outgoing webhooks, HMAC-signed (`X-Hub-Signature-256`) | Action: a pull request is opened, implemented as `github.pull_request_opened` ([how it works](../architecture/github-webhooks.md#the-trigger-of-an-opened-pull-request)); an issue is opened. Reaction: comment on a pull request, create an issue. |
+| GitHub | Decided | Outgoing webhooks, HMAC-signed (`X-Hub-Signature-256`) | Action: a pull request is opened, implemented as `github.pull_request_opened` ([how it works](../architecture/github-webhooks.md#the-trigger-of-an-opened-pull-request)); an issue is opened. Reaction: comment on a pull request, implemented as `github.comment_pull_request` ([how it works](../architecture/github-comment-pull-request.md)); create an issue. |
 | Gmail | Decided | Push notifications via Pub/Sub, backed by a poll of `history.list` | Action: a new email matches a search. Reaction: send an email, implemented as `gmail.send_email` ([how it works](../architecture/gmail-send-email.md)). |
 | Discord | Decided | — (REAction only, via the bot API) | Reaction: post a message in a channel. |
 | Linear | Decided (services 4 and 5) | Outgoing webhooks, HMAC-SHA256-signed, 3 retries | Action: an issue moves to a state; a comment is added; an issue is assigned. Reaction: create an issue; comment on an issue; update an issue's state. |
