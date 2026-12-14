@@ -40,7 +40,7 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 ## Running a workflow
 
-`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing itself: `runs.Store.Finish` records a `Result` in [`runs`](persistence-model.md#runs) and [`run_steps`](persistence-model.md#run_steps). A run is recorded with its `run-workflow` job, but the worker that takes that job, calls `engine.Run` and then `Finish` is not written yet.
+`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing itself: `runs.Store.Finish` records a `Result` in [`runs`](persistence-model.md#runs) and [`run_steps`](persistence-model.md#run_steps). A run is recorded with its `run-workflow` job, which the worker takes to execute it ([in the worker](#in-the-worker)).
 
 Before the first node, `Engine.Ready` checks that the user has a working connection to every OAuth2 service the workflow names (`Definition.OAuth2Services`: the trigger, the reactions, the condition and both branches). When one is missing or broken, the run ends `failed` with an error that wraps `connections.ErrBlocked` and names it, `workflow blocked: secure: connection.missing`, and no node runs, not even one before the node that needs the service. Nothing is stored and `enabled` does not change, so the workflow runs again once the user reconnects the service. The engine of the worker (`newEngine`, `back/cmd/worker/engine.go`) sets `Ready` to `connections.Store.Ready`: with a nil `Ready`, nothing is checked.
 
@@ -52,6 +52,18 @@ Every route that answers a workflow says so in `blockedBy`: one entry per servic
 4. A node that fails, an unknown node type, a condition that publishes no boolean, a node that publishes a value JSON cannot hold (`ErrKeysNotJSON`: a `NaN`, a channel; `TestANodeThatPublishesAValueJSONCannotHoldFails`) or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error, its parameters and no keys, even if its node returned some; the steps after it are absent, so they never ran.
 
 The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with a value is the next piece of work and goes in `(*run).resolve`; the job queue is ENG-ASYNC.
+
+### In the worker
+
+The `worker` service takes each `run-workflow` job (`executeWorker`, `back/cmd/worker/jobs.go`): `runs.Store.Start` marks the run `running`, `engine.Run` walks its workflow, and `Finish` records how it ended. It is its own process, sharing only the database, which holds the queue ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
+
+- A run that ends `failed` completes its job: the queue never retries it, so its reactions are not called again (`TestAFailingNodeFailsItsRunAndTheNextJobStillRuns`). The job fails, and River runs it again, only when the start or the end of the run could not be recorded.
+- A job whose run already ended or no longer exists does nothing (`TestAJobOfAnEndedOrUnknownRunDoesNothing`).
+- Every log line of a run, a node's own included, carries `run_id` (`TestEveryLogLineOfARunCarriesItsID`): `docker compose logs worker` shows `run started run_id=…` and `run ended run_id=… status=…`.
+- One worker runs `maxWorkers` (4) jobs at once, **provisional** until the worker capacity is read from the configuration.
+- On `SIGTERM` the worker stops taking jobs and gives the runs in flight `softStop` (10 s); then their context is cancelled, the engine stops before its next step, and the run is recorded `failed` with `before step "node_2": context canceled`, never run again (`TestARunCutByTheStopIsRecordedFailed`). Compose gives the worker a `stop_grace_period` of 15 s. **Provisional**: such a run must later be left for redelivery instead.
+
+The tests are in `back/cmd/worker/jobs_test.go`; from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 ./cmd/worker/` answers `ok`. Stopping one process does not stop the other: after `docker compose stop api`, `docker compose ps` still lists `worker` running; after `docker compose stop worker`, `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/health` prints `200`.
 
 ### The condition
 

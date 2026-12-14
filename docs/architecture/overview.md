@@ -2,7 +2,7 @@
 
 ## Receiving a webhook
 
-A service that pushes events calls `POST /api/webhooks/{service}`. The API checks the signature on the bytes it received, turns the payload into an event, stores it with its `process-event` job, and answers. No workflow runs inside the request ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md), [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)). The worker does not take these jobs yet.
+A service that pushes events calls `POST /api/webhooks/{service}`. The API checks the signature on the bytes it received, turns the payload into an event, stores it with its `process-event` job, and answers. No workflow runs inside the request ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md), [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)). The worker does not take these jobs yet: it fetches only the kinds it handles, `run-workflow`, so a `process-event` job waits `available` without consuming an attempt (`TestAProcessEventJobWaitsForItsWorker`).
 
 | You want to… | Look at |
 |---|---|
