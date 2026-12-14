@@ -1,6 +1,7 @@
 package events_test
 
 import (
+	"errors"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -120,5 +121,40 @@ func TestSaveKeepsNoEventWhenItsJobCannotBeQueued(t *testing.T) {
 	}
 	if rows := dbtest.Count(t, db, "SELECT count(*) FROM events"); rows != 0 {
 		t.Fatalf("events = %d, want 0: an event without its job is never processed", rows)
+	}
+}
+
+func TestGetReadsTheStoredEvent(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	e := delivery("42", "a")
+	e.Resource = "1296269"
+	if _, err := store.Save(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.Get(t.Context(), e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != e.ID || got.Service != "github" || got.Subscription != "42" || got.Resource != "1296269" ||
+		got.ProviderID != "a" || got.Type != "github.pull_request_opened" || !reflect.DeepEqual(got.Data, e.Data) || got.ReceivedAt.IsZero() {
+		t.Fatalf("Get = %+v, want the event saved: %+v", got, e)
+	}
+}
+
+func TestGetAnswersErrNotFoundForAnEventNotStored(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	e := delivery("42", "a")
+	if _, err := store.Save(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("DELETE FROM events WHERE id = ?", e.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Get(t.Context(), e.ID); !errors.Is(err, events.ErrNotFound) {
+		t.Fatalf("Get of a deleted event = %v, want ErrNotFound", err)
 	}
 }
