@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 
@@ -37,6 +38,9 @@ type processWorker struct {
 	// tokens serves the token of a workflow's owner to the trigger's
 	// node.Rechecker.
 	tokens engine.TokenSource
+	// http is the shared client of every call to a third party
+	// (httpclient.New), the one the engine hands the nodes too.
+	http   *http.Client
 	logger *slog.Logger
 }
 
@@ -132,7 +136,7 @@ func (w *processWorker) Work(ctx context.Context, job *river.Job[events.ProcessA
 func (w *processWorker) recheck(ctx context.Context, trigger node.Node, rechecker node.Rechecker, wf workflows.Workflow, e events.Event, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, recheckBudget)
 	defer cancel()
-	in, err := w.registry.Input(trigger, wf.Definition.Trigger.Params, nil, log, func(ctx context.Context, service string) (string, error) {
+	in, err := w.registry.Input(trigger, wf.Definition.Trigger.Params, w.http, log, func(ctx context.Context, service string) (string, error) {
 		return w.tokens(ctx, wf.UserID, service)
 	})
 	if err != nil {

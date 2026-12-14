@@ -5,16 +5,18 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
-// Send sends req, bounded by its context, and returns an error unless the
-// provider answers want. The error holds the url of req, so a token must be in
-// its body: never in its url.
-func Send(req *http.Request, want int) error {
-	res, err := connections.ProviderClient.Do(req)
+// Send sends req with client, the shared client of the process made to follow
+// no redirect (httpclient.NoRedirect); the call is bounded by the limits of
+// client and by the context of req. It returns an error unless the provider answers want. The
+// error holds the url of req, so a token must be in its body: never in its
+// url.
+func Send(client *http.Client, req *http.Request, want int) error {
+	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return httpclient.Explain(req.Context(), client, err)
 	}
 	_ = res.Body.Close()
 	if res.StatusCode != want {

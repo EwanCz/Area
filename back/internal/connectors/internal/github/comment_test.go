@@ -149,24 +149,68 @@ func TestCommentFailsWithAClearReason(t *testing.T) {
 	}
 }
 
-func TestCommentGivesUpAfterItsTimeout(t *testing.T) {
-	old := callTimeout
-	callTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { callTimeout = old })
+func TestCommentGivesUpAfterTheRequestLimitOfTheSharedClient(t *testing.T) {
 	release := make(chan struct{})
 	srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) {
 		<-release // GitHub never answers
 	})
 	t.Cleanup(func() { close(release) }) // before srv.Close, which waits for the handler
 	in := commentInput(srv, validComment())
-	in.HTTP = &http.Client{} // no timeout of its own: the node's must end the call
+	in.HTTP = nodetest.LimitedClient(50 * time.Millisecond)
 	start := time.Now()
 	_, err := comment(t, srv, in)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
-	}
+	nodetest.WantNamedLimit(t, err, "github", 50*time.Millisecond, testToken)
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("gave up after %s, want about 50ms", elapsed)
+	}
+}
+
+func TestCommentGivesUpOnABodyThatNeverEnds(t *testing.T) {
+	release := make(chan struct{})
+	srv, _ := fakeGitHub(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"html_url":`))
+		w.(http.Flusher).Flush() // the headers are there; the body never ends
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+	in := commentInput(srv, validComment())
+	in.HTTP = nodetest.LimitedClient(100 * time.Millisecond)
+	start := time.Now()
+	_, err := comment(t, srv, in)
+	nodetest.WantNamedLimit(t, err, "github", 100*time.Millisecond, testToken)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("gave up after %s, want about 100ms", elapsed)
+	}
+}
+
+// The limit is where an answer stops being accepted: one a quarter second
+// under it posts the comment, one a quarter second over it fails the node.
+func TestCommentAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	for name, tt := range map[string]struct {
+		delay   time.Duration
+		wantErr bool
+	}{"just under": {limit - 250*time.Millisecond, false}, "just over": {limit + 250*time.Millisecond, true}} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := fakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-time.After(tt.delay):
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"html_url":"https://github.com/o/r/pull/1#issuecomment-1"}`))
+				case <-r.Context().Done():
+				}
+			})
+			in := commentInput(srv, validComment())
+			in.HTTP = nodetest.LimitedClient(limit)
+			_, err := comment(t, srv, in)
+			if tt.wantErr {
+				nodetest.WantNamedLimit(t, err, "github", 500*time.Millisecond, testToken)
+			} else if err != nil {
+				t.Errorf("an answer after %s with a limit of %s: %v, want the comment posted", tt.delay, limit, err)
+			}
+		})
 	}
 }
 

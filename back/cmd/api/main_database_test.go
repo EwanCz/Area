@@ -91,6 +91,14 @@ func TestAPIRefusesToStartWithoutTheKeyOfTheTokens(t *testing.T) {
 	}
 }
 
+func TestAPIRefusesAnInvalidLimitOfTheCallsToThirdParties(t *testing.T) {
+	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
+	res := maintest.Exit(t, freePort, "DATABASE_URL="+url, "TOKEN_ENCRYPTION_KEY="+dbtest.TokenKey, "HTTP_CONNECT_TIMEOUT=-1s")
+	if res.ExitCode != 1 || !strings.Contains(res.Output, "HTTP_CONNECT_TIMEOUT") || strings.Contains(res.Output, "api listening") {
+		t.Errorf("exit code %d, want 1 naming HTTP_CONNECT_TIMEOUT; output:\n%s", res.ExitCode, res.Output)
+	}
+}
+
 // The API says at start-up whether it lets unconfirmed accounts log in.
 func TestAPILogsWhetherItRequiresAccountConfirmation(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))

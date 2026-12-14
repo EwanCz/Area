@@ -18,6 +18,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -63,6 +64,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	client, err := httpclient.FromEnv(os.Getenv)
+	if err != nil {
+		slog.Error("limits of the calls to third parties", "err", err)
+		os.Exit(1)
+	}
+
 	// A broken node type stops the start-up rather than a user's run.
 	nodes, err := connectors.Registry()
 	if err != nil {
@@ -103,8 +110,8 @@ func main() {
 	if err := serve(ctx, ln, api.NewHandler(&api.Server{
 		Receivers: receivers, Events: store, Users: accounts,
 		Workflows: workflows.NewStore(db), Runs: runStore, Nodes: nodes,
-		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv),
-		OAuth2: oauth2Configs, ReturnURL: returnURL,
+		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv, client),
+		OAuth2: oauth2Configs, ReturnURL: returnURL, HTTP: client,
 	})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
