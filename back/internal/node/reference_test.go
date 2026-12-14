@@ -13,10 +13,12 @@ func TestReferences(t *testing.T) {
 		text string
 		want []node.Reference
 	}{
-		"none":             {"hello", []node.Reference{}},
-		"empty text":       {"", []node.Reference{}},
-		"opened, unclosed": {"a{{b", []node.Reference{}},
-		"one":              {"Hi {{ trigger.title }}!", []node.Reference{{"{{ trigger.title }}", " trigger.title "}}},
+		"none":                     {"hello", []node.Reference{}},
+		"empty text":               {"", []node.Reference{}},
+		"opened, unclosed":         {"a{{b", []node.Reference{}},
+		"opened, unclosed newline": {"a{{b\nc", []node.Reference{}},
+		"one":                      {"Hi {{ trigger.title }}!", []node.Reference{{"{{ trigger.title }}", " trigger.title "}}},
+		"multiline closed":         {"{{ trigger.\nnumber }}", []node.Reference{{"{{ trigger.\nnumber }}", " trigger.\nnumber "}}},
 		"two, shortest first": {"{{a.b}} and {{ c.d }}", []node.Reference{
 			{"{{a.b}}", "a.b"}, {"{{ c.d }}", " c.d "},
 		}},
@@ -52,6 +54,8 @@ func TestParseReference(t *testing.T) {
 		{"missing key", "trigger.", "", "", false},
 		{"missing step", ".title", "", "", false},
 		{"nested key", "trigger.author.login", "", "", false},
+		{"interior newline", " trigger.\nnumber ", "", "", false},
+		{"leading newline", "\ntrigger.number", "", "", false},
 		{"uppercase", "Trigger.title", "", "", false},
 	}
 	for _, tc := range cases {

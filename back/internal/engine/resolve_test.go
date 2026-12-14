@@ -304,6 +304,20 @@ func TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference(t *testing.T) 
 			wantErr:   ErrInvalidReference,
 			wantInErr: []string{"to", "{{}}"},
 		},
+		{
+			name:      "multiline reference with interior newline",
+			params:    map[string]any{"subject": "PR {{ trigger.\nnumber }}"},
+			trigger:   node.Values{"number": 42.0},
+			wantErr:   ErrInvalidReference,
+			wantInErr: []string{"subject", "{{ trigger.\nnumber }}"},
+		},
+		{
+			name:      "standalone multiline reference",
+			params:    map[string]any{"to": "{{ \ntrigger.author }}"},
+			trigger:   node.Values{"author": "alice"},
+			wantErr:   ErrInvalidReference,
+			wantInErr: []string{"to", "{{ \ntrigger.author }}"},
+		},
 	}
 
 	for _, tc := range cases {

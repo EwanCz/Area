@@ -6,10 +6,12 @@ import (
 )
 
 var (
-	// referencePattern finds every {{ … }} of a text, the shortest first.
-	referencePattern = regexp.MustCompile(`\{\{(.*?)\}\}`)
-	// referenceBody reads what stands inside a {{ … }}: <step id>.<key>.
-	referenceBody = regexp.MustCompile(`^\s*([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\s*$`)
+	// referencePattern finds every {{ … }} of a text, newlines included, the
+	// shortest first.
+	referencePattern = regexp.MustCompile(`(?s)\{\{(.*?)\}\}`)
+	// referenceBody reads what stands inside a {{ … }}: <step id>.<key>, on one
+	// line.
+	referenceBody = regexp.MustCompile(`^[ \t]*([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)[ \t]*$`)
 )
 
 // Reference is one {{ … }} of a parameter: Text is the whole match, Body what
