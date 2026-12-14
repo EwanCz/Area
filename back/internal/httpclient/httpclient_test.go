@@ -144,6 +144,63 @@ func TestABodyThatNeverEndsIsBoundedToo(t *testing.T) {
 	}
 }
 
+// The limit is on the whole call: a partner that sends a byte at a time, each
+// sooner than the limit, is given up on too.
+func TestABodyThatTricklesIsBoundedToo(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for {
+			if _, err := io.WriteString(w, "."); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+			select {
+			case <-time.After(20 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := httpclient.New(httpclient.Limits{Connect: quick, Request: 300 * time.Millisecond})
+
+	took, err := get(t, client, srv.URL)
+
+	wantLimit(t, err, "HTTP_REQUEST_TIMEOUT", 300*time.Millisecond)
+	if took > time.Second {
+		t.Errorf("gave up after %s, want about 300 ms", took)
+	}
+}
+
+// A redirect is part of the call: two hops of 250 ms each fit a limit of 400 ms
+// one by one, not together.
+func TestTheRequestLimitCountsTheRedirectsOfTheCall(t *testing.T) {
+	t.Parallel()
+	last := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(250 * time.Millisecond):
+			_, _ = io.WriteString(w, "ok")
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(last.Close)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(250 * time.Millisecond):
+			http.Redirect(w, r, last.URL, http.StatusTemporaryRedirect)
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(first.Close)
+	client := httpclient.New(httpclient.Limits{Connect: quick, Request: 400 * time.Millisecond})
+
+	if _, err := get(t, client, last.URL); err != nil {
+		t.Errorf("the last hop alone: %v, want it accepted", err)
+	}
+	_, err := get(t, client, first.URL)
+	wantLimit(t, err, "HTTP_REQUEST_TIMEOUT", 400*time.Millisecond)
+}
+
 func TestExplainLeavesAlone(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
