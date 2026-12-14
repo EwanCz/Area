@@ -170,7 +170,7 @@ Owned by `back/internal/workflows`. One row per enabled workflow whose trigger w
 
 ### Observe it
 
-- `docker compose exec db psql -U area -d area -c '\d workflow_watches'` lists the five columns above and the index `workflow_watches_resource_idx`.
+- `docker compose exec db psql -U area -d area -c '\d workflow_watches'` lists the five columns above and the indexes `workflow_watches_resource_idx` and `workflow_watches_subscription_idx` (the latter serves the polls, which look a key up by service and subscription).
 - `TEST_DATABASE_URL=… go test -v -run 'Watching|Enable|Disable|Rebinds|DeletingAnEnabled|WrittenSince' ./internal/workflows/` (from `back/`): `Enable` then `Disable` adds then removes the row (`TestEnableRecordsWhatTheWorkflowWatchesAndDisableRemovesIt`); two users' workflows on one resource, and one recorded under another installation, are all found, while another resource, service or trigger type and a disabled workflow with a stale row are not (`TestWatchingFindsEveryWorkflowOfTheResourceAndNoOther`); `Enable` and `Replace` of a workflow written since it was read answer `ErrChanged` and write nothing (`TestAWriteAfterACheckRefusesAWorkflowWrittenSince`); a `Replace` rebinds an enabled workflow (`TestReplaceRebindsAnEnabledWorkflow`); deleting the workflow deletes the row (`TestDeletingAnEnabledWorkflowDeletesWhatItWatches`).
 
 ## `poll_cursors`
@@ -183,13 +183,14 @@ Owned by `back/internal/polls`. One row per key that an enabled workflow watches
 | `subscription` | `text` | the key of the poll, as [`workflow_watches`](#workflow_watches) records it |
 | `since` | `timestamptz` | the date the next poll reads from; it only moves forward |
 
-Enabling a workflow whose trigger is polled creates the row at that moment (`now()`), unless another workflow already watches the key, so no email older than the enabling starts it. Disabling, deleting or changing the watch of the last workflow that watches a key deletes the row, in the same transaction. A poll moves `since` in the transaction that stores the events it found, never before ([`events`](#events)).
+Enabling a workflow whose trigger is polled creates the row at that moment (`now()`), unless another workflow already watches the key, so no email older than the enabling starts it. Disabling a workflow, deleting it or changing what it watches deletes the row of the key it stopped watching when no other workflow watches it, in the same transaction. `polls.Track` and `polls.Release` do both, under an advisory lock of the key, so an enabling and a disabling at the same time never leave a watched key without a cursor. A poll moves `since` in the transaction that stores the events it found, never before ([`events`](#events)).
 
 ### Observe it
 
 - `\d poll_cursors` on a database that holds the migration `20261214160000_create_poll_cursors.sql` lists `service`, `subscription` and `since`, all `not null`, and the index `poll_cursors_pkey` on (`service`, `subscription`).
 - `TEST_DATABASE_URL=… go test -v -run 'Cursor|WatchingKey|NotPolled' ./internal/workflows/` (from `back/`): the row exists while a workflow watches the key and goes with the last one (`TestTheCursorOfAPolledKeyLivesAsLongAsAWorkflowWatchesIt`), follows a changed watch (`TestChangingWhatAPolledWorkflowWatchesMovesItsCursor`), and a webhook trigger creates none (`TestAWatchThatIsNotPolledCreatesNoCursor`).
-- `go test -v ./internal/polls/`: `since` never goes back (`TestAdvanceMovesACursorForwardOnly`, an earlier date and the same date change nothing).
+- `go test -v ./internal/polls/`: `since` never goes back (`TestAdvanceMovesACursorForwardOnly`, an earlier date and the same date change nothing); `Release` deletes the row of its key only, and only when nothing watches it (`TestReleaseDeletesOnlyTheCursorOfItsKeyAndOnlyWhenNothingWatchesIt`).
+- `go test -v -run TestDeleting ./internal/workflows/`: deleting an enabled workflow keeps the row while another one watches the key and deletes it with the last one (`TestDeletingAnEnabledPolledWorkflowKeepsTheCursorUntilTheLastOneIsGone`), so the scheduler never polls a key nobody watches.
 
 ## `events`
 
