@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 
 	"github.com/EwanCz/Area/back/internal/engine"
@@ -17,10 +18,11 @@ import (
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
-// recheckBudget bounds one check, with a workflow's owner's token, that the
-// owner may still see what the workflow watches: the token, refreshed if need
-// be, and every call to the service. It leaves River's job timeout (1 min by
-// default) room for more than one check.
+// recheckBudget bounds the check, with the token of one owner, that the owner
+// may still see what the event concerns: the token, refreshed if need be, and
+// every call to the service. River's job timeout (1 min by default) holds two
+// such checks at their bound; a job cut by it fails, and its retry leaves out
+// the workflows already started.
 const recheckBudget = 20 * time.Second
 
 // processWorker works the process-event job: it turns one stored event into a
@@ -81,13 +83,22 @@ func (w *processWorker) Work(ctx context.Context, job *river.Job[events.ProcessA
 		return fmt.Errorf("reading the runs of event %s: %w", id, err)
 	}
 	matcher, narrows := trigger.(node.Matcher)
+	rechecker, rechecks := trigger.(node.Rechecker)
+	checked := map[uuid.UUID]error{} // by owner: the event names one place, so one check per owner
 	var failed []error
 	queued := 0
 	for _, wf := range list {
 		if slices.Contains(started, wf.ID) || narrows && !matcher.Matches(wf.Definition.Trigger.Params, e.Data) {
 			continue
 		}
-		err := w.recheck(ctx, trigger, wf, e)
+		var err error
+		if rechecks {
+			var done bool
+			if err, done = checked[wf.UserID]; !done {
+				err = w.recheck(ctx, trigger, rechecker, wf, e, log)
+				checked[wf.UserID] = err
+			}
+		}
 		if errors.Is(err, node.ErrNotWatchable) {
 			log.Info("workflow skipped: its user may no longer see what it watches", "workflow_id", wf.ID)
 			continue
@@ -114,18 +125,14 @@ func (w *processWorker) Work(ctx context.Context, job *river.Job[events.ProcessA
 	return nil
 }
 
-// recheck asks trigger, when it is a node.Rechecker, whether the owner of wf
-// may still see what the event concerns, with the owner's token, within
-// recheckBudget. A trigger that is not one answers nil: the check of the
-// enabling stands.
-func (w *processWorker) recheck(ctx context.Context, trigger node.Node, wf workflows.Workflow, e events.Event) error {
-	rechecker, ok := trigger.(node.Rechecker)
-	if !ok {
-		return nil
-	}
+// recheck asks rechecker, trigger as a node.Rechecker, whether the owner of wf may still
+// see what the event concerns, with the owner's token, within recheckBudget.
+// A trigger that is not a node.Rechecker is never asked: the check made when
+// its workflow was enabled stands.
+func (w *processWorker) recheck(ctx context.Context, trigger node.Node, rechecker node.Rechecker, wf workflows.Workflow, e events.Event, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, recheckBudget)
 	defer cancel()
-	in, err := w.registry.Input(trigger, wf.Definition.Trigger.Params, nil, w.logger, func(ctx context.Context, service string) (string, error) {
+	in, err := w.registry.Input(trigger, wf.Definition.Trigger.Params, nil, log, func(ctx context.Context, service string) (string, error) {
 		return w.tokens(ctx, wf.UserID, service)
 	})
 	if err != nil {

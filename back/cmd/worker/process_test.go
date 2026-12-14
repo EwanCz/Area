@@ -355,3 +355,20 @@ func TestACheckThatCouldNotBeDoneRunsTheJobAgainForThatWorkflowOnly(t *testing.T
 		})
 	}
 }
+
+// The event names one place, so an owner of several workflows that watch it
+// is checked once.
+func TestAnOwnerOfSeveralWorkflowsIsCheckedOncePerEvent(t *testing.T) {
+	f := newFixture(t)
+	f.tokens[f.user] = "tok-bob"
+	first := f.watcher(t, f.user, "vault.trig", nil, "42")
+	second := f.watcher(t, f.user, "vault.trig", nil, "42")
+	id := f.event(t, "vault.trig", "42", node.Values{})
+
+	f.processed(t, id)
+
+	f.wantStarted(t, id, first.ID, second.ID)
+	if n := len(f.guarded.seen); n != 1 {
+		t.Errorf("Recheck called %d times, want 1", n)
+	}
+}
