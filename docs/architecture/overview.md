@@ -9,10 +9,10 @@ This page describes the code on `main` on 2026-12-14. Where a part is not built 
 | Part | Holds | Never holds | Today |
 |---|---|---|---|
 | **API** (`back/cmd/api`, Compose service `api`) | every route of `back/openapi.yaml`, under `/api`: accounts and sessions, workflows and their validation at save time, connections to services, webhooks. It records a run or an event together with its job | no node of a workflow runs in a request: a request records and queues, the worker executes | built |
-| **Worker** (`back/cmd/worker`, service `worker`) | the jobs of the queue: `process-event` turns an event into runs, `run-workflow` executes a run through the engine (`back/internal/engine`) | no HTTP route | **not built yet**: it builds the engine, then waits to be stopped; no job is taken |
+| **Worker** (`back/cmd/worker`, service `worker`) | the jobs of the queue: `process-event` turns an event into runs, `run-workflow` executes a run through the engine (`back/internal/engine`) | no HTTP route | built: it takes both kinds of job ([in the worker](workflow-model.md#in-the-worker)) |
 | **Scheduler** (`back/cmd/scheduler`, service `scheduler`) | the jobs that come at a time: polls of services without webhooks, timers, renewals of webhook subscriptions | no workflow execution | **not built yet**: it starts and waits |
 | **Database** (PostgreSQL 16, service `db`) | users, sessions, workflows, connections (tokens encrypted, [ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)), events, runs, and River's jobs | — | built; migrations applied by the `migrate` service before the back end starts ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)) |
-| **Queue** (River, inside the database) | a job written in the same transaction as the event or run it serves | no second store: there is no queue service to run | jobs are written; none is consumed yet |
+| **Queue** (River, inside the database) | a job written in the same transaction as the event or run it serves | no second store: there is no queue service to run | jobs are written, and the worker consumes them |
 | **Web client** (`front/web`) | the screens, the workflow builder | no business rule: the API decides, the client shows | built in part (sign-up, login, services); its development server proxies `/api` to the API; not in Compose yet |
 | **Mobile client** (`front/mobile`) | listing, enabling and monitoring workflows | the builder (web only) | not started |
 | **Entry point** | Compose publishes the API on `127.0.0.1:${API_PORT:-8080}` | — | no reverse proxy yet; the web client reaches the API through its development proxy |
@@ -35,7 +35,7 @@ flowchart LR
 
 ## A webhook becoming a run
 
-The path of an event, from the service that reports it to the reactions it starts. The steps after the dashed line are not built yet.
+The path of an event, from the service that reports it to the reactions it starts.
 
 ```mermaid
 sequenceDiagram
@@ -48,7 +48,6 @@ sequenceDiagram
     S->>A: POST /api/webhooks/{service}
     A->>D: event + process-event job (one transaction)
     A-->>S: 200
-    Note over W,D: not built yet below this line
     W->>D: take process-event
     W->>D: one run + run-workflow job per matching workflow
     W->>S: each reaction, in order
@@ -58,7 +57,7 @@ A run is recorded and queued in one transaction too (`back/internal/runs`), so a
 
 ## Receiving a webhook
 
-A service that pushes events calls `POST /api/webhooks/{service}`. The API checks the signature on the bytes it received, turns the payload into an event, stores it with its `process-event` job, and answers. No workflow runs inside the request ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md), [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)). The worker does not take these jobs yet: it fetches only the kinds it handles, `run-workflow`, so a `process-event` job waits `available` without consuming an attempt (`TestAProcessEventJobWaitsForItsWorker`).
+A service that pushes events calls `POST /api/webhooks/{service}`. The API checks the signature on the bytes it received, turns the payload into an event, stores it with its `process-event` job, and answers. No workflow runs inside the request ([ADR 0001](../decisions/0001-run-the-back-end-as-a-modular-monolith.md), [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)). The worker takes each `process-event` job and records one run, with its `run-workflow` job, per enabled workflow that watches the event (`TestTheWorkerTurnsAStoredEventIntoASucceededRun`; [in the worker](workflow-model.md#in-the-worker)).
 
 | You want to… | Look at |
 |---|---|
