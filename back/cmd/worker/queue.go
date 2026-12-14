@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/EwanCz/Area/back/internal/envvar"
 )
 
 const (
@@ -45,23 +47,13 @@ var defaultTimeouts = timeouts{job: defaultJobTimeout, rescueAfter: defaultRescu
 // must be positive, and WORKER_RESCUE_AFTER longer than WORKER_JOB_TIMEOUT:
 // equal is refused.
 func readTimeouts(getenv func(string) string) (timeouts, error) {
-	t := defaultTimeouts
-	for _, v := range []struct {
-		name string
-		to   *time.Duration
-	}{{"WORKER_JOB_TIMEOUT", &t.job}, {"WORKER_RESCUE_AFTER", &t.rescueAfter}} {
-		text := getenv(v.name)
-		if text == "" {
-			continue
-		}
-		d, err := time.ParseDuration(text)
-		if err != nil {
-			return timeouts{}, fmt.Errorf("%s: %w", v.name, err)
-		}
-		if d <= 0 {
-			return timeouts{}, fmt.Errorf("%s: %s is not a positive duration", v.name, text)
-		}
-		*v.to = d
+	var err error
+	var t timeouts
+	if t.job, err = envvar.Duration(getenv, "WORKER_JOB_TIMEOUT", defaultJobTimeout); err != nil {
+		return timeouts{}, err
+	}
+	if t.rescueAfter, err = envvar.Duration(getenv, "WORKER_RESCUE_AFTER", defaultRescueAfter); err != nil {
+		return timeouts{}, err
 	}
 	if t.rescueAfter <= t.job {
 		return timeouts{}, fmt.Errorf("WORKER_RESCUE_AFTER (%s) must be longer than WORKER_JOB_TIMEOUT (%s)", t.rescueAfter, t.job)
