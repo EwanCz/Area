@@ -56,7 +56,7 @@ func NewStore(db *gorm.DB) (*Store, error) {
 // without the other. It reports false, without an error, when the same
 // occurrence is already stored: nothing is written or queued then.
 func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
-	created, err := s.createOnce(ctx, s.db, e)
+	created, err := s.queue.CreateOnce(ctx, s.db, e, eventKey, processJob(e))
 	if err != nil {
 		return false, fmt.Errorf("saving an event: %w", err)
 	}
@@ -93,11 +93,6 @@ func (s *Store) SaveAll(ctx context.Context, list []*Event, after func(tx *gorm.
 
 // eventKey is what identifies an occurrence in the table events.
 var eventKey = []string{"service", "subscription", "provider_id"}
-
-// createOnce stores e and queues its job in db, as Save does.
-func (s *Store) createOnce(ctx context.Context, db *gorm.DB, e *Event) (bool, error) {
-	return s.queue.CreateOnce(ctx, db, e, eventKey, processJob(e))
-}
 
 // processJob returns the job that turns e into runs, built once e has its id.
 func processJob(e *Event) func() river.JobArgs {

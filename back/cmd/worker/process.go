@@ -142,7 +142,8 @@ func (w *processWorker) recheck(ctx context.Context, trigger node.Node, rechecke
 // triggerInput returns what the trigger of wf is called with: its parameters,
 // and the token of wf's owner for the service, read when the node asks for it.
 func triggerInput(registry *node.Registry, tokens engine.TokenSource, trigger node.Node, wf workflows.Workflow, log *slog.Logger) (node.Input, error) {
+	userID := wf.UserID
 	return registry.Input(trigger, wf.Definition.Trigger.Params, nil, log, func(ctx context.Context, service string) (string, error) {
-		return tokens(ctx, wf.UserID, service)
+		return tokens(ctx, userID, service)
 	})
 }

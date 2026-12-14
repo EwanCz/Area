@@ -265,11 +265,7 @@ func (t EmailReceived) get(ctx context.Context, in node.Input, path string, quer
 	if err != nil {
 		return err
 	}
-	base := t.baseURL
-	if base == "" {
-		base = defaultBaseURL
-	}
-	target := base + path
+	target := t.baseURL + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
