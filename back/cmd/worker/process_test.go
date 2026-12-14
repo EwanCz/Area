@@ -275,9 +275,9 @@ func TestTheWorkerTurnsAStoredEventIntoASucceededRun(t *testing.T) {
 	}
 }
 
-// notVisible is the refusal of a service that says the user may no longer see
+// errNotVisible is the refusal of a service that says the user may no longer see
 // what the workflow watches.
-var notVisible = fmt.Errorf("%w: %w", node.ErrNotWatchable, node.FieldError{Param: "source", Message: "not visible"})
+var errNotVisible = fmt.Errorf("%w: %w", node.ErrNotWatchable, node.FieldError{Param: "source", Message: "not visible"})
 
 // The owner's access is checked again on each event, with the owner's token,
 // on what the event concerns: the subscription it came from, which a
@@ -305,7 +305,7 @@ func TestAnOwnerWhoLostAccessGetsNoRunAndTheOthersDo(t *testing.T) {
 	f.tokens[f.user], f.tokens[alice] = "tok-bob", "tok-alice"
 	lost := f.watcher(t, alice, "vault.trig", nil, "42")
 	kept := f.watcher(t, f.user, "vault.trig", nil, "42")
-	f.guarded.answers["tok-alice"] = notVisible
+	f.guarded.answers["tok-alice"] = errNotVisible
 	id := f.event(t, "vault.trig", "42", node.Values{})
 
 	f.processed(t, id)
