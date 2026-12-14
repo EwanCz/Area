@@ -16,7 +16,7 @@ The other rules are checked:
 | Every step's type is a node of the registry | a step of type `github.removed` after that node was taken out |
 | Each place holds a node of its kind: the trigger an action, the condition a condition, every other step a reaction | a condition inside a branch (nesting), a trigger in the chain |
 | No parameter holds the character U+0000, which PostgreSQL refuses in `jsonb` | a recipient `"a\u0000b"` |
-| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one | a Gmail reaction without its recipient |
+| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one, and a value that cannot be a `{{ }}` reference (a number, a boolean, a list or an object) of the declared type; a string fits every type | a Gmail reaction without its recipient; `42` for a text parameter |
 | The workflow holds at least one reaction, in the chain or in a branch | a trigger alone |
 | One branch of the condition may be empty, not both | a condition with nothing in `then` nor in `else` |
 
