@@ -55,7 +55,14 @@ The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with
 
 ### In the worker
 
-The `worker` service takes each `run-workflow` job (`executeWorker`, `back/cmd/worker/jobs.go`): `runs.Store.Start` marks the run `running`, `engine.Run` walks its workflow, and `Finish` records how it ended. It is its own process, sharing only the database, which holds the queue ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
+The `worker` service first takes each `process-event` job (`processWorker`, `back/cmd/worker/process.go`), queued by the webhook with its event. It reads the event, then finds with `workflows.Store.Watching` the enabled workflows whose trigger has the event's type and that watch the event's `resource`, as recorded when each was enabled after checking its user may see it ([what an enabled workflow watches](github-webhooks.md#what-an-enabled-workflow-watches)). A trigger that implements `node.Matcher` narrows them further by its parameters; none does today. For each workflow left, `runs.Store.Create` records a `queued` run with the event's data and its `run-workflow` job.
+
+- One run per watching workflow, of any user, none for another resource, trigger type, a disabled workflow or one that watches nothing (`TestAnEventQueuesARunForEveryWorkflowThatWatchesIt`, `TestAnEventStartsNoWorkflowThatDoesNotWatchIt`).
+- A job run again records no second run (`TestAnEventProcessedTwiceQueuesOneRunPerWorkflow`). When a run cannot be recorded, the job fails and River runs it again; the runs already recorded are kept and the rest are recorded then (`TestAJobThatCouldNotRecordEveryRunRecordsTheRestWhenRunAgain`).
+- An event deleted before its job, of a type no node has (logged with its `type`), or without a `resource` completes its job with no run (`TestAnEventDeletedBeforeItsJobQueuesNothing`, `TestAnEventOfATypeNoNodeHasQueuesNothingAndSaysSo`, `TestAnEventWithoutAResourceStartsNothing`).
+- The event's data is never logged: `docker compose logs worker` shows `run queued event_id=… workflow_id=… run_id=…` and `event processed … watching=<n> queued=<n>` (`TestAnEventQueuesOneRunOfTheWorkflowThatWatchesIt`).
+
+Then it takes each `run-workflow` job (`executeWorker`, `back/cmd/worker/jobs.go`): `runs.Store.Start` marks the run `running`, `engine.Run` walks its workflow, and `Finish` records how it ended. It is its own process, sharing only the database, which holds the queue ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
 
 - A run that ends `failed` completes its job: the queue never retries it, so its reactions are not called again (`TestAFailingNodeFailsItsRunAndTheNextJobStillRuns`). The job fails, and River runs it again, only when the start or the end of the run could not be recorded.
 - A job whose run already ended or no longer exists does nothing (`TestAJobOfAnEndedOrUnknownRunDoesNothing`).
@@ -63,7 +70,7 @@ The `worker` service takes each `run-workflow` job (`executeWorker`, `back/cmd/w
 - One worker runs `maxWorkers` (4) jobs at once, **provisional** until the worker capacity is read from the configuration.
 - On `SIGTERM` the worker stops taking jobs and gives the runs in flight `softStop` (10 s); then their context is cancelled, the engine stops before its next step, and the run is recorded `failed` with `before step "node_2": context canceled`, never run again (`TestARunCutByTheStopIsRecordedFailed`). Compose gives the worker a `stop_grace_period` of 15 s. **Provisional**: such a run must later be left for redelivery instead.
 
-The tests are in `back/cmd/worker/jobs_test.go`; from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 ./cmd/worker/` answers `ok`. Stopping one process does not stop the other: after `docker compose stop api`, `docker compose ps` still lists `worker` running; after `docker compose stop worker`, `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/health` prints `200`.
+The tests are in `back/cmd/worker/process_test.go` and `jobs_test.go`; from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 ./cmd/worker/` answers `ok`. Stopping one process does not stop the other: after `docker compose stop api`, `docker compose ps` still lists `worker` running; after `docker compose stop worker`, `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/health` prints `200`.
 
 ### The condition
 
@@ -111,12 +118,12 @@ cd back && go test -run Validate -v ./internal/workflows/
 
 ## When something happens twice, or a value is missing
 
-[ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) decides what happens when an occurrence arrives twice or a job runs twice. Part of it is built: the database refuses a second copy. The rest waits for the worker, which takes no job yet ([Architecture overview](overview.md)).
+[ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) decides what happens when an occurrence arrives twice or a job runs twice. Part of it is built: the database refuses a second copy, and the worker turns an event into runs once each. Not repeating a reaction of a run executed again is not built yet.
 
 | Case | What happens | Built |
 |---|---|---|
 | A service sends the same occurrence twice (a retried webhook, a new delivery id for the same body) | stored once: an event is unique on its service, its subscription and the provider's occurrence id (`UNIQUE (service, subscription, provider_id)`) | yes. `TestSaveIgnoresTheSameOccurrence`, and `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` on the webhook route |
-| The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | the constraint, yes (`TestCreateStartsAWorkflowOncePerEvent`); the job itself, not yet |
+| The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | yes. `TestCreateStartsAWorkflowOncePerEvent`, and `TestAnEventProcessedTwiceQueuesOneRunPerWorkflow` on the job |
 | The job that executes a run runs twice | must not repeat a reaction: a reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists | not yet |
 | A step references a key the run does not have at run time | must fail the run before the node is called, never send an empty value (references are replaced, never evaluated) | not yet: the engine hands the parameters over as stored (`resolve` in `back/internal/engine/engine.go`), so a `{{ … }}` reaches the node unchanged. Save-time checks already refuse a reference to an undeclared key (see [References between steps](#references-between-steps)) |
 

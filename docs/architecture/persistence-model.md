@@ -197,7 +197,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 
 ## `runs`
 
-Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. Nothing creates or executes a run in the product yet: `runs.Store.Create`, `Start` and `Finish` are ready for the worker, which is not written.
+Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. The worker creates them: `runs.Store.Create` from the `process-event` job of an event, then `Start` and `Finish` from the `run-workflow` job ([in the worker](workflow-model.md#in-the-worker)).
 
 | Column | Type | Holds |
 |---|---|---|

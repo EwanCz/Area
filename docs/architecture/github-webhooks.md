@@ -52,7 +52,7 @@ Observe it, from `back/`, with a PostgreSQL reachable at `TEST_DATABASE_URL`: `g
 
 A payload without `pull_request.html_url` is refused with `400`, like one without the other members, and so is one without a positive `repository.id`. The event also holds `repository.id` as its `resource` (not as a key): it is what an enabled workflow watches, below.
 
-Not yet: nothing turns an event into a run. The event is stored and its `process-event` job queued, but the job is not written, so opening a pull request must start the workflows that watch its repository once it is, found with `workflows.Store.Watching`. GitHub sends nothing, and nothing is logged, when the App is not installed on the repository or lacks the *Pull requests* permission.
+The worker turns each event into runs (`processWorker`, `back/cmd/worker/process.go`): it takes the event's `process-event` job, finds with `workflows.Store.Watching` the enabled workflows whose trigger has the event's type and that watch its `resource` ([below](#what-an-enabled-workflow-watches)), and records one `queued` run with its `run-workflow` job for each. The repository name typed in the trigger is never compared. GitHub sends nothing, and nothing is logged, when the App is not installed on the repository or lacks the *Pull requests* permission.
 
 Observe it, from `back/`:
 
@@ -69,6 +69,7 @@ Observe it, from `back/`:
   docker compose exec db psql -U area -d area -Atc "select type, data from events;"
   # github.pull_request_opened|{"url": "https://github.com/Codertocat/Hello-World/pull/2", "draft": false, "title": "Update the README with new information.", "author": "Codertocat", "number": 2, "repository": "Codertocat/Hello-World", "base_branch": "master"}
   ```
+- With the stack running, an enabled workflow on `Codertocat/Hello-World` starts on that delivery. Create a workflow `github.pull_request_opened` (`repository` `Codertocat/Hello-World`) → `github.comment_pull_request` with `POST /api/workflows`. Enabling it needs a GitHub App and a connected account ([below](#what-an-enabled-workflow-watches)); without them, record what the check would, the installation and repository ids of the fixture: `docker compose exec db psql -U area -d area -c "update workflows set enabled = true where id = '<id>'; insert into workflow_watches (workflow_id, service, subscription, resource) values ('<id>', 'github', '1', '186853002')"`. Deliver the fixture as above: `GET /api/workflows/<id>/runs` lists one run, `docker compose logs worker` shows `event processed … type=github.pull_request_opened watching=1 queued=1`, and `select kind, state from river_job` shows `process-event|completed` and `run-workflow|completed`. Without a GitHub connection the run ends `failed` with `workflow blocked: github: connection.missing`.
 - `curl -s localhost:8080/api/about.json` lists the trigger under `github`, with `"kind": "action"`, `"detection": "webhook"`, the parameter `repository` and the seven keys.
 
 ## What an enabled workflow watches
