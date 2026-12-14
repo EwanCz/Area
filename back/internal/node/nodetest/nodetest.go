@@ -7,10 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -192,4 +195,30 @@ func WatchRegistry(t testing.TB, token string) (*node.Registry, *atomic.Int32) {
 		t.Fatal(err)
 	}
 	return r, calls
+}
+
+// LimitedClient returns the shared HTTP client of the process with a request
+// limit a test can wait for.
+func LimitedClient(request time.Duration) *http.Client {
+	return httpclient.New(httpclient.Limits{Connect: time.Second, Request: request})
+}
+
+// WantNamedLimit fails unless err, the failure of a node of service, names the
+// service and the request limit that was reached with its variable, is still a
+// deadline for the code that checks it, and holds none of secrets.
+func WantNamedLimit(t testing.TB, err error, service string, limit time.Duration, secrets ...string) {
+	t.Helper()
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want one wrapping context.DeadlineExceeded", err)
+	}
+	for _, want := range []string{service, "no complete answer within " + limit.String(), httpclient.EnvRequest} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not hold %q", err, want)
+		}
+	}
+	for _, secret := range secrets {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("error holds a secret: %v", err)
+		}
+	}
 }

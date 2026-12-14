@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 func TestRevokersNeedTheWholeCredentialsOfTheirApp(t *testing.T) {
@@ -19,7 +21,7 @@ func TestRevokersNeedTheWholeCredentialsOfTheirApp(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			revokers := Revokers(func(name string) string { return tt.env[name] })
+			revokers := Revokers(func(name string) string { return tt.env[name] }, httpclient.New(httpclient.Defaults))
 			if got := slices.Sorted(maps.Keys(revokers)); !slices.Equal(got, tt.want) {
 				t.Errorf("revokers of %v, want %v", got, tt.want)
 			}

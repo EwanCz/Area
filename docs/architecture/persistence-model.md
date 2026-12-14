@@ -83,9 +83,9 @@ A connector never reads a token here: `node.Input.Token` asks `connections.Token
 | `connection.expired` | the access token expired and the provider issued no refresh token; until that moment the token is used |
 | `connection.scopes_reduced` | the provider answered a refresh with fewer scopes than `scopes` held; the new tokens are kept, so that disconnecting revokes them |
 
-Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `defaultProviderTimeout` (5 s), or a service whose client id and secret are not set. The run fails and the next call tries again.
+Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `HTTP_REQUEST_TIMEOUT` (15 s) to answer, or a service whose client id and secret are not set. The run fails and the next call tries again.
 
-- **Two refreshes at once:** a refresh locks the row (`SELECT … FOR UPDATE`), so the second one waits, at most 10 s, then reads the token the first one saved. A provider that rotates refresh tokens would refuse the second.
+- **Two refreshes at once:** a refresh locks the row (`SELECT … FOR UPDATE`), so the second one waits, at most 10 s (`lockWait`), then reads the token the first one saved. A provider that rotates refresh tokens would refuse the second.
 - **Disconnecting during a refresh:** the deletion waits for the lock, then deletes and revokes the new tokens. A refresh only ever runs an `UPDATE`, so it cannot bring the connection back.
 - **The caller gives up during a refresh:** the new tokens are saved all the same, since the old refresh token may already be dead. A back end killed between the provider's answer and the save loses them: the next refresh is refused and the user must connect the service again.
 - **A connection whose provider gives no expiry** is never refreshed. A user who revokes it at the provider is not noticed here.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 func key(b string, n int) string {
@@ -95,7 +96,7 @@ func TestATokenOpensOnlyInItsPlaceAndWithItsKey(t *testing.T) {
 			if err := db.Exec(change, map[string]any{"bob": bob, "eve": eve}).Error; err != nil {
 				t.Fatal(err)
 			}
-			got, err := connections.NewTokens(store, nil).Token(t.Context(), bob, "github")
+			got, err := connections.NewTokens(store, nil, httpclient.New(httpclient.Defaults)).Token(t.Context(), bob, "github")
 			if got != "" || err == nil || errors.Is(err, connections.ErrBlocked) || strings.Contains(err.Error(), "access-old") {
 				t.Errorf("Token() = %q, %v; want an error that is not ErrBlocked", got, err)
 			}
@@ -109,10 +110,10 @@ func TestATokenOpensOnlyInItsPlaceAndWithItsKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := connections.NewTokens(connections.NewStore(db, other), nil).Token(t.Context(), bob, "github"); got != "" || err == nil || errors.Is(err, connections.ErrBlocked) {
+		if got, err := connections.NewTokens(connections.NewStore(db, other), nil, httpclient.New(httpclient.Defaults)).Token(t.Context(), bob, "github"); got != "" || err == nil || errors.Is(err, connections.ErrBlocked) {
 			t.Errorf("Token() = %q, %v; want an error that is not ErrBlocked", got, err)
 		}
-		if got, err := connections.NewTokens(store, nil).Token(t.Context(), bob, "github"); got != "access-old" || err != nil {
+		if got, err := connections.NewTokens(store, nil, httpclient.New(httpclient.Defaults)).Token(t.Context(), bob, "github"); got != "access-old" || err != nil {
 			t.Errorf("with the right key again, Token() = %q, %v; want access-old", got, err)
 		}
 	})

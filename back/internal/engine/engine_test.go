@@ -17,6 +17,7 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -478,7 +479,7 @@ func TestAReactionGetsARefreshedTokenUntilTheUserRevokesIt(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"access_token":"access-new","refresh_token":"refresh-new","expires_in":3600}`)
 	}))
 	defer provider.Close()
-	tokens := connections.NewTokens(store, map[string]*oauth2.Config{"secure": {Endpoint: oauth2.Endpoint{TokenURL: provider.URL, AuthStyle: oauth2.AuthStyleInParams}}})
+	tokens := connections.NewTokens(store, map[string]*oauth2.Config{"secure": {Endpoint: oauth2.Endpoint{TokenURL: provider.URL, AuthStyle: oauth2.AuthStyleInParams}}}, httpclient.New(httpclient.Defaults))
 
 	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
 	var token string

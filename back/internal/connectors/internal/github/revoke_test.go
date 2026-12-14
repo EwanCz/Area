@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 func TestRevokeDeletesTheTokenAtGitHub(t *testing.T) {
@@ -19,7 +20,7 @@ func TestRevokeDeletesTheTokenAtGitHub(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer api.Close()
-	r := NewRevoker("Iv1.abc", "s3cret")
+	r := NewRevoker("Iv1.abc", "s3cret", httpclient.New(httpclient.Defaults))
 	r.baseURL = api.URL
 	if err := r.Revoke(t.Context(), connections.Connection{AccessToken: "gho_x"}); err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func TestRevokeDeletesTheTokenAtGitHub(t *testing.T) {
 func TestRevokeFailsUnlessGitHubConfirms(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError} {
 		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
-		r := NewRevoker("id", "s3cret")
+		r := NewRevoker("id", "s3cret", httpclient.New(httpclient.Defaults))
 		r.baseURL = api.URL
 		err := r.Revoke(t.Context(), connections.Connection{AccessToken: "gho_x"})
 		api.Close()

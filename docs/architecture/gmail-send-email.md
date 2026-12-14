@@ -1,6 +1,6 @@
 # Gmail: send an email
 
-The REAction `gmail.send_email` sends a plain-text email from the user's Gmail account to one recipient. It is the node `gmail.SendEmail` (`back/internal/connectors/internal/gmail/send.go`), registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` lists it under the service `gmail`. It calls Gmail's [`users.messages.send`](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send) with the user's access token, through the HTTP client the engine gives every node (30 s timeout by default).
+The REAction `gmail.send_email` sends a plain-text email from the user's Gmail account to one recipient. It is the node `gmail.SendEmail` (`back/internal/connectors/internal/gmail/send.go`), registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` lists it under the service `gmail`. It calls Gmail's [`users.messages.send`](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send) with the user's access token, through the shared HTTP client the engine gives every node (5 s to connect and 15 s for the whole call by default, [calls to third parties](overview.md#calls-to-third-parties)).
 
 Observe it, from `back/`: `go test -v -count=1 -run TestEveryRegisteredNodeKeepsTheContract ./internal/connectors/` prints `--- PASS: TestEveryRegisteredNodeKeepsTheContract/gmail.send_email`; `about.json` is generated from the same registry (`TestGenerateServicesMirrorsTheRegistry`).
 
@@ -46,13 +46,14 @@ The step fails, and so does the run, with an error that never holds the token:
 | the connection is missing or broken | wraps `connections.ErrBlocked`, and Gmail is not called |
 | Gmail answers anything but `200` | `gmail answered <status> (<reason>)`, the reason read from Google's error body, `no reason given` without one |
 | Gmail answers `200` without an id | `gmail answered 200 without the id of the message` |
-| no answer within the client's timeout, or Gmail unreachable | the error of the HTTP client |
+| no connection or no complete answer within the limits of the client | `gmail: no complete answer within 15s (HTTP_REQUEST_TIMEOUT)`, or `gmail: no connection within 5s (HTTP_CONNECT_TIMEOUT)` |
+| Gmail unreachable (refused, unknown host) | `gmail: ` and the error of the HTTP client |
 
 A `401` or `403` does not mark the connection broken: the next token refresh does, when Google answers `invalid_grant` ([life of a connection](persistence-model.md#life-of-a-connection)).
 
 **No retry, and no idempotency key.** When the user's sending quota is reached, Gmail answers `429` "Too many requests: User-rate limit exceeded (Mail sending)", which may last hours, and "you can't assume that a 200 response means the email was successfully sent" ([Gmail, handle errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors)). `users.messages.send` accepts no idempotency key, so a timeout or an error answer does not prove the email was not sent: the node asks once, and a retry could send the email twice. This is the open case of [decision 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md).
 
-Observe it: `TestSendEmailFailsOnEveryAnswerButAnId` (one request per case, `429` included), `TestSendEmailKeepsABlockedConnectionVisible`, `TestSendEmailGivesUpAtTheTimeoutOfItsClient`, `TestSendEmailToAnUnreachableGmailFailsWithoutTheToken`.
+Observe it: `TestSendEmailFailsOnEveryAnswerButAnId` (one request per case, `429` included), `TestSendEmailKeepsABlockedConnectionVisible`, `TestSendEmailGivesUpAtTheRequestLimitOfTheSharedClient`, `TestSendEmailGivesUpOnABodyThatNeverEnds`, `TestSendEmailAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver`, `TestSendEmailToAnUnreachableGmailFailsWithoutTheToken`.
 
 ## Sending to a real inbox
 

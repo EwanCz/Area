@@ -20,6 +20,7 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 // provider is the token endpoint of the service "github".
@@ -44,10 +45,28 @@ func newProvider(t *testing.T, answer http.HandlerFunc) *provider {
 
 func (p *provider) tokens(t *testing.T, db *gorm.DB) *connections.Tokens {
 	t.Helper()
+	return p.tokensCalling(t, db, httpclient.New(httpclient.Defaults))
+}
+
+// tokensCalling is tokens with the shared client client.
+func (p *provider) tokensCalling(t *testing.T, db *gorm.DB, client *http.Client) *connections.Tokens {
+	t.Helper()
 	return connections.NewTokens(dbtest.Connections(t, db), map[string]*oauth2.Config{"github": {
 		ClientID: "id", ClientSecret: "client-secret",
 		Endpoint: oauth2.Endpoint{TokenURL: p.url, AuthStyle: oauth2.AuthStyleInParams},
-	}})
+	}}, client)
+}
+
+// endlessBody answers 200 with its headers at once and a body that never
+// ends.
+func endlessBody(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", "1000")
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprint(w, `{"access_token":`)
+	w.(http.Flusher).Flush()
+	<-r.Context().Done()
 }
 
 // answers returns a token endpoint that always answers status and body.
@@ -261,21 +280,24 @@ func TestATemporaryFailureBreaksNothingAndShowsNoToken(t *testing.T) {
 		"no token":             answers(200, `{}`),
 		"redirected elsewhere": http.RedirectHandler("/elsewhere", http.StatusTemporaryRedirect).ServeHTTP,
 		"hangs":                func(_ http.ResponseWriter, r *http.Request) { _ = r.ParseForm(); <-r.Context().Done() },
+		"body never ends":      endlessBody,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, db, bob, _ := newStore(t)
 			connectExpiring(t, db, bob, -time.Hour, "refresh-old", "")
 			p := newProvider(t, answer)
-			tokens := p.tokens(t, db)
-			tokens.SetRefreshTimeout(300 * time.Millisecond)
+			tokens := p.tokensCalling(t, db, httpclient.New(httpclient.Limits{Connect: time.Second, Request: 300 * time.Millisecond}))
 			start := time.Now()
 			got, err := tokens.Token(t.Context(), bob, "github")
 			if got != "" || err == nil || errors.Is(err, connections.ErrBlocked) {
 				t.Fatalf("Token() = %q, %v; want a temporary error", got, err)
 			}
 			if took := time.Since(start); took > 5*time.Second {
-				t.Errorf("gave up after %s, want the timeout of 300 ms", took)
+				t.Errorf("gave up after %s, want the limit of 300 ms", took)
+			}
+			if limited := name == "hangs" || name == "body never ends"; limited != strings.Contains(err.Error(), "no complete answer within 300ms (HTTP_REQUEST_TIMEOUT)") {
+				t.Errorf("error %q: naming the request limit is %v, want %v", err, !limited, limited)
 			}
 			if strings.Contains(err.Error(), "refresh-old") || strings.Contains(err.Error(), "client-secret") {
 				t.Errorf("the error holds a secret: %v", err)
@@ -298,7 +320,7 @@ func TestAServiceWithoutAnOAuth2ClientBreaksNothing(t *testing.T) {
 	t.Parallel()
 	_, db, bob, _ := newStore(t)
 	connectExpiring(t, db, bob, -time.Hour, "refresh-old", "")
-	got, err := connections.NewTokens(dbtest.Connections(t, db), nil).Token(t.Context(), bob, "github")
+	got, err := connections.NewTokens(dbtest.Connections(t, db), nil, httpclient.New(httpclient.Defaults)).Token(t.Context(), bob, "github")
 	if got != "" || err == nil || errors.Is(err, connections.ErrBlocked) {
 		t.Errorf("Token() = %q, %v; want an error that is not ErrBlocked", got, err)
 	}
@@ -397,6 +419,23 @@ func TestAFailedSaveLogsNoToken(t *testing.T) {
 	for _, secret := range []string{"access-old", "access-new", "refresh-old", "refresh-new", "client-secret"} {
 		if strings.Contains(logs.String()+err.Error(), secret) {
 			t.Errorf("%s appears in the logs or the error:\n%s\n%v", secret, logs.String(), err)
+		}
+	}
+}
+
+// The wait for the lock (10 s), the call and the save (5 s) must fit the
+// budget, whatever HTTP_REQUEST_TIMEOUT is: a budget fixed at 20 s would cut
+// a refresh whose call is allowed 15 s.
+func TestTheBudgetOfARefreshFollowsTheRequestLimit(t *testing.T) {
+	t.Parallel()
+	for request, want := range map[time.Duration]time.Duration{
+		time.Second:      16 * time.Second,
+		15 * time.Second: 30 * time.Second,
+		time.Minute:      75 * time.Second,
+	} {
+		client := httpclient.New(httpclient.Limits{Connect: time.Second, Request: request})
+		if got := connections.NewTokens(nil, nil, client).Budget(); got != want {
+			t.Errorf("a request limit of %s: budget %s, want %s", request, got, want)
 		}
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 // Why a connection broke: the codes of Connection.BrokenReason.
@@ -32,28 +34,32 @@ const (
 	// expiryMargin is how long before it expires a token is refreshed, so
 	// that it does not expire between Token and the call that uses it.
 	expiryMargin = time.Minute
-	// defaultProviderTimeout bounds a call to the token endpoint of a provider.
-	defaultProviderTimeout = 5 * time.Second
-	// refreshBudget bounds a whole refresh: 10 s at most waiting for another
-	// refresh of the same connection, the call, then saving its result.
-	refreshBudget = 20 * time.Second
+	// lockWait is how long a refresh waits for another refresh of the same
+	// connection, which holds its row.
+	lockWait = 10 * time.Second
+	// saveWait is what a refresh has left, once the provider answered, to
+	// save its result.
+	saveWait = 5 * time.Second
 )
-
-// ProviderClient sends the requests that hold a token or a client secret. It
-// follows no redirect, which would hand them to another address.
-var ProviderClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // Tokens gives the connectors valid access tokens.
 type Tokens struct {
-	store          *Store
-	configs        map[string]*oauth2.Config // by service id
-	refreshTimeout time.Duration
+	store   *Store
+	configs map[string]*oauth2.Config // by service id
+	// provider calls the token endpoint of a provider: the shared client,
+	// without redirect, which would hand a token to another address.
+	provider *http.Client
 }
 
+// budget bounds a whole refresh: the wait for the lock, the call to the
+// provider at its request limit, then saving the result.
+func (t *Tokens) budget() time.Duration { return lockWait + t.provider.Timeout + saveWait }
+
 // NewTokens returns a Tokens that refreshes the tokens of store, those of a
-// service with its entry of configs.
-func NewTokens(store *Store, configs map[string]*oauth2.Config) *Tokens {
-	return &Tokens{store: store, configs: configs, refreshTimeout: defaultProviderTimeout}
+// service with its entry of configs, by calling the provider with client, the
+// shared client of the process (httpclient.New).
+func NewTokens(store *Store, configs map[string]*oauth2.Config, client *http.Client) *Tokens {
+	return &Tokens{store: store, configs: configs, provider: httpclient.NoRedirect(client)}
 }
 
 // Token returns a valid access token of the user userID for service. It
@@ -75,10 +81,10 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 	var refused error // returned once the transaction that records it is committed
 	// Once the provider answered, its new refresh token may be the only valid
 	// one: the caller giving up must not prevent saving it.
-	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshBudget)
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.budget())
 	defer cancel()
 	err = t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SET LOCAL lock_timeout = '10s'").Error; err != nil {
+		if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", lockWait.Milliseconds())).Error; err != nil {
 			return fmt.Errorf("bounding the wait for a connection: %w", err)
 		}
 		// The lock makes simultaneous refreshes wait for the first one, then
@@ -122,11 +128,11 @@ func (t *Tokens) refresh(ctx context.Context, tx *gorm.DB, c *Connection) (token
 		return "", nil, fmt.Errorf("refreshing the token of %s: its OAuth2 client is not configured", c.Service)
 	}
 
-	callCtx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, ProviderClient), t.refreshTimeout)
-	defer cancel()
+	callCtx := context.WithValue(ctx, oauth2.HTTPClient, t.provider)
 	// Without an access token, the source always asks the provider.
 	got, err := config.TokenSource(callCtx, &oauth2.Token{RefreshToken: *c.RefreshToken}).Token()
 	if err != nil {
+		err = httpclient.Explain(ctx, t.provider, err)
 		var answer *oauth2.RetrieveError
 		if errors.As(err, &answer) {
 			switch answer.ErrorCode {

@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -26,10 +26,6 @@ const (
 	// each of up to 100 repositories with some 80 members, several KiB each.
 	maxPage = 4 << 20
 )
-
-// callTimeout bounds one call, whatever client the engine hands the node.
-// Tests shorten it.
-var callTimeout = 10 * time.Second
 
 // APIError is an answer of the GitHub API other than the one a node expects.
 // Its text never holds the token.
@@ -102,8 +98,6 @@ func call(ctx context.Context, in node.Input, method, baseURL, path string, payl
 	if baseURL == "" {
 		baseURL = defaultAPI
 	}
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
 	var body io.Reader
 	if payload != nil {
 		body = bytes.NewReader(payload)
@@ -118,18 +112,14 @@ func call(ctx context.Context, in node.Input, method, baseURL, path string, payl
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	client := in.HTTP
-	if client == nil {
-		client = http.DefaultClient // bounded by callTimeout all the same
-	}
-	res, err := client.Do(req)
+	res, err := in.HTTP.Do(req)
 	if err != nil {
-		return err
+		return httpclient.Explain(ctx, in.HTTP, err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, err := io.ReadAll(io.LimitReader(res.Body, limit))
 	if err != nil {
-		return fmt.Errorf("reading the answer of github: %w", err)
+		return fmt.Errorf("reading the answer of github: %w", httpclient.Explain(ctx, in.HTTP, err))
 	}
 	if res.StatusCode != want {
 		return apiError(res, answer)

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm/clause"
+
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 const (
@@ -56,15 +59,18 @@ type Callback struct {
 // Authorizer connects users to services, with the OAuth2 authorization code
 // flow and PKCE.
 type Authorizer struct {
-	store           *Store
-	configs         map[string]*oauth2.Config // by service id
-	exchangeTimeout time.Duration
+	store   *Store
+	configs map[string]*oauth2.Config // by service id
+	// provider calls the token endpoint of a provider, as Tokens does.
+	provider *http.Client
 }
 
 // NewAuthorizer returns an Authorizer that saves the connections in store. It
-// connects the services of configs that have a redirect URL.
-func NewAuthorizer(store *Store, configs map[string]*oauth2.Config) *Authorizer {
-	a := &Authorizer{store: store, configs: map[string]*oauth2.Config{}, exchangeTimeout: defaultProviderTimeout}
+// connects the services of configs that have a redirect URL, and exchanges
+// their codes by calling the provider with client, the shared client of the
+// process (httpclient.New).
+func NewAuthorizer(store *Store, configs map[string]*oauth2.Config, client *http.Client) *Authorizer {
+	a := &Authorizer{store: store, configs: map[string]*oauth2.Config{}, provider: httpclient.NoRedirect(client)}
 	for service, config := range configs {
 		if config.RedirectURL != "" {
 			a.configs[service] = config
@@ -147,11 +153,10 @@ func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service strin
 		return fmt.Errorf("connecting %s: the provider sent no code and the error %.64q", service, got.Error)
 	}
 
-	callCtx, cancelCall := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, ProviderClient), a.exchangeTimeout)
-	defer cancelCall()
+	callCtx := context.WithValue(ctx, oauth2.HTTPClient, a.provider)
 	token, err := config.Exchange(callCtx, got.Code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return providerError("connecting "+service, err)
+		return providerError("connecting "+service, httpclient.Explain(ctx, a.provider, err))
 	}
 	c := Connection{UserID: userID, Service: service, AccessToken: token.AccessToken}
 	if token.RefreshToken != "" {

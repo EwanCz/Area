@@ -72,7 +72,7 @@ func main() {
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &processWorker{
-		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
+		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, http: eng.HTTP, logger: slog.Default(),
 	})
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
