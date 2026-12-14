@@ -12,7 +12,7 @@
 
 It publishes one key, `comment_url`: the `html_url` GitHub gives the comment, the page a person opens. The MVP workflow wires it as `"repository": "{{ trigger.repository }}"`, `"number": "{{ trigger.number }}"` and `"text": "Thanks @{{ trigger.author }}"`; that workflow passes `workflows.Validate`, and the literal repository `EwanCz/..` is refused at save time.
 
-Not yet: the worker already executes recorded `run-workflow` jobs through `Engine.Run` (`back/cmd/worker/jobs.go`), which substitutes the references above before calling `Execute` ([workflow model](workflow-model.md#running-a-workflow)), but the `process-event` job that turns a webhook event into runs is not written yet.
+The full chain — from signed GitHub webhook through `process-event`, `run-workflow`, reference substitution, `core.condition`, `gmail.send_email` and `github.comment_pull_request` — is exercised end to end against fake GitHub and Gmail servers by `TestMVPWorkflowRunsEndToEndFromWebhookToGmailAndGitHub` (`back/cmd/worker/main_test.go`, [workflow model](workflow-model.md#observe-it-running)).
 
 ## What it sends
 

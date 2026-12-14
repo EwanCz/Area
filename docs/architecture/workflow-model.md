@@ -113,6 +113,12 @@ go test -count=1 -v -run 'TestConditionComparesResolvedTriggerValues' ./internal
 
 Expected: `TestResolveSubstitutesPublishedValues`, `TestResolvePreservesTypesAndFormatsTextParams`, `TestResolveNeverRescansOrEvaluatesValues`, `TestResolveNestedValuesAndDefensiveCopies`, `TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference`, `TestResolveMissingErrorIsDeterministicAcrossParameters` and `TestConditionComparesResolvedTriggerValues` all `--- PASS`, then `ok`.
 
+```bash
+TEST_DATABASE_URL=… go test -race -count=1 -v -run 'TestMVPWorkflowRunsEndToEndFromWebhookToGmailAndGitHub' ./cmd/worker/
+```
+
+Expected: `--- PASS: TestMVPWorkflowRunsEndToEndFromWebhookToGmailAndGitHub`, then `ok`. It drives the MVP workflow (`github.pull_request_opened` → `core.condition` on `base_branch == "main"` → `gmail.send_email` + `github.comment_pull_request`) through real PostgreSQL, River (`process-event` and `run-workflow`), encrypted OAuth2 tokens, GitHub `Watch`, HMAC-SHA256 webhook verification and reference substitution against fake GitHub and Gmail HTTP servers, covering the `then` branch, duplicate delivery deduplication, and the untaken `else` branch.
+
 The engine asks the registry only: `git grep -n "internal/connectors" -- back/internal/engine` finds nothing (exit code 1).
 
 ### Observe it (save-time rules)
