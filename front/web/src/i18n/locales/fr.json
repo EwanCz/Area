@@ -8,6 +8,10 @@
     },
     "notFound": {
       "title": "Page introuvable"
+    },
+    "builder": {
+      "title": "Éditeur de workflow",
+      "unavailable": "Créer et modifier un workflow n'est pas encore disponible."
     }
   },
   "errors": {
@@ -168,5 +172,68 @@
       "scopes_missing": "Certaines autorisations n'ont pas été accordées. Réessayez en les acceptant toutes.",
       "failed": "Une erreur est survenue. Réessayez plus tard."
     }
+  },
+  "pager": {
+    "range": "{{from}}–{{to}} sur {{total}}",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "workflows": "Pages des workflows",
+    "runs": "Pages des exécutions",
+    "emptyPage": "Cette page est vide.",
+    "first": "Revenir à la première page"
+  },
+  "workflows": {
+    "subtitle": "Vos workflows, s'ils sont activés, et le résultat de leur dernière exécution.",
+    "empty": "Vous n'avez encore aucun workflow.",
+    "columns": {
+      "name": "Nom",
+      "trigger": "Déclencheur",
+      "lastRun": "Dernière exécution",
+      "enabled": "Activé"
+    },
+    "noRun": "Aucune exécution",
+    "enable": "Activé : {{name}}",
+    "enableFailed": "« {{name}} » n'a pas pu être activé.",
+    "disableFailed": "« {{name}} » n'a pas pu être désactivé.",
+    "blocked": {
+      "missing": "Bloqué : {{service}} n'est pas connecté.",
+      "broken": "Bloqué : la connexion à {{service}} ne fonctionne plus."
+    },
+    "when": "Quand : {{trigger}}",
+    "edit": "Modifier",
+    "notFound": "Workflow introuvable"
+  },
+  "runs": {
+    "title": "Exécutions",
+    "subtitle": "De la plus récente à la plus ancienne. Mise à jour toutes les 5 secondes.",
+    "empty": "Ce workflow ne s'est encore jamais exécuté.",
+    "status": {
+      "queued": "En attente",
+      "running": "En cours",
+      "succeeded": "Réussie",
+      "failed": "Échouée"
+    },
+    "summary": {
+      "queued": "Pas encore exécutée",
+      "failedAt": "Échouée à « {{node}} »",
+      "stoppedBefore": "Échouée avant son premier nœud",
+      "stopped": "Interrompue en cours de route"
+    },
+    "pending": "Ses nœuds s'affichent ici une fois l'exécution terminée.",
+    "stoppedBefore": "Aucun nœud n'a été exécuté : {{error}}",
+    "stopped": "L'exécution s'est arrêtée en cours de route : {{error}}",
+    "branch": {
+      "then": "alors",
+      "else": "sinon"
+    },
+    "step": {
+      "succeeded": "Réussi",
+      "chose": "Réussi · a pris la branche « {{branch}} »",
+      "failed": "Échoué",
+      "failedWith": "Échoué : {{error}}",
+      "notTaken": "Non exécuté : sur la branche non prise",
+      "notRun": "Non exécuté : l'exécution s'est arrêtée avant"
+    },
+    "params": "Paramètres reçus"
   }
 }

@@ -8,6 +8,10 @@
     },
     "notFound": {
       "title": "Page not found"
+    },
+    "builder": {
+      "title": "Workflow builder",
+      "unavailable": "Building and editing a workflow is not available yet."
     }
   },
   "errors": {
@@ -168,5 +172,68 @@
       "scopes_missing": "Some permissions were left out. Try again and allow them all.",
       "failed": "Something went wrong. Try again later."
     }
+  },
+  "pager": {
+    "range": "{{from}}–{{to}} of {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "workflows": "Pages of workflows",
+    "runs": "Pages of runs",
+    "emptyPage": "This page is empty.",
+    "first": "Go to the first page"
+  },
+  "workflows": {
+    "subtitle": "Your workflows, whether they are on, and how their last run went.",
+    "empty": "You have no workflow yet.",
+    "columns": {
+      "name": "Name",
+      "trigger": "Trigger",
+      "lastRun": "Last run",
+      "enabled": "Enabled"
+    },
+    "noRun": "No run yet",
+    "enable": "Enabled: {{name}}",
+    "enableFailed": "“{{name}}” could not be enabled.",
+    "disableFailed": "“{{name}}” could not be disabled.",
+    "blocked": {
+      "missing": "Blocked: {{service}} is not connected.",
+      "broken": "Blocked: the connection to {{service}} no longer works."
+    },
+    "when": "When: {{trigger}}",
+    "edit": "Edit",
+    "notFound": "Workflow not found"
+  },
+  "runs": {
+    "title": "Runs",
+    "subtitle": "Newest first. Refreshed every 5 seconds.",
+    "empty": "This workflow has not run yet.",
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed"
+    },
+    "summary": {
+      "queued": "Not executed yet",
+      "failedAt": "Failed at “{{node}}”",
+      "stoppedBefore": "Failed before its first node",
+      "stopped": "Stopped on its way"
+    },
+    "pending": "Its nodes show here once the run ends.",
+    "stoppedBefore": "The run executed no node: {{error}}",
+    "stopped": "The run stopped on its way: {{error}}",
+    "branch": {
+      "then": "then",
+      "else": "else"
+    },
+    "step": {
+      "succeeded": "Succeeded",
+      "chose": "Succeeded · took the “{{branch}}” branch",
+      "failed": "Failed",
+      "failedWith": "Failed: {{error}}",
+      "notTaken": "Not executed: on the branch not taken",
+      "notRun": "Not executed: the run stopped before it"
+    },
+    "params": "Parameters received"
   }
 }
