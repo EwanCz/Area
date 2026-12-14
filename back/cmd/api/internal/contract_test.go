@@ -76,6 +76,12 @@ var documentedCases = []contractCase{
 		wantStatus: http.StatusOK,
 	},
 	{
+		name:       "the description of the API this binary was built from",
+		method:     http.MethodGet,
+		path:       routes.BasePath + "/openapi.yaml",
+		wantStatus: http.StatusOK,
+	},
+	{
 		name:       "the catalogue of services this build registers",
 		method:     http.MethodGet,
 		path:       routes.BasePath + "/about.json",
