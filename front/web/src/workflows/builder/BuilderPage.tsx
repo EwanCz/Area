@@ -207,13 +207,14 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
 
   return (
     <BuilderContext value={builder}>
-      <main className="-m-6 flex h-[calc(100svh-3.5rem)] flex-col">
+      {/* Side by side from md up; on a narrow screen the panel goes under the canvas and the page scrolls. */}
+      <main className="-m-6 flex flex-col md:h-[calc(100svh-3.5rem)]">
         <h1 className="sr-only">{t('pages.builder.title')}</h1>
         <div className="flex flex-wrap items-start gap-x-6 gap-y-3 border-b px-6 py-3">
           <Link to={id === undefined ? '/workflows' : `/workflows/${id}`} className="mt-7 text-sm underline-offset-4 hover:underline">
             ← {t('builder.back')}
           </Link>
-          <div className="w-80">
+          <div className="w-full sm:w-80">
             <FormField
               label={t('builder.name')}
               value={draft.name}
@@ -254,8 +255,13 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
             </Alert>
           )}
         </div>
-        <div className="flex min-h-0 flex-1">
-          <section ref={canvas} tabIndex={-1} aria-label={t('builder.canvas')} className="min-w-0 flex-1 border-r outline-none">
+        <div className="flex flex-col md:min-h-0 md:flex-1 md:flex-row">
+          <section
+            ref={canvas}
+            tabIndex={-1}
+            aria-label={t('builder.canvas')}
+            className="h-[28rem] min-w-0 border-b outline-none md:h-auto md:flex-1 md:border-r md:border-b-0"
+          >
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -274,7 +280,7 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
               <Controls showInteractive={false} />
             </ReactFlow>
           </section>
-          <aside aria-label={t('builder.panel')} className="w-96 shrink-0 overflow-y-auto">
+          <aside aria-label={t('builder.panel')} className="md:w-96 md:shrink-0 md:overflow-y-auto">
             <StepPanel headingRef={heading} />
           </aside>
         </div>
