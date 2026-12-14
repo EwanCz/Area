@@ -89,7 +89,7 @@ The addresses it results in:
 | Service | What it is | Reachable at |
 |---|---|---|
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
-| `worker` | Will run the workflows; for now it connects to the database, then waits | not exposed |
+| `worker` | Takes the queued runs from the queue and executes them | not exposed |
 | `scheduler` | Will queue the due jobs; for now it only starts and waits | not exposed |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
