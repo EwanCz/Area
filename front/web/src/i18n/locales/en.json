@@ -283,6 +283,7 @@
     "noValue": "No step before this one publishes a value.",
     "notConnected": "{{name}} is not connected. The workflow can be saved, but it will not run until {{name}} is connected.",
     "keptDraft": "Your draft is kept while you connect.",
+    "keptWithoutSecrets": "Secret values are not kept: type them again when you come back.",
     "errors": {
       "workflow": "The server refuses the workflow.",
       "name": "The server refuses this name:",

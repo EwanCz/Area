@@ -412,6 +412,35 @@ describe('BuilderPage', () => {
     expect(sessionStorage.length).toBe(0)
   })
 
+  it('never keeps the value of a secret parameter in the tab while the user connects a service', async () => {
+    const user = userEvent.setup()
+    const about = await mvpAbout().json()
+    const gmail = about.services.find((s: { id: string }) => s.id === 'gmail')
+    gmail.nodes[0].params.push({ name: 'token', type: 'string', required: false, secret: true, description: 'A token.' })
+    builder({
+      'GET /api/about.json': () => json(200, about),
+      'GET /api/connections': connectedTo('github'),
+      'POST /api/connections': () => json(202, { authorizationUrl: 'https://provider.example/consent' }),
+    })
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Add a step')
+    await choose(user, 'Send an email')
+    await type(user, 'to (required)', 'me@example.com')
+    const note = screen.getByText(/^Your draft is kept while you connect\./)
+    expect(note).not.toHaveTextContent('Secret values')
+    await tabTo(user, screen.getByLabelText('token (optional)'))
+    await user.keyboard('s3cret')
+    expect(note).toHaveTextContent('Your draft is kept while you connect. Secret values are not kept: type them again when you come back.')
+
+    await press(user, 'Connect Gmail')
+    expect(leaveFor).toHaveBeenCalled()
+    const kept = sessionStorage.getItem('area.builder.draft') ?? ''
+    expect(kept).not.toContain('s3cret')
+    expect(JSON.parse(kept).draft.reactions[0].params).toEqual({ to: 'me@example.com' })
+  })
+
   it('forgets the draft when the connection cannot start, so no later return comes back to it', async () => {
     const user = userEvent.setup()
     builder({

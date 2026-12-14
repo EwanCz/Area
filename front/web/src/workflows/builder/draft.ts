@@ -165,3 +165,13 @@ export function reduce(draft: Draft, action: Action): Draft {
     }
   }
 }
+
+/** The draft without the parameters `drop` names, such as the secret ones. */
+export const withoutParams = (draft: Draft, drop: (nodeType: string, name: string) => boolean): Draft =>
+  walk(draft).reduce(
+    (next, { step }) =>
+      Object.keys(step.params ?? {})
+        .filter((name) => drop(step.type, name))
+        .reduce((without, name) => reduce(without, { type: 'setParam', id: step.id, name, value: undefined }), next),
+    draft,
+  )

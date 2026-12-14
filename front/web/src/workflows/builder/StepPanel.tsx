@@ -15,7 +15,7 @@ import {
 } from '../../components/ui/dropdown-menu'
 import { connectionOf, useConnect } from '../../services/connect'
 import { useBuilder } from './context'
-import { walk } from './draft'
+import { walk, withoutParams } from './draft'
 import { useFocusAfterChoice } from './focus'
 import { textOf, valueOf } from './params'
 import { Refusal } from './Refusal'
@@ -132,13 +132,17 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
 /** Whether the service of the step is connected, and the way to connect it without losing the draft. */
 function ConnectionState({ service }: { service: AboutService }) {
   const { t } = useTranslation()
-  const { draft, connections } = useBuilder()
+  const { draft, catalog, connections } = useBuilder()
   const { pathname } = useLocation()
   const { starting, failure, connect } = useConnect()
   const connection = connectionOf(connections, service.id)
   if (connections === undefined || connection?.status === 'connected') {
     return undefined
   }
+  // A secret never reaches the tab's storage: the user types it again.
+  const isSecret = (nodeType: string, name: string) =>
+    catalog.nodeOf(nodeType)?.node.params.find((p) => p.name === name)?.secret === true
+  const holdsSecret = walk(draft).some(({ step }) => Object.keys(step.params ?? {}).some((name) => isSecret(step.type, name)))
 
   return (
     <div className="space-y-2 rounded-md border bg-muted p-3 text-sm">
@@ -147,7 +151,7 @@ function ConnectionState({ service }: { service: AboutService }) {
           if (!starting) {
             // Kept before leaving, forgotten when the browser does not leave:
             // a later return from this service must not come back to it.
-            keepDraft(pathname, service.id, draft)
+            keepDraft(pathname, service.id, withoutParams(draft, isSecret))
             void connect(service.id).then((left) => left || forgetDraft())
           }
         }}
@@ -155,7 +159,9 @@ function ConnectionState({ service }: { service: AboutService }) {
         {t(connection?.status === 'broken' ? 'services.reconnectName' : 'services.connectName', { name: service.name })}
       </Button>
       {/* Not muted: grey on the grey of the box reads at 4.36:1, under AA. */}
-      <p className="text-xs">{t('builder.keptDraft')}</p>
+      <p className="text-xs">
+        {t('builder.keptDraft')} {holdsSecret && t('builder.keptWithoutSecrets')}
+      </p>
       <ErrorMessage error={failure} />
     </div>
   )
