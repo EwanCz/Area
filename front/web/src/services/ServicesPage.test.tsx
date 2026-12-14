@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { anonymous, bodyOf, fakeServer, json, problem, renderApp, requestsOf, user } from '../test/app'
 import { leaveFor } from './leaveFor'
@@ -31,6 +31,7 @@ const cardOf = async (name: string) => {
 const click = async (name: string) => userEvent.setup().click(await screen.findByRole('button', { name }))
 
 beforeEach(() => vi.mocked(leaveFor).mockClear())
+afterEach(() => sessionStorage.clear())
 
 describe('ServicesPage', () => {
   it('lists the services of the server that need an account, with what the user connected', async () => {
@@ -90,6 +91,25 @@ describe('ServicesPage', () => {
     expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeDisabled()
     act(() => void window.dispatchEvent(new Event('pageshow')))
     expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeEnabled()
+  })
+
+  it('comes back to the services page from a connection started here, whatever draft the builder kept before', async () => {
+    sessionStorage.setItem(
+      'area.builder.draft',
+      JSON.stringify({ path: '/workflows/new', service: 'github', draft: { name: 'Kept', reactions: [] } }),
+    )
+    const server = serve({ 'POST /api/connections': () => json(202, { authorizationUrl: 'https://provider.example/consent' }) })
+    const page = renderApp('/services')
+    await click('Connect GitHub')
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledOnce())
+    server.mockRestore()
+    serve({ 'GET /api/connections': listOf(connected('github')) })
+    page.dispose()
+    document.body.innerHTML = ''
+
+    const back = renderApp('/services?service=github')
+    expect(await screen.findByText('GitHub is connected.')).toBeInTheDocument()
+    expect(back.state.location.pathname).toBe('/services')
   })
 
   it('says why a connection cannot start, and stays', async () => {

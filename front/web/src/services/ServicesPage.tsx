@@ -6,7 +6,7 @@ import { deleteConnection, useListConnections } from '../api/generated/connectio
 import { ErrorMessage } from '../components/ErrorMessage'
 import { LoadState } from '../components/LoadState'
 import { together } from '../lib/together'
-import { returnPathFor } from '../workflows/builder/savedDraft'
+import { forgetDraft, returnPathFor } from '../workflows/builder/savedDraft'
 import { connectionOf, useConnect } from './connect'
 import { ProviderFailure } from './ProviderFailure'
 import { providerReturn } from './providerReturn'
@@ -28,8 +28,11 @@ export function ServicesPage() {
     setParams({}, { replace: true })
   }
 
+  // A connection started here comes back here, whatever draft the builder
+  // kept for an attempt the user left.
   const connect = async (service: string) => {
     forget()
+    forgetDraft()
     await start(service)
   }
 

@@ -19,7 +19,7 @@ import { walk } from './draft'
 import { useFocusAfterChoice } from './focus'
 import { textOf, valueOf } from './params'
 import { Refusal } from './Refusal'
-import { keepDraft } from './savedDraft'
+import { forgetDraft, keepDraft } from './savedDraft'
 import { reference, sourcesOf, type Source } from './scope'
 
 /** The menu that inserts a reference to a key of an earlier step where the cursor is. */
@@ -143,8 +143,10 @@ function ConnectionState({ service }: { service: AboutService }) {
       <p>{t('builder.notConnected', { name: service.name })}</p>
       <Button type="button" size="sm" aria-disabled={starting} onClick={() => {
           if (!starting) {
+            // Kept before leaving, forgotten when the browser does not leave:
+            // a later return from this service must not come back to it.
             keepDraft(pathname, service.id, draft)
-            void connect(service.id)
+            void connect(service.id).then((left) => left || forgetDraft())
           }
         }}
       >

@@ -23,14 +23,17 @@ export function useConnect() {
     return () => window.removeEventListener('pageshow', shown)
   }, [])
 
-  const connect = async (service: string) => {
+  /** Resolves to whether the browser is leaving for the provider. */
+  const connect = async (service: string): Promise<boolean> => {
     setFailure(undefined)
     setStarting(true)
     try {
       leaveFor((await startConnection({ service })).authorizationUrl)
+      return true
     } catch (error) {
       setFailure(error)
       setStarting(false)
+      return false
     }
   }
 

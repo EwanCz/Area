@@ -333,6 +333,24 @@ describe('BuilderPage', () => {
     expect(sessionStorage.length).toBe(0)
   })
 
+  it('forgets the draft when the connection cannot start, so no later return comes back to it', async () => {
+    const user = userEvent.setup()
+    builder({
+      'GET /api/connections': connectedTo('github'),
+      'POST /api/connections': () => problem(422, 'connection.service_unknown'),
+    })
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Add a step')
+    await choose(user, 'Send an email')
+    await press(user, 'Connect Gmail')
+
+    expect(await screen.findByText('This service cannot be connected on this server.')).toBeInTheDocument()
+    expect(leaveFor).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('area.builder.draft')).toBeNull()
+  })
+
   it('says why the provider did not connect the service, back in the builder', async () => {
     sessionStorage.setItem(
       'area.builder.draft',
