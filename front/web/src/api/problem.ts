@@ -1,3 +1,4 @@
+import { isObject } from '../lib/isObject'
 import {
   ProblemCode,
   type Problem as ContractProblem,
@@ -33,8 +34,6 @@ const isContractCode = (value: unknown): value is ProblemCode =>
 const stringField = (body: Record<string, unknown>, key: string): string | undefined =>
   typeof body[key] === 'string' ? body[key] : undefined
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const readFields = (value: unknown): ProblemField[] | undefined => {
   if (!Array.isArray(value)) {
