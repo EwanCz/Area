@@ -69,6 +69,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Longer than the 10 s the worker gives the runs in flight to finish.
+    stop_grace_period: 15s
     pull_policy: never
 
   scheduler:
