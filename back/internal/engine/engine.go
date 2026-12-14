@@ -12,17 +12,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
-
-// defaultHTTPTimeout bounds every third-party call of a node when the caller
-// gives no client.
-const defaultHTTPTimeout = 30 * time.Second
 
 // Status is how a run ended.
 type Status string
@@ -101,7 +97,8 @@ type Result struct {
 // Engine may serve several runs at the same time.
 type Engine struct {
 	Registry *node.Registry
-	// HTTP is handed to every node; nil means a client with a timeout.
+	// HTTP is handed to every node: the shared client of the process
+	// (httpclient.New). nil means a client with the default limits.
 	HTTP *http.Client
 	// Tokens serves the credentials of OAuth2 services; nil makes the Token
 	// of such a node fail with ErrNoCredentialSource.
@@ -172,7 +169,7 @@ func (e *Engine) Resume(ctx context.Context, userID uuid.UUID, def workflows.Def
 		r.done[st.ID] = st
 	}
 	if r.http == nil {
-		r.http = &http.Client{Timeout: defaultHTTPTimeout}
+		r.http = httpclient.New(httpclient.Defaults)
 	}
 	if r.logger == nil {
 		r.logger = slog.New(slog.NewTextHandler(io.Discard, nil))

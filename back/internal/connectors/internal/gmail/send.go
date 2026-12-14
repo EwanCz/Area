@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -134,12 +135,12 @@ func (s SendEmail) Execute(ctx context.Context, in node.Input) (node.Values, err
 	req.Header.Set("Authorization", "Bearer "+token) // never in the url: a *url.Error holds it
 	res, err := in.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gmail: %w", err)
+		return nil, fmt.Errorf("gmail: %w", httpclient.Explain(ctx, in.HTTP, err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
-		return nil, fmt.Errorf("gmail: reading its answer: %w", err)
+		return nil, fmt.Errorf("gmail: reading its answer: %w", httpclient.Explain(ctx, in.HTTP, err))
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("gmail answered %d (%s)", res.StatusCode, reason(answer))

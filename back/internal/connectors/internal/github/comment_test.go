@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/engine"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -149,24 +150,90 @@ func TestCommentFailsWithAClearReason(t *testing.T) {
 	}
 }
 
-func TestCommentGivesUpAfterItsTimeout(t *testing.T) {
-	old := callTimeout
-	callTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { callTimeout = old })
+// limited is the client of the process with limits a test can wait for.
+func limited(request time.Duration) *http.Client {
+	return httpclient.New(httpclient.Limits{Connect: time.Second, Request: request})
+}
+
+// wantNamedLimit fails unless err names github and the request limit that was
+// reached, and is still a deadline for the code that checks it.
+func wantNamedLimit(t *testing.T, err error, limit string) {
+	t.Helper()
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want one wrapping context.DeadlineExceeded", err)
+	}
+	for _, want := range []string{"github", "no complete answer within " + limit, "HTTP_REQUEST_TIMEOUT"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not hold %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), testToken) {
+		t.Errorf("error holds the token: %v", err)
+	}
+}
+
+func TestCommentGivesUpAfterTheRequestLimitOfTheSharedClient(t *testing.T) {
 	release := make(chan struct{})
 	srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) {
 		<-release // GitHub never answers
 	})
 	t.Cleanup(func() { close(release) }) // before srv.Close, which waits for the handler
 	in := commentInput(srv, validComment())
-	in.HTTP = &http.Client{} // no timeout of its own: the node's must end the call
+	in.HTTP = limited(50 * time.Millisecond)
 	start := time.Now()
 	_, err := comment(t, srv, in)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
-	}
+	wantNamedLimit(t, err, "50ms")
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("gave up after %s, want about 50ms", elapsed)
+	}
+}
+
+func TestCommentGivesUpOnABodyThatNeverEnds(t *testing.T) {
+	release := make(chan struct{})
+	srv, _ := fakeGitHub(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"html_url":`))
+		w.(http.Flusher).Flush() // the headers are there; the body never ends
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+	in := commentInput(srv, validComment())
+	in.HTTP = limited(100 * time.Millisecond)
+	start := time.Now()
+	_, err := comment(t, srv, in)
+	wantNamedLimit(t, err, "100ms")
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("gave up after %s, want about 100ms", elapsed)
+	}
+}
+
+// The limit is where an answer stops being accepted: one a quarter second
+// under it posts the comment, one a quarter second over it fails the node.
+func TestCommentAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	for name, tt := range map[string]struct {
+		delay   time.Duration
+		wantErr bool
+	}{"just under": {limit - 250*time.Millisecond, false}, "just over": {limit + 250*time.Millisecond, true}} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := fakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-time.After(tt.delay):
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"html_url":"https://github.com/o/r/pull/1#issuecomment-1"}`))
+				case <-r.Context().Done():
+				}
+			})
+			in := commentInput(srv, validComment())
+			in.HTTP = limited(limit)
+			_, err := comment(t, srv, in)
+			if tt.wantErr {
+				wantNamedLimit(t, err, "500ms")
+			} else if err != nil {
+				t.Errorf("an answer after %s with a limit of %s: %v, want the comment posted", tt.delay, limit, err)
+			}
+		})
 	}
 }
 

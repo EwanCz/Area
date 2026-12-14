@@ -318,20 +318,20 @@ func TestLookupsCallNobodyWithoutAToken(t *testing.T) {
 	}
 }
 
-func TestLookupsGiveUpAfterTheTimeoutOfACall(t *testing.T) {
-	old := callTimeout
-	callTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { callTimeout = old })
+func TestLookupsGiveUpAfterTheRequestLimitOfTheSharedClient(t *testing.T) {
 	for op, lookup := range lookups {
 		t.Run(op, func(t *testing.T) {
 			release := make(chan struct{})
 			srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) { <-release })
 			t.Cleanup(func() { close(release) })
 			start := time.Now()
-			err := lookup(t.Context(), srv, commentInput(srv, node.Values{"repository": "a/b"}))
-			if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, node.ErrNotWatchable) {
-				t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+			in := commentInput(srv, node.Values{"repository": "a/b"})
+			in.HTTP = limited(50 * time.Millisecond)
+			err := lookup(t.Context(), srv, in)
+			if errors.Is(err, node.ErrNotWatchable) {
+				t.Fatalf("error = %v, want a failure, not a refusal", err)
 			}
+			wantNamedLimit(t, err, "50ms")
 			if elapsed := time.Since(start); elapsed > 2*time.Second {
 				t.Errorf("gave up after %s, want about 50ms", elapsed)
 			}

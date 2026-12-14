@@ -104,7 +104,7 @@ func NewHandler(s *Server) http.Handler {
 			Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections, Runs: s.Runs,
 			// As the worker builds it: a refresh locks the row of its
 			// connection, so the two never refresh one token at once.
-			Tokens: connections.NewTokens(s.Connections, s.OAuth2, client).Token,
+			Tokens: connections.NewTokens(s.Connections, s.OAuth2, client).Token, HTTP: client,
 		},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{

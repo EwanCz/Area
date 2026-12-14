@@ -110,8 +110,10 @@ func (r *Registry) Node(typeID string) (Node, error) {
 	return n, nil
 }
 
-// Input returns the Input n receives with params, client and logger. When
-// the service of n needs OAuth2, its Token asks token for a token of that
+// Input returns the Input n receives with params, client and logger. client is
+// the shared HTTP client of the process (httpclient.New), which bounds every
+// call a node makes to a third party: a nil client is an error. When the
+// service of n needs OAuth2, its Token asks token for a token of that
 // service, which n does not know it needs. It returns an error for a node of
 // a service not registered.
 func (r *Registry) Input(n Node, params Values, client *http.Client, logger *slog.Logger,
@@ -120,6 +122,9 @@ func (r *Registry) Input(n Node, params Values, client *http.Client, logger *slo
 	svc, ok := r.Service(service)
 	if !ok {
 		return Input{}, fmt.Errorf("service %q is not registered", service)
+	}
+	if client == nil {
+		return Input{}, fmt.Errorf("service %q: no HTTP client to call it with", service)
 	}
 	in := Input{Params: params, HTTP: client, Logger: logger}
 	if svc.Auth == AuthOAuth2 {

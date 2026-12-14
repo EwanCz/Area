@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/engine"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/maintest"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
@@ -55,6 +58,26 @@ func (c *counting) Execute(ctx context.Context, in node.Input) (node.Values, err
 	return node.Values{"id": "x"}, nil
 }
 
+// hanging is a reaction that calls the partner at url with the client of its
+// input, as a connector does, and names its service in the error it returns.
+type hanging struct {
+	nodetest.Fake
+	url string
+}
+
+func (h *hanging) Execute(ctx context.Context, in node.Input) (node.Values, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.url, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := in.HTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fake: %w", httpclient.Explain(ctx, in.HTTP, err))
+	}
+	_ = res.Body.Close()
+	return node.Values{"id": "x"}, nil
+}
+
 type fixture struct {
 	url      string
 	db       *gorm.DB
@@ -65,6 +88,7 @@ type fixture struct {
 	broken   *counting
 	stopping *counting
 	guarded  *guarded
+	hanging  *hanging
 	tokens   map[uuid.UUID]string // the token of each user connected to vault
 	user     uuid.UUID
 }
@@ -88,12 +112,13 @@ func newFixture(t *testing.T) fixture {
 	trig.Def.Kind, trig.Def.Detection, trig.Def.Params = node.KindAction, node.DetectionPolling, nil
 	picky := labelled{trig}
 	picky.Def.Type, picky.Def.Params = "fake.picky", []node.Param{{Name: "label", Type: node.TypeString}}
+	hanging := &hanging{Fake: nodetest.Reaction("hanging")}
 	guard := &guarded{Fake: trig, answers: map[string]error{}}
 	guard.Def.Type = "vault.trig"
 	reg, err := node.NewRegistry([]node.Service{
 		{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone},
 		{ID: "vault", Name: "Vault", Description: "d", Auth: node.AuthOAuth2},
-	}, []node.Node{trig, picky, guard, ok, broken, stopping})
+	}, []node.Node{trig, picky, guard, ok, broken, stopping, hanging})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,11 +136,12 @@ func newFixture(t *testing.T) fixture {
 		}
 		return "", fmt.Errorf("%s: %w", service, connections.ErrBlocked) // as connections.Tokens answers
 	}
+	client := httpclient.New(httpclient.Defaults)
 	return fixture{
-		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping, guarded: guard, tokens: tokens,
+		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping, guarded: guard, hanging: hanging, tokens: tokens,
 		user:    dbtest.User(t, db, "bob"),
-		worker:  &executeWorker{runs: store, workflows: wfs, engine: &engine.Engine{Registry: reg}, logger: logger},
-		process: &processWorker{events: eventStore, workflows: wfs, runs: store, registry: reg, tokens: tokenOf, logger: logger},
+		worker:  &executeWorker{runs: store, workflows: wfs, engine: &engine.Engine{Registry: reg, HTTP: client}, logger: logger},
+		process: &processWorker{events: eventStore, workflows: wfs, runs: store, registry: reg, tokens: tokenOf, http: client, logger: logger},
 	}
 }
 
@@ -259,6 +285,37 @@ func TestAFailingNodeFailsItsRunAndTheNextJobStillRuns(t *testing.T) {
 	}
 	if f.broken.calls.Load() != 1 {
 		t.Errorf("failing reaction called %d times, want 1", f.broken.calls.Load())
+	}
+}
+
+// A partner that never answers must cost a run, not a worker: the run fails
+// after the request limit, naming it, and the next job runs.
+func TestANodeThatTimesOutFailsItsRunNamingTheLimitAndTheNextJobStillRuns(t *testing.T) {
+	f := newFixture(t)
+	release := make(chan struct{})
+	partner := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(partner.Close)
+	t.Cleanup(func() { close(release) }) // before partner.Close, which waits for the handler
+	f.hanging.url = partner.URL
+	f.worker.engine.HTTP = httpclient.New(httpclient.Limits{Connect: time.Second, Request: 200 * time.Millisecond})
+	slow, next := f.queue(t, "fake.hanging"), f.queue(t, "fake.ok")
+	start := time.Now()
+	ended := f.start(t)
+
+	for _, e := range waitFor(t, ended, 2) {
+		if e.Kind != river.EventKindJobCompleted || e.Job.Attempt != 1 {
+			t.Errorf("job %d ended as %s at attempt %d: a failed run must complete its job, not retry it", e.Job.ID, e.Kind, e.Job.Attempt)
+		}
+	}
+	const want = `step "node_1": fake: no complete answer within 200ms (HTTP_REQUEST_TIMEOUT)`
+	if r := f.run(t, slow); r.Status != runs.StatusFailed || r.Error == nil || *r.Error != want {
+		t.Errorf("hanging run: %s, error %q; want failed with %q", r.Status, deref(r.Error), want)
+	}
+	if r := f.run(t, next); r.Status != runs.StatusSucceeded {
+		t.Errorf("next run: %s, want succeeded", r.Status)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %s, want the limit of 200 ms, not the 5 min of the job", took)
 	}
 }
 
