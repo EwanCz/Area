@@ -114,7 +114,7 @@ The trigger node, the cursor table, the `poll` job and the scheduler are built a
 |---|---|
 | `history.list` has no search, `messages.list` finds by `q` and `after:` | the trial below, on a real mailbox: **not run yet** |
 | A poll finds one new matching email once, and the same email twice is one event | `TestTwoPollsOfTheSameEmailsStoreThemOnce` (`./cmd/worker/`), with PostgreSQL and a fake poller; the search itself: `TestPollSearchesTheQueryInParenthesesAfterTheCursorAndReadsEachMessage` (`./internal/connectors/internal/gmail/`) |
-| Two searches of one user that match one email give two events | the two keys differ: `TestWatchGivesOneKeyToTwoSpellingsOfASearchAndTwoToTwoSearches`; the unique key of the events holds the key: not yet a test with one message id under two keys |
+| Two searches of one user that match one email give two events | the two keys differ: `TestWatchGivesOneKeyToTwoSpellingsOfASearchAndTwoToTwoSearches`; one message id under two keys is two events: `TestTheSameMessageUnderTwoKeysIsTwoEvents` (`./internal/events/`) |
 | A failed poll leaves the cursor in place | `TestAPollThatFailsStoresNothingAndKeepsTheCursor` (a `503` answer; a `403` or `429` is the same path, one error of the service) |
 | The scheduler queues one `poll` job per due key | `TestTicksQueueOnePollPerWatchedKeyUntilItEnds` (`./cmd/scheduler/`): not yet a test with two schedulers on one database, since the uniqueness is the queue's |
 
