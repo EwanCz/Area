@@ -6,6 +6,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/EwanCz/Area/back/internal/engine"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -168,5 +171,42 @@ func TestAWorkflowCommentsOnTheOpenedPullRequest(t *testing.T) {
 	problems := workflows.Validate(definition("EwanCz/.."), r)
 	if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "repository" {
 		t.Errorf("EwanCz/..: problems = %v, want one on node_1.repository", problems)
+	}
+}
+
+// core.condition compares strictly typed values (ADR 0009): standalone
+// references from the trigger keep their string, number and boolean types.
+func TestConditionComparesResolvedTriggerValues(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	triggerData := node.Values{
+		"base_branch": "main",
+		"number":      42.0,
+		"draft":       false,
+	}
+	cases := []struct {
+		name       string
+		params     map[string]any
+		wantBranch engine.Branch
+	}{
+		{"string equals", map[string]any{"left": "{{ trigger.base_branch }}", "operator": "equals", "right": "main"}, engine.BranchThen},
+		{"number greater_than", map[string]any{"left": "{{ trigger.number }}", "operator": "greater_than", "right": 10.0}, engine.BranchThen},
+		{"boolean equals", map[string]any{"left": "{{ trigger.draft }}", "operator": "equals", "right": true}, engine.BranchElse},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			def := workflows.Definition{
+				Trigger: workflows.Step{ID: "trigger", Type: "github.pull_request_opened", Params: map[string]any{"repository": "EwanCz/Area"}},
+				Condition: &workflows.Condition{
+					Step: workflows.Step{ID: "cond", Type: "core.condition", Params: tc.params},
+				},
+			}
+			res := (&engine.Engine{Registry: r}).Run(t.Context(), uuid.New(), def, triggerData)
+			if res.Status != engine.StatusSucceeded || res.Branch != tc.wantBranch {
+				t.Fatalf("got status %q branch %q err %v, want succeeded and %q", res.Status, res.Branch, res.Err, tc.wantBranch)
+			}
+		})
 	}
 }

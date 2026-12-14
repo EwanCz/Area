@@ -106,7 +106,7 @@ type Values map[string]any
 // Input is everything Execute may use. A node reads nothing else: no database,
 // no queue, no other node.
 type Input struct {
-	Params Values // as the workflow stores them: (*run).resolve does not replace {{ }} references yet
+	Params Values // parameters for this step, with {{ <step id>.<key> }} references resolved
 	HTTP   *http.Client
 	// Token returns a valid access token of the user for the node's service;
 	// nil when the service needs no credentials.
