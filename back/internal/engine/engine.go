@@ -54,6 +54,9 @@ var (
 	// hold (a NaN, a channel): node.Values holds JSON values only, and a run
 	// is stored and shown as JSON.
 	ErrKeysNotJSON = errors.New("node published a value JSON cannot hold")
+	// ErrNotRecorded ends a run whose Replay.Record failed: the step ran but
+	// is not recorded, so the run must not be recorded as ended either.
+	ErrNotRecorded = errors.New("step not recorded")
 	// ErrMissingValue fails a step when a {{ <step id>.<key> }} reference names
 	// a step or key not published in this run, or published as nil.
 	ErrMissingValue = errors.New("missing value")
@@ -111,13 +114,33 @@ type Engine struct {
 	Logger *slog.Logger
 }
 
+// Replay is what an earlier attempt of the same run already did, and where
+// each step is recorded as soon as it ends, so that a run cut halfway resumes
+// without calling a finished step again (ADR 0003).
+type Replay struct {
+	// Done are the steps an earlier attempt recorded, in any order. A step
+	// found here is not executed: a succeeded one publishes its recorded
+	// keys again, so a condition keeps its branch; a failed one ends the run
+	// with its error, as its node may have acted before failing.
+	Done []StepResult
+	// Record commits a step that just ended, at its position in the order
+	// of the run (the trigger is 0), before the next step runs. A replay
+	// gives each step the position of its first attempt. An error ends the
+	// run with ErrNotRecorded. A step whose node failed once the context was
+	// cancelled (not past its deadline) is not recorded: it did not fail, it
+	// was interrupted. nil records nothing.
+	Record func(ctx context.Context, position int, st StepResult) error
+}
+
 // run holds the state of one Run call.
 type run struct {
 	e         *Engine
 	userID    uuid.UUID // whose workflow runs
 	http      *http.Client
 	logger    *slog.Logger
-	published map[string]node.Values // step id -> keys it published
+	published map[string]node.Values                                       // step id -> keys it published
+	done      map[string]StepResult                                        // step id -> what an earlier attempt recorded
+	record    func(ctx context.Context, position int, st StepResult) error // Replay.Record
 	res       Result
 }
 
@@ -128,12 +151,25 @@ type run struct {
 // node error, unknown node type or cancelled context ends the run as failed
 // and no later step runs. The context is checked before each step.
 func (e *Engine) Run(ctx context.Context, userID uuid.UUID, def workflows.Definition, trigger node.Values) Result {
+	return e.Resume(ctx, userID, def, trigger, Replay{})
+}
+
+// Resume is Run for an attempt of a run that may have begun before: the steps
+// in rp.Done are taken as they were recorded instead of being executed, and
+// each step executed is handed to rp.Record as soon as it ends. Ready is
+// checked again, so a connection revoked in between fails the run.
+func (e *Engine) Resume(ctx context.Context, userID uuid.UUID, def workflows.Definition, trigger node.Values, rp Replay) Result {
 	r := &run{
 		e:         e,
 		userID:    userID,
 		http:      e.HTTP,
 		logger:    e.Logger,
 		published: map[string]node.Values{def.Trigger.ID: trigger},
+		done:      make(map[string]StepResult, len(rp.Done)),
+		record:    rp.Record,
+	}
+	for _, st := range rp.Done {
+		r.done[st.ID] = st
 	}
 	if r.http == nil {
 		r.http = &http.Client{Timeout: defaultHTTPTimeout}
@@ -141,7 +177,13 @@ func (e *Engine) Run(ctx context.Context, userID uuid.UUID, def workflows.Defini
 	if r.logger == nil {
 		r.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	r.res.Steps = append(r.res.Steps, StepResult{ID: def.Trigger.ID, Type: def.Trigger.Type, Keys: trigger})
+	trig := StepResult{ID: def.Trigger.ID, Type: def.Trigger.Type, Keys: trigger}
+	_, recorded := r.done[trig.ID]
+	committed := recorded || r.commit(ctx, trig)
+	r.res.Steps = append(r.res.Steps, trig)
+	if !committed {
+		return r.fail()
+	}
 
 	if e.Ready != nil {
 		if err := e.Ready(ctx, userID, def.OAuth2Services(e.Registry)); err != nil {
@@ -165,20 +207,11 @@ func (e *Engine) Run(ctx context.Context, userID uuid.UUID, def workflows.Defini
 // branch runs the condition and returns the steps of the side it chose, which
 // it records in the result even when that side is empty.
 func (r *run) branch(ctx context.Context, c *workflows.Condition) ([]workflows.Step, bool) {
-	keys, ok := r.step(ctx, c.Step)
+	keys, ok := r.step(ctx, c.Step, conditionResult)
 	if !ok {
 		return nil, false
 	}
-	result, isBool := keys[node.ResultKey].(bool)
-	if !isBool {
-		// The condition's own step failed, not a later one: it says so, and
-		// publishes nothing, as a failing node does.
-		last := &r.res.Steps[len(r.res.Steps)-1]
-		last.Err, last.Keys = ErrConditionResult, nil
-		r.res.Err = fmt.Errorf("step %q: %w", c.ID, ErrConditionResult)
-		return nil, false
-	}
-	if result {
+	if keys[node.ResultKey].(bool) { // conditionResult checked it is a bool
 		r.res.Branch = BranchThen
 		return c.Then, true
 	}
@@ -191,20 +224,42 @@ func (r *run) fail() Result {
 	return r.res
 }
 
+// conditionResult fails a condition that does not publish a boolean under
+// node.ResultKey: its own step fails, not a later one, and publishes nothing.
+func conditionResult(keys node.Values) error {
+	if _, isBool := keys[node.ResultKey].(bool); !isBool {
+		return ErrConditionResult
+	}
+	return nil
+}
+
 // steps runs list in order and stops at the first failure, which it records.
 func (r *run) steps(ctx context.Context, list []workflows.Step) bool {
 	for _, s := range list {
-		if _, ok := r.step(ctx, s); !ok {
+		if _, ok := r.step(ctx, s, nil); !ok {
 			return false
 		}
 	}
 	return true
 }
 
-// step resolves s's references, runs its node and appends its StepResult. On
-// failure it sets r.res.Err and returns false; when resolution fails the node
-// is never called, and the values a failing node returned are dropped.
-func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
+// step resolves s's references, runs its node, appends its StepResult and
+// commits it. check, when not nil, fails a node whose keys do not fit its
+// place. On failure it sets r.res.Err and returns false; when resolution
+// fails the node is never called, and the values a failing node returned are
+// dropped, never published. A step an earlier attempt recorded is taken as it
+// was, without running its node.
+func (r *run) step(ctx context.Context, s workflows.Step, check func(node.Values) error) (node.Values, bool) {
+	if done, ok := r.done[s.ID]; ok {
+		// Checked again, so a row written by other code than commit can
+		// never make branch read a condition without a boolean.
+		if done.Err == nil && check != nil {
+			if err := check(done.Keys); err != nil {
+				done.Keys, done.Err = nil, err
+			}
+		}
+		return r.end(done)
+	}
 	if err := ctx.Err(); err != nil {
 		r.res.Err = fmt.Errorf("before step %q: %w", s.ID, err)
 		return nil, false
@@ -222,16 +277,46 @@ func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
 			err = fmt.Errorf("%w: %v", ErrKeysNotJSON, jsonErr)
 		}
 	}
+	if err == nil && check != nil {
+		err = check(keys)
+	}
 	if err != nil {
 		keys = nil // a failing node publishes nothing, whatever it returned
 	}
-	r.res.Steps = append(r.res.Steps, StepResult{ID: s.ID, Type: s.Type, Params: params, Keys: keys, Err: err})
-	if err != nil {
-		r.res.Err = fmt.Errorf("step %q: %w", s.ID, err)
+	st := StepResult{ID: s.ID, Type: s.Type, Params: params, Keys: keys, Err: err}
+	// A node that failed because the context was cancelled (the stop of the
+	// worker) was cut, not failed: it stays unrecorded, so a later attempt
+	// runs it again. A deadline is a failure like any other.
+	if (err == nil || !errors.Is(ctx.Err(), context.Canceled)) && !r.commit(ctx, st) {
+		r.res.Steps = append(r.res.Steps, st)
 		return nil, false
 	}
-	r.published[s.ID] = keys
-	return keys, true
+	return r.end(st)
+}
+
+// end appends st, a step that ended, to the result and publishes its keys.
+// A failed st ends the run with its error.
+func (r *run) end(st StepResult) (node.Values, bool) {
+	r.res.Steps = append(r.res.Steps, st)
+	if st.Err != nil {
+		r.res.Err = fmt.Errorf("step %q: %w", st.ID, st.Err)
+		return nil, false
+	}
+	r.published[st.ID] = st.Keys
+	return st.Keys, true
+}
+
+// commit hands st to Record, at the position it takes next in the result. On
+// an error it sets r.res.Err and returns false.
+func (r *run) commit(ctx context.Context, st StepResult) bool {
+	if r.record == nil {
+		return true
+	}
+	if err := r.record(ctx, len(r.res.Steps), st); err != nil {
+		r.res.Err = fmt.Errorf("step %q: %w: %w", st.ID, ErrNotRecorded, err)
+		return false
+	}
+	return true
 }
 
 func (r *run) execute(ctx context.Context, n node.Node, params node.Values) (node.Values, error) {

@@ -525,7 +525,7 @@ type Run struct {
 	// Status `queued` once the trigger fired and the run is recorded, `running` while the worker executes it, then `succeeded` or `failed`.
 	Status RunStatus `json:"status"`
 
-	// Steps The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Empty until the run is finished.
+	// Steps The steps the run executed, in the order it executed them: the trigger first, then each node that ran, the failing one included. A step that never ran is absent: the steps after a failing one, and those of the branch the condition did not take. Each step is listed as soon as it ends, so a run still running shows the steps it finished.
 	Steps []RunStep `json:"steps"`
 
 	// TriggerData The values the trigger published, by key, which the run reads as `{{ trigger.<key> }}`.
