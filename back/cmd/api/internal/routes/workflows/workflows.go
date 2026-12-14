@@ -218,7 +218,8 @@ func (h Handler) source(ctx context.Context, trigger workflows.Step) (*workflows
 		slog.WarnContext(ctx, "checking what a workflow watches", "service", service, "err", err)
 		return nil, problem.New(http.StatusBadGateway, api.CodeServiceUnavailable, service+" did not answer the check; try again later.")
 	}
-	return &workflows.Source{Service: service, Watch: watch}, nil
+	_, polled := n.(node.Poller)
+	return &workflows.Source{Service: service, Watch: watch, Polled: polled}, nil
 }
 
 // checkWorkflow answers 422 with the rules the workflow breaks, before the

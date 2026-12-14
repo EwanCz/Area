@@ -73,6 +73,10 @@ var ErrChanged = errors.New("the workflow changed since it was checked")
 type Source struct {
 	Service string
 	node.Watch
+	// Polled is true for a trigger found by polling (node.Poller): enabling
+	// the workflow then creates the cursor of its key, which the poll reads
+	// from, so no email older than this moment starts the workflow.
+	Polled bool
 }
 
 // watchRow is the row of workflow_watches of one enabled workflow.
@@ -154,12 +158,36 @@ func setWatch(tx *gorm.DB, id uuid.UUID, src *Source) error {
 	if err := tx.Where("workflow_id = ?", id).Delete(&watchRow{}).Error; err != nil {
 		return fmt.Errorf("deleting what a workflow watched: %w", err)
 	}
-	if src == nil {
-		return nil
+	if src != nil {
+		if err := recordWatch(tx, id, *src); err != nil {
+			return err
+		}
 	}
+	// The cursor of a key no workflow watches any more goes with the last one.
+	err := tx.Exec(`DELETE FROM poll_cursors c WHERE NOT EXISTS (
+		SELECT 1 FROM workflow_watches w WHERE w.service = c.service AND w.subscription = c.subscription)`).Error
+	if err != nil {
+		return fmt.Errorf("deleting the cursors nothing watches: %w", err)
+	}
+	return nil
+}
+
+// recordWatch records src as what the workflow id watches, and creates the
+// cursor of its key when the trigger is polled.
+func recordWatch(tx *gorm.DB, id uuid.UUID, src Source) error {
 	row := watchRow{WorkflowID: id, Service: src.Service, Subscription: src.Subscription, Resource: src.Resource}
 	if err := tx.Create(&row).Error; err != nil {
 		return fmt.Errorf("recording what a workflow watches: %w", err)
+	}
+	if !src.Polled {
+		return nil
+	}
+	// A key another workflow already watches keeps its cursor: the poll reads
+	// from where it stands.
+	err := tx.Exec("INSERT INTO poll_cursors (service, subscription, since) VALUES (?, ?, now()) ON CONFLICT DO NOTHING",
+		src.Service, src.Subscription).Error
+	if err != nil {
+		return fmt.Errorf("creating the cursor of a poll: %w", err)
 	}
 	return nil
 }
@@ -180,6 +208,31 @@ func (s *Store) Watching(ctx context.Context, service, resource, triggerType str
 		Order("workflows.created_at, workflows.id").Find(&list).Error
 	if err != nil {
 		return nil, fmt.Errorf("listing the workflows that watch a resource: %w", err)
+	}
+	return list, nil
+}
+
+// maxKeyOwners bounds how many workflows WatchingKey returns.
+const maxKeyOwners = 20
+
+// Watched is an enabled workflow with the resource its watch recorded.
+type Watched struct {
+	Workflow `gorm:"embedded"`
+	Resource string
+}
+
+// WatchingKey returns the enabled workflows that watch the key subscription of
+// service, the oldest first and at most maxKeyOwners (20), for the poll of that
+// key: each one holds the parameters of the trigger and the user whose token
+// can be tried, and the resource it recorded.
+func (s *Store) WatchingKey(ctx context.Context, service, subscription string) ([]Watched, error) {
+	var list []Watched
+	err := s.db.WithContext(ctx).Model(&Workflow{}).Select("workflows.*, s.resource").
+		Joins("JOIN workflow_watches s ON s.workflow_id = workflows.id").
+		Where("workflows.enabled AND s.service = ? AND s.subscription = ?", service, subscription).
+		Order("workflows.created_at, workflows.id").Limit(maxKeyOwners).Find(&list).Error
+	if err != nil {
+		return nil, fmt.Errorf("listing the workflows that watch a key: %w", err)
 	}
 	return list, nil
 }

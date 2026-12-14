@@ -56,12 +56,45 @@ func NewStore(db *gorm.DB) (*Store, error) {
 // without the other. It reports false, without an error, when the same
 // occurrence is already stored: nothing is written or queued then.
 func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
-	created, err := s.queue.CreateOnce(ctx, s.db, e, []string{"service", "subscription", "provider_id"},
-		func() river.JobArgs { return ProcessArgs{EventID: e.ID} })
+	created, err := s.createOnce(ctx, s.db, e)
 	if err != nil {
 		return false, fmt.Errorf("saving an event: %w", err)
 	}
 	return created, nil
+}
+
+// SaveAll stores each event of list and queues its job, then runs after in the
+// same transaction: either everything is written, or nothing is. It returns
+// how many events were new; one already stored (the same service, subscription
+// and provider id) writes and queues nothing, as for Save. A poll uses after to
+// move its cursor, so the cursor never passes an event that was not stored.
+func (s *Store) SaveAll(ctx context.Context, list []*Event, after func(tx *gorm.DB) error) (int, error) {
+	created := 0
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, e := range list {
+			ok, err := s.createOnce(ctx, tx, e)
+			if err != nil {
+				return err
+			}
+			if ok {
+				created++
+			}
+		}
+		if after != nil {
+			return after(tx)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("saving the events of a poll: %w", err)
+	}
+	return created, nil
+}
+
+// createOnce stores e and queues its job in db, as Save does.
+func (s *Store) createOnce(ctx context.Context, db *gorm.DB, e *Event) (bool, error) {
+	return s.queue.CreateOnce(ctx, db, e, []string{"service", "subscription", "provider_id"},
+		func() river.JobArgs { return ProcessArgs{EventID: e.ID} })
 }
 
 // ErrNotFound is returned for an event that is not stored, such as one deleted
