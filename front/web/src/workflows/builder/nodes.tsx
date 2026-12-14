@@ -42,7 +42,8 @@ export function StepNode({ data: { step, spot } }: Props<'step'>) {
   return (
     <div
       className={cn(
-        'nodrag flex h-full flex-col justify-between rounded-lg border bg-card px-3 py-2 text-card-foreground shadow-xs',
+        // React Flow skips nopan on non-draggable nodes; without it, pressing a button pans the canvas.
+        'nodrag nopan flex h-full flex-col justify-between rounded-lg border bg-card px-3 py-2 text-card-foreground shadow-xs',
         isSelected && 'border-2 border-primary ring-3 ring-ring/15',
         refused > 0 && 'border-2 border-destructive',
       )}
@@ -89,7 +90,7 @@ export function InsertNode({ data: { place, index } }: Props<'insert'>) {
       <button
         type="button"
         aria-label={t('builder.insertHere', { context: branchOf(place) })}
-        className="nodrag flex size-7 items-center justify-center rounded-full border border-input bg-background hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="nodrag nopan flex size-7 items-center justify-center rounded-full border border-input bg-background hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <PlusIcon className="size-4" />
       </button>
@@ -98,7 +99,7 @@ export function InsertNode({ data: { place, index } }: Props<'insert'>) {
 }
 
 const dashed =
-  'nodrag flex h-full w-full items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-input bg-background text-sm font-medium hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
+  'nodrag nopan flex h-full w-full items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-input bg-background text-sm font-medium hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
 
 /** The button after the last step of a list. */
 export function AppendNode({ data: { place, index } }: Props<'append'>) {
