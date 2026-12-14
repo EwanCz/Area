@@ -1085,7 +1085,8 @@ components:
           description: >-
             The steps the run executed, in the order it executed them: the trigger first, then each node that
             ran, the failing one included. A step that never ran is absent: the steps after a failing one, and
-            those of the branch the condition did not take. Empty until the run is finished.
+            those of the branch the condition did not take. Each step is listed as soon as it ends, so a run
+            still running shows the steps it finished.
           items:
             $ref: "#/components/schemas/RunStep"
         error:

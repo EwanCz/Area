@@ -204,11 +204,55 @@ func (s *Store) Start(ctx context.Context, id uuid.UUID) (Run, error) {
 	return Run{}, ErrEnded
 }
 
+// RecordStep commits st, the step at position of the run id, in a
+// transaction of its own, as soon as the step ended: a job run again after a
+// stop or a crash resumes from what is recorded (ADR 0003). A step already
+// recorded keeps its row. U+0000 and invalid UTF-8 are replaced as Finish
+// does.
+func (s *Store) RecordStep(ctx context.Context, id uuid.UUID, position int, st engine.StepResult) error {
+	step, err := stepOf(id, position, st)
+	if err != nil {
+		return fmt.Errorf("recording a step: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&step).Error; err != nil {
+		return fmt.Errorf("recording a step: %w", err)
+	}
+	return nil
+}
+
+// RecordedSteps returns the steps recorded for the run id, in the order it
+// executed them, as the engine resumes from them; none for a run that
+// recorded no step.
+func (s *Store) RecordedSteps(ctx context.Context, id uuid.UUID) ([]engine.StepResult, error) {
+	rows, err := s.steps(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	done := make([]engine.StepResult, len(rows))
+	for i, row := range rows {
+		done[i] = engine.StepResult{ID: row.ID, Type: row.Type}
+		if row.Params != nil {
+			done[i].Params = *row.Params
+		}
+		if row.Keys != nil {
+			done[i].Keys = *row.Keys
+		}
+		if row.Status == StatusFailed {
+			done[i].Err = errors.New("the step failed") // a failed row always holds its error
+			if row.Error != nil {
+				done[i].Err = errors.New(*row.Error)
+			}
+		}
+	}
+	return done, nil
+}
+
 // Finish records how the run id ended: its status and its error, and one
-// row of run_steps per step it executed, in one transaction. A run that
-// already ended is left as it is and no step is written, so a job run twice
-// cannot change what the first end recorded. A step already recorded keeps its
-// row. It returns ErrNotFound for a run that does not exist.
+// row of run_steps per step it executed that RecordStep did not already
+// record, in one transaction. A run that already ended is left as it is and
+// no step is written, so a job run twice cannot change what the first end
+// recorded. A step already recorded keeps its row. It returns ErrNotFound for
+// a run that does not exist.
 //
 // What a node published or answered may come from a third party: the
 // character U+0000 and invalid UTF-8, which PostgreSQL refuses, are replaced

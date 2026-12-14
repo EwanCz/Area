@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -8,7 +9,27 @@ import (
 	"github.com/EwanCz/Area/back/internal/maintest"
 )
 
-func TestMain(m *testing.M) { maintest.Run(m, main) }
+// The child process runs main, or the worker of the kill test when that test
+// names its folder of calls.
+func TestMain(m *testing.M) {
+	maintest.Run(m, func() {
+		if dir := os.Getenv(envCallsDir); dir != "" {
+			killableWorker(dir)
+			return
+		}
+		main()
+	})
+}
+
+func TestWorkerRefusesToStartWithARescueNotLongerThanTheJobTimeout(t *testing.T) {
+	// The default timeout is 5m: an equal rescue would take a job back from a
+	// worker that may still be running it.
+	res := maintest.Exit(t, "WORKER_RESCUE_AFTER=5m")
+	if res.ExitCode != 1 || !strings.Contains(res.Output, "WORKER_RESCUE_AFTER (5m0s) must be longer than WORKER_JOB_TIMEOUT (5m0s)") ||
+		strings.Contains(res.Output, "worker started") {
+		t.Fatalf("exit code %d, want 1 naming WORKER_RESCUE_AFTER; output:\n%s", res.ExitCode, res.Output)
+	}
+}
 
 func TestWorkerRefusesToStartWithoutDatabaseURL(t *testing.T) {
 	res := maintest.Exit(t)
