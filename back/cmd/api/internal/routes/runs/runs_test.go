@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/internal/engine"
 )
 
 const (
@@ -14,23 +15,30 @@ const (
 )
 
 // wantRun is the run of apitest.BobWithARun as back/openapi.yaml shows it: a
-// queued run has no error member.
+// queued run has no error, no start nor end time, and no step yet.
 var wantRun = map[string]any{
 	"id":          apitest.StoredRunID,
 	"workflowId":  apitest.StoredWorkflowID,
 	"status":      "queued",
 	"triggerData": apitest.RunTriggerData,
+	"steps":       []any{},
 }
 
 // withoutCreatedAt decodes a run and checks then drops its creation time,
 // which the database sets.
 func withoutCreatedAt(t *testing.T, run map[string]any) map[string]any {
 	t.Helper()
-	if s, _ := run["createdAt"].(string); s == "" {
-		t.Errorf("createdAt = %v, want a date-time", run["createdAt"])
-	}
+	wantDateTime(t, run, "createdAt")
 	delete(run, "createdAt")
 	return run
+}
+
+// wantDateTime checks that the member key of run is a date-time.
+func wantDateTime(t *testing.T, run map[string]any, key string) {
+	t.Helper()
+	if s, _ := run[key].(string); s == "" {
+		t.Errorf("%s = %v, want a date-time", key, run[key])
+	}
 }
 
 func TestGetRunShowsTheRunOfTheUser(t *testing.T) {
@@ -105,5 +113,49 @@ func TestListWorkflowRunsRefusesAPageOutOfItsBounds(t *testing.T) {
 		if rec := apitest.Send(t, h, http.MethodGet, workflowRunsPath+query, "", nil); rec.Code != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200; body %s", query, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestAnEndedRunShowsTheStepsItExecuted(t *testing.T) {
+	t.Parallel()
+	wantTrigger := map[string]any{"id": "trigger", "type": "fake.opened", "status": "succeeded", "keys": map[string]any{"author": "octocat"}}
+	wantSent := map[string]any{"id": "node_1", "type": "fake.send", "status": "succeeded", "params": map[string]any{"to": "octocat"}, "keys": map[string]any{"id": "42"}}
+	succeeded := engine.Result{Status: engine.StatusSucceeded, Steps: apitest.FailedRun.Steps[:2]}
+	cases := []struct {
+		name      string
+		result    engine.Result
+		wantError any
+		wantSteps []any
+	}{
+		{name: "succeeded", result: succeeded, wantSteps: []any{wantTrigger, wantSent}},
+		{
+			name:      "failed at its second node",
+			result:    apitest.FailedRun,
+			wantError: `step "node_2": boom`,
+			wantSteps: []any{wantTrigger, wantSent, map[string]any{
+				"id": "node_2", "type": "fake.send", "status": "failed", "params": map[string]any{"to": "eve"}, "error": "boom",
+			}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := apitest.NewWorkflowsServer(t)
+			bob := s.BobWithARun()
+			s.FinishRun(c.result)
+
+			list := apitest.Decode[struct{ Items []map[string]any }](t, apitest.Send(t, bob, http.MethodGet, workflowRunsPath, "", nil).Body.String())
+			one := apitest.Decode[map[string]any](t, apitest.Send(t, bob, http.MethodGet, runPath, "", nil).Body.String())
+			for route, run := range map[string]map[string]any{"list": list.Items[0], "run": one} {
+				if !reflect.DeepEqual(run["steps"], c.wantSteps) {
+					t.Errorf("%s: steps = %v, want %v", route, run["steps"], c.wantSteps)
+				}
+				if run["error"] != c.wantError {
+					t.Errorf("%s: error = %v, want %v", route, run["error"], c.wantError)
+				}
+				wantDateTime(t, run, "startedAt")
+				wantDateTime(t, run, "finishedAt")
+			}
+		})
 	}
 }

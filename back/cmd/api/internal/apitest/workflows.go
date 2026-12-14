@@ -1,16 +1,20 @@
 package apitest
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	server "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/engine"
+	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
@@ -172,4 +176,25 @@ func (s *WorkflowsServer) BobWithARun() http.Handler {
 	}
 	s.Exec("UPDATE runs SET id = ? WHERE id = ?", StoredRunID, r.ID)
 	return h
+}
+
+// FailedRun is a run of ValidWorkflow that failed at its second node: its
+// trigger, node_1 that succeeded, then node_2 that failed.
+var FailedRun = engine.Result{Status: engine.StatusFailed, Err: errors.New(`step "node_2": boom`), Steps: []engine.StepResult{
+	{ID: "trigger", Type: "fake.opened", Keys: node.Values{"author": "octocat"}},
+	{ID: "node_1", Type: "fake.send", Params: node.Values{"to": "octocat"}, Keys: node.Values{"id": "42"}},
+	{ID: "node_2", Type: "fake.send", Params: node.Values{"to": "eve"}, Err: errors.New("boom")},
+}}
+
+// FinishRun ends the run StoredRunID with res, as the worker ends a run it
+// executed.
+func (s *WorkflowsServer) FinishRun(res engine.Result) {
+	s.t.Helper()
+	id := uuid.MustParse(StoredRunID)
+	if _, err := s.runs.Start(s.t.Context(), id); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.runs.Finish(s.t.Context(), id, res); err != nil {
+		s.t.Fatal(err)
+	}
 }

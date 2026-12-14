@@ -10,6 +10,7 @@ import (
 	server "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/engine"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 )
 
@@ -316,6 +317,45 @@ func TestAWorkflowNothingBlocksAnswersAnEmptyArray(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"blockedBy":[]`) {
 		t.Errorf("body %s, want \"blockedBy\":[]", rec.Body)
 	}
+}
+
+func TestEveryRouteShowsTheNewestRunOfAWorkflow(t *testing.T) {
+	t.Parallel()
+	s := apitest.NewWorkflowsServer(t)
+	bob := s.BobWithARun()
+	path := apitest.WorkflowsPath + "/" + apitest.StoredWorkflowID
+	never := create(t, bob) // a workflow that never ran shows no lastRun
+	if never.LastRun != nil {
+		t.Errorf("POST answers lastRun %+v, want none", *never.LastRun)
+	}
+
+	check := func(route string, w api.Workflow, status api.RunStatus) {
+		t.Helper()
+		if w.LastRun == nil || w.LastRun.Id.String() != apitest.StoredRunID || w.LastRun.Status != status || w.LastRun.CreatedAt.IsZero() {
+			t.Errorf("%s answers lastRun %+v, want the run %s, %s", route, w.LastRun, apitest.StoredRunID, status)
+		}
+	}
+	routes := func(status api.RunStatus) {
+		t.Helper()
+		page := apitest.Decode[api.WorkflowPage](t, apitest.Send(t, bob, http.MethodGet, apitest.WorkflowsPath, "", nil).Body.String())
+		for _, w := range page.Items {
+			if w.Id != never.Id {
+				check("GET list", w, status)
+			} else if w.LastRun != nil {
+				t.Errorf("GET list: lastRun of the workflow that never ran = %+v, want none", *w.LastRun)
+			}
+		}
+		for _, c := range []struct{ method, body string }{
+			{http.MethodGet, ""},
+			{http.MethodPut, apitest.ValidWorkflow},
+			{http.MethodPatch, `{"enabled":true}`},
+		} {
+			check(c.method, apitest.Decode[api.Workflow](t, apitest.Send(t, bob, c.method, path, c.body, nil).Body.String()), status)
+		}
+	}
+	routes(api.Queued)
+	s.FinishRun(engine.Result{Status: engine.StatusFailed})
+	routes(api.Failed)
 }
 
 // A client that gets a 500 sends its request again: nothing must have been

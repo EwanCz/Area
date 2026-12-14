@@ -293,10 +293,23 @@ var documentedCases = []contractCase{
 	sessionCase("the runs while the database fails", http.MethodGet, storedWorkflowRuns, "", failingDatabase, http.StatusInternalServerError),
 
 	sessionCase("a run of the user", http.MethodGet, storedRun, "", apitest.BobWithARun, http.StatusOK),
+	sessionCase("a run that failed at a node", http.MethodGet, storedRun, "", bobWithAFailedRun, http.StatusOK),
+	sessionCase("the runs of a workflow, one failed", http.MethodGet, storedWorkflowRuns, "", bobWithAFailedRun, http.StatusOK),
+	sessionCase("the workflows of a user, one ran", http.MethodGet, apitest.WorkflowsPath, "", bobWithAFailedRun, http.StatusOK),
+	sessionCase("a workflow that ran", http.MethodGet, storedWorkflow, "", bobWithAFailedRun, http.StatusOK),
 	refusedCase("a run id that is not a UUID", http.MethodGet, routes.BasePath+"/runs/not-a-uuid", "", apitest.NoDatabase),
 	sessionCase("a run without a session", http.MethodGet, storedRun, "", apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("a run the user does not have", http.MethodGet, storedRun, "", apitest.BobWithAWorkflow, http.StatusNotFound),
 	sessionCase("a run while the database fails", http.MethodGet, storedRun, "", failingDatabase, http.StatusInternalServerError),
+}
+
+// bobWithAFailedRun serves bob, logged in, whose run StoredRunID failed at
+// its second node: its answer holds every member of a run and of its steps.
+func bobWithAFailedRun(t *testing.T) http.Handler {
+	s := apitest.NewWorkflowsServer(t)
+	h := s.BobWithARun()
+	s.FinishRun(apitest.FailedRun)
+	return h
 }
 
 // bobWithABrokenConnection serves bob, logged in, whose connection to the

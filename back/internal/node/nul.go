@@ -25,3 +25,29 @@ func HasNUL(v any) bool {
 	}
 	return false
 }
+
+// WithoutNUL returns v, a value as encoding/json decodes it, with every
+// character U+0000 of its strings and keys replaced by U+FFFD. It is for text a
+// third party sent that must be kept anyway, such as what a node published: a
+// check would lose it, and storing it as is would fail.
+func WithoutNUL(v any) any {
+	switch v := v.(type) {
+	case string:
+		return strings.ReplaceAll(v, "\x00", "�")
+	case Values:
+		return Values(WithoutNUL(map[string]any(v)).(map[string]any))
+	case map[string]any:
+		clean := make(map[string]any, len(v))
+		for k, e := range v {
+			clean[WithoutNUL(k).(string)] = WithoutNUL(e)
+		}
+		return clean
+	case []any:
+		clean := make([]any, len(v))
+		for i, e := range v {
+			clean[i] = WithoutNUL(e)
+		}
+		return clean
+	}
+	return v
+}
