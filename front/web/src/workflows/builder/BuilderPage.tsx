@@ -26,15 +26,21 @@ import { Refusal } from './Refusal'
 import { draftFor, forgetDraft } from './savedDraft'
 import { StepPanel } from './StepPanel'
 
-/** Drops what the server refused in what the user just changed: it no longer holds. */
-const settled = (refused: ProblemField[], action: Action): ProblemField[] => {
+const idsOf = (draft: Draft) => new Set(walk(draft).map((l) => l.step.id))
+
+/** Drops what the server refused in what the user just changed in `draft`: it no longer holds. */
+const settled = (refused: ProblemField[], action: Action, draft: Draft): ProblemField[] => {
   switch (action.type) {
     case 'rename':
       return refused.filter((f) => f.step !== undefined || f.field !== 'name')
     case 'setParam':
       return refused.filter((f) => f.step !== action.id || f.field !== action.name)
-    case 'remove':
-      return refused.filter((f) => f.step !== action.id)
+    case 'remove': {
+      // A condition goes with its branches: every step that leaves the draft.
+      const left = idsOf(reduce(draft, action))
+      const gone = [...idsOf(draft)].filter((id) => !left.has(id))
+      return refused.filter((f) => f.step === undefined || !gone.includes(f.step))
+    }
     default:
       return refused
   }
@@ -117,7 +123,7 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
 
   const builder = useMemo<Builder>(() => {
     const dispatch = (action: Action) => {
-      setRefused((current) => settled(current, action))
+      setRefused((current) => settled(current, action, draft))
       dispatchDraft(action)
     }
     return {
@@ -185,7 +191,7 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
     }
   }
 
-  const steps = new Set(walk(draft).map((l) => l.step.id))
+  const steps = idsOf(draft)
   const nameRefused = refused.filter((f) => f.step === undefined && f.field === 'name')
   // What names no step of the draft, nor the name, is about the whole workflow.
   const general = refused.filter((f) => !(f.step !== undefined && steps.has(f.step)) && !nameRefused.includes(f))

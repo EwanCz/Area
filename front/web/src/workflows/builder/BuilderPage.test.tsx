@@ -267,6 +267,28 @@ describe('BuilderPage', () => {
     expect(requestsOf(server).filter((r) => r === 'POST /api/workflows')).toHaveLength(1)
   })
 
+  it('forgets what the server refused in the steps removed with their condition', async () => {
+    const user = userEvent.setup()
+    builder({
+      'POST /api/workflows': () =>
+        problem(422, 'workflow.invalid', { errors: [{ step: 'node_2', field: 'to', detail: 'is required' }] }),
+    })
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Add a step')
+    await choose(user, 'Condition')
+    await press(user, 'Add a reaction if true')
+    await choose(user, 'Send an email')
+    await press(user, 'Save')
+    expect(await screen.findByText('1 error')).toBeInTheDocument()
+
+    await press(user, 'Remove Condition')
+    expect(screen.queryByRole('button', { name: 'Send an email' })).not.toBeInTheDocument()
+    expect(screen.queryByText('is required')).not.toBeInTheDocument()
+    expect(screen.queryByText('The server refuses the workflow.')).not.toBeInTheDocument()
+  })
+
   it('announces a refusal that only names parameters, where a screen reader hears it', async () => {
     const user = userEvent.setup()
     builder({
