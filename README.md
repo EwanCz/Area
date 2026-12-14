@@ -85,7 +85,7 @@ The addresses it results in:
 |---|---|
 | The HTTP API | `http://localhost:8080`, every route under `/api`: `http://localhost:8080/api/health`. From this machine only (Compose binds `127.0.0.1`); `API_PORT` in `.env` changes the port |
 | The web client | `http://localhost:5173`, from this machine only; `WEB_PORT` in `.env` changes the port: see [The web client](#the-web-client) |
-| The browsable API interface | `http://localhost:8080/docs/` (Swagger UI), on the API's own port: on the web client's address, `/docs/` shows the client's page, not Swagger UI. See [The public API](#the-public-api) |
+| The browsable API interface | `http://localhost:5173/docs/` (Swagger UI, proxied to the API; also at `http://localhost:8080/docs/`). See [The public API](#the-public-api) |
 | The API description | `http://localhost:8080/api/openapi.yaml` |
 
 ### What the stack runs

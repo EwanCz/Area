@@ -219,11 +219,13 @@ jobs:
         run: docker compose --env-file "$RUNNER_TEMP/stack.env" build
       - name: The stack starts and the web client reaches the API
         # --wait has waited for the healthcheck of every service, web's page included. The
-        # answer of /api/health through the web address comes from the API, not from the
-        # client's own page: that is the proxy of front/web/nginx.conf.
+        # answer of /api/health and /docs/ through the web address comes from the API, not
+        # from the client's own page: that is the proxy of front/web/nginx.conf.
         run: |
           docker compose --env-file "$RUNNER_TEMP/stack.env" up -d --wait --wait-timeout 180
           test "$(curl -fsS http://127.0.0.1:5173/api/health)" = '{"status":"pass"}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5173/docs)" = "307"
+          curl -fsS http://127.0.0.1:5173/docs/ | grep -q '"/api/openapi.yaml"'
       - name: The logs of the stack
         if: failure()
         run: docker compose --env-file "$RUNNER_TEMP/stack.env" logs --no-color
