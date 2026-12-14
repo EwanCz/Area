@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -27,14 +31,55 @@ type labelled struct{ nodetest.Fake }
 
 func (labelled) Matches(params, data node.Values) bool { return params["label"] == data["label"] }
 
+// guarded is the trigger vault.trig, a node.Rechecker: Recheck asks for the
+// owner's token, as a connector does before calling its service, then
+// answers what answers holds for that token (nil when absent). It records the
+// watches it was given once it had a token.
+type guarded struct {
+	nodetest.Fake
+	mu      sync.Mutex
+	answers map[string]error
+	seen    []recheckCall
+}
+
+type recheckCall struct {
+	token string
+	watch node.Watch
+}
+
+func (g *guarded) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
+	token, err := in.Token(ctx)
+	if err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.seen = append(g.seen, recheckCall{token, w})
+	return g.answers[token]
+}
+
+// answer sets what Recheck answers for token.
+func (g *guarded) answer(token string, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.answers[token] = err
+}
+
+func (g *guarded) calls() []recheckCall {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.seen)
+}
+
 // watcher creates a workflow of user whose trigger has the type typ and
 // params, followed by fake.ok, and enables it watching resource of the
-// service "fake" (nothing for an empty resource).
+// trigger's service (nothing for an empty resource).
 func (f fixture) watcher(t *testing.T, user uuid.UUID, typ string, params map[string]any, resource string) workflows.Workflow {
 	t.Helper()
 	var src *workflows.Source
 	if resource != "" {
-		src = &workflows.Source{Service: "fake", Watch: node.Watch{Subscription: "inst-1", Resource: resource}}
+		service, _, _ := strings.Cut(typ, ".")
+		src = &workflows.Source{Service: service, Watch: node.Watch{Subscription: "inst-1", Resource: resource}}
 	}
 	w, err := f.worker.workflows.Enable(t.Context(), f.workflow(t, user, typ, params, "fake.ok"), src)
 	if err != nil {
@@ -47,7 +92,8 @@ func (f fixture) watcher(t *testing.T, user uuid.UUID, typ string, params map[st
 // returns its id.
 func (f fixture) event(t *testing.T, typ, resource string, data node.Values) uuid.UUID {
 	t.Helper()
-	e := events.Event{Service: "fake", Subscription: "inst-2", Resource: resource, ProviderID: uuid.NewString(), Type: typ, Data: data}
+	service, _, _ := strings.Cut(typ, ".")
+	e := events.Event{Service: service, Subscription: "inst-2", Resource: resource, ProviderID: uuid.NewString(), Type: typ, Data: data}
 	if _, err := f.process.events.Save(t.Context(), &e); err != nil {
 		t.Fatal(err)
 	}
@@ -237,5 +283,86 @@ func TestTheWorkerTurnsAStoredEventIntoASucceededRun(t *testing.T) {
 	}
 	if r.Status != runs.StatusSucceeded || f.ok.calls.Load() != 1 {
 		t.Errorf("run %s, reaction called %d times; want succeeded, called once", r.Status, f.ok.calls.Load())
+	}
+}
+
+// notVisible is the refusal of a service that says the user may no longer see
+// what the workflow watches.
+var notVisible = fmt.Errorf("%w: %w", node.ErrNotWatchable, node.FieldError{Param: "source", Message: "not visible"})
+
+// The owner's access is checked again on each event, with the owner's token,
+// on what the event concerns: the subscription it came from, which a
+// reinstalled App changes, and its resource.
+func TestEachOwnerIsCheckedAgainWithTheirTokenOnWhatTheEventConcerns(t *testing.T) {
+	f := newFixture(t)
+	f.tokens[f.user] = "tok-bob"
+	w := f.watcher(t, f.user, "vault.trig", nil, "42")
+	id := f.event(t, "vault.trig", "42", node.Values{})
+
+	f.processed(t, id)
+
+	f.wantStarted(t, id, w.ID)
+	want := []recheckCall{{"tok-bob", node.Watch{Subscription: "inst-2", Resource: "42"}}}
+	if got := f.guarded.calls(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Recheck calls = %+v, want %+v", got, want)
+	}
+}
+
+// A user who lost access gets no run; the other workflows of the event are
+// started all the same, and the job succeeds: the service answered.
+func TestAnOwnerWhoLostAccessGetsNoRunAndTheOthersDo(t *testing.T) {
+	f := newFixture(t)
+	alice := dbtest.User(t, f.db, "alice")
+	f.tokens[f.user], f.tokens[alice] = "tok-bob", "tok-alice"
+	lost := f.watcher(t, alice, "vault.trig", nil, "42")
+	kept := f.watcher(t, f.user, "vault.trig", nil, "42")
+	f.guarded.answer("tok-alice", notVisible)
+	id := f.event(t, "vault.trig", "42", node.Values{})
+
+	f.processed(t, id)
+
+	f.wantStarted(t, id, kept.ID)
+	if !strings.Contains(f.logs.String(), "workflow skipped: its user may no longer see what it watches") || !strings.Contains(f.logs.String(), "workflow_id="+lost.ID.String()) {
+		t.Errorf("no log line names the skipped workflow %s:\n%s", lost.ID, f.logs.String())
+	}
+}
+
+// A check the service could not answer, or an owner whose connection is
+// missing, fails the job so River runs it again; the other workflows are
+// started meanwhile, and are neither checked nor started again on the retry.
+func TestACheckThatCouldNotBeDoneRunsTheJobAgainForThatWorkflowOnly(t *testing.T) {
+	cases := map[string]func(f fixture, alice uuid.UUID){
+		"the service fails":         func(f fixture, _ uuid.UUID) { f.guarded.answer("tok-alice", errors.New("the service answered 503")) },
+		"the connection is missing": func(f fixture, alice uuid.UUID) { delete(f.tokens, alice) },
+	}
+	for name, fail := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			alice := dbtest.User(t, f.db, "alice")
+			f.tokens[f.user], f.tokens[alice] = "tok-bob", "tok-alice"
+			failing := f.watcher(t, alice, "vault.trig", nil, "42") // checked first
+			other := f.watcher(t, f.user, "vault.trig", nil, "42")
+			fail(f, alice)
+			id := f.event(t, "vault.trig", "42", node.Values{})
+
+			if err := f.process.Work(t.Context(), job(events.ProcessArgs{EventID: id})); err == nil {
+				t.Fatal("Work = nil, want an error so River runs the job again")
+			}
+			f.wantStarted(t, id, other.ID)
+
+			f.tokens[alice] = "tok-alice"
+			f.guarded.answer("tok-alice", nil)
+			f.processed(t, id)
+			f.wantStarted(t, id, other.ID, failing.ID)
+			var bobs int
+			for _, c := range f.guarded.calls() {
+				if c.token == "tok-bob" {
+					bobs++
+				}
+			}
+			if bobs != 1 {
+				t.Errorf("the workflow already started was checked %d times, want 1", bobs)
+			}
+		})
 	}
 }

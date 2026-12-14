@@ -15,6 +15,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"gorm.io/gorm"
 
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/engine"
@@ -58,6 +59,8 @@ type fixture struct {
 	ok       *counting
 	broken   *counting
 	stopping *counting
+	guarded  *guarded
+	tokens   map[uuid.UUID]string // the token of each user connected to vault
 	user     uuid.UUID
 }
 
@@ -80,7 +83,12 @@ func newFixture(t *testing.T) fixture {
 	trig.Def.Kind, trig.Def.Detection, trig.Def.Params = node.KindAction, node.DetectionPolling, nil
 	picky := labelled{trig}
 	picky.Def.Type, picky.Def.Params = "fake.picky", []node.Param{{Name: "label", Type: node.TypeString}}
-	reg, err := node.NewRegistry([]node.Service{{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone}}, []node.Node{trig, picky, ok, broken, stopping})
+	guard := &guarded{Fake: trig, answers: map[string]error{}}
+	guard.Def.Type = "vault.trig"
+	reg, err := node.NewRegistry([]node.Service{
+		{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone},
+		{ID: "vault", Name: "Vault", Description: "d", Auth: node.AuthOAuth2},
+	}, []node.Node{trig, picky, guard, ok, broken, stopping})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +99,18 @@ func newFixture(t *testing.T) fixture {
 	out := &maintest.SyncBuffer{}
 	logger := slog.New(slog.NewTextHandler(out, nil))
 	wfs := workflows.NewStore(db)
+	tokens := map[uuid.UUID]string{}
+	tokenOf := func(_ context.Context, user uuid.UUID, service string) (string, error) {
+		if token, ok := tokens[user]; ok && service == "vault" {
+			return token, nil
+		}
+		return "", fmt.Errorf("%s: %w", service, connections.ErrBlocked) // as connections.Tokens answers
+	}
 	return fixture{
-		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping,
+		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping, guarded: guard, tokens: tokens,
 		user:    dbtest.User(t, db, "bob"),
 		worker:  &executeWorker{runs: store, workflows: wfs, engine: &engine.Engine{Registry: reg}, logger: logger},
-		process: &processWorker{events: eventStore, workflows: wfs, runs: store, registry: reg, logger: logger},
+		process: &processWorker{events: eventStore, workflows: wfs, runs: store, registry: reg, tokens: tokenOf, logger: logger},
 	}
 }
 
