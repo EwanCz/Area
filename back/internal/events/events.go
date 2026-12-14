@@ -3,9 +3,11 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,7 +77,15 @@ func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
 // how many events were new; one already stored (the same service, subscription
 // and provider id) writes and queues nothing, as for Save. after lets a poll
 // move its cursor in that transaction.
+//
+// The events are written in the order of their identity, whatever the order of
+// list: two polls that found the same occurrences in opposite orders would
+// otherwise each hold a row the other waits for, and PostgreSQL would abort one
+// of them with a deadlock.
 func (s *Store) SaveAll(ctx context.Context, list []*Event, after func(tx *gorm.DB) error) (int, error) {
+	list = slices.SortedFunc(slices.Values(list), func(a, b *Event) int {
+		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Subscription, b.Subscription), cmp.Compare(a.ProviderID, b.ProviderID))
+	})
 	created := 0
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, e := range list {

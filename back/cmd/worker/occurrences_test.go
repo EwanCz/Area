@@ -25,15 +25,17 @@ func TestOccurrencesReportedTwiceStartEachWorkflowOnce(t *testing.T) {
 	for poll := range 2 { // two polls that read the same three occurrences, in opposite orders
 		wg.Go(func() {
 			<-start
+			var list []*events.Event
 			for i := range ids {
 				id := ids[i]
 				if poll == 1 {
 					id = ids[len(ids)-1-i]
 				}
-				e := events.Event{Service: "fake", Subscription: "inst-2", Resource: "42", ProviderID: id, Type: "fake.trig", Data: node.Values{}}
-				if _, err := f.process.events.Save(t.Context(), &e); err != nil {
-					t.Error(err)
-				}
+				list = append(list, &events.Event{Service: "fake", Subscription: "inst-2", Resource: "42", ProviderID: id, Type: "fake.trig", Data: node.Values{}})
+			}
+			// SaveAll is what a poll calls to store what it found.
+			if _, err := f.process.events.SaveAll(t.Context(), list, nil); err != nil {
+				t.Error(err)
 			}
 		})
 	}

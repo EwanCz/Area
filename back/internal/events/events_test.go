@@ -319,3 +319,34 @@ func TestAnOccurrenceReceivedAfterItsEventWasDeletedIsStoredAgain(t *testing.T) 
 		t.Fatalf("Save after the purge = %v, %v, want true, nil", created, err)
 	}
 }
+
+// Two polls that found the same occurrences in opposite orders must not wait
+// for each other's rows: without a fixed writing order PostgreSQL aborts one
+// of them with a deadlock. 200 events make the crossing certain.
+func TestSaveAllOfTheSameOccurrencesInOppositeOrdersFailsForNeither(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	const n = 200
+	forward := make([]*events.Event, n)
+	backward := make([]*events.Event, n)
+	for i := range n {
+		forward[i] = delivery("42", fmt.Sprintf("message-%03d", i))
+		backward[n-1-i] = delivery("42", fmt.Sprintf("message-%03d", i))
+	}
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for _, list := range [][]*events.Event{forward, backward} {
+		wg.Go(func() {
+			<-start
+			if _, err := store.SaveAll(t.Context(), list, nil); err != nil {
+				t.Errorf("SaveAll: %v", err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	if rows, jobs := counts(t, db); rows != n || jobs != n {
+		t.Fatalf("events = %d, jobs = %d, want %d each: one per occurrence", rows, jobs, n)
+	}
+}
