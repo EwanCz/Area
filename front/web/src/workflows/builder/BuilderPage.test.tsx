@@ -430,6 +430,25 @@ describe('BuilderPage', () => {
     expect(sessionStorage.getItem('area.builder.draft')).toBeNull()
   })
 
+  it('leaves why one service could not connect on its own steps', async () => {
+    const user = userEvent.setup()
+    builder({
+      'GET /api/connections': connectedTo(),
+      'POST /api/connections': () => problem(422, 'connection.service_unknown'),
+    })
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Add a step')
+    await choose(user, 'Send an email')
+    await press(user, 'Connect Gmail')
+    expect(await screen.findByText('This service cannot be connected on this server.')).toBeInTheDocument()
+
+    await press(user, 'A pull request is opened')
+    expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument()
+    expect(screen.queryByText('This service cannot be connected on this server.')).not.toBeInTheDocument()
+  })
+
   it('says why the provider did not connect the service, back in the builder', async () => {
     sessionStorage.setItem(
       'area.builder.draft',

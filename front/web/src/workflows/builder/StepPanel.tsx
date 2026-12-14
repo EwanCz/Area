@@ -199,7 +199,8 @@ export function StepPanel({ headingRef }: { headingRef: Ref<HTMLHeadingElement> 
       <p role="alert" className="text-sm text-destructive empty:hidden">
         <Refusal fields={refused.filter((f) => f.field === undefined || !declared.has(f.field))} prefixKey="builder.errors.step" />
       </p>
-      {found?.service.auth === 'oauth2' && <ConnectionState service={found.service} />}
+      {/* One per service: why one could not connect is not said of another. */}
+      {found?.service.auth === 'oauth2' && <ConnectionState key={found.service.id} service={found.service} />}
       {params.map((param) => (
         <ParamField
           key={`${step.id}:${param.name}`}
