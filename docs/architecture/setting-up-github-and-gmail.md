@@ -89,9 +89,8 @@ Keep `TOKEN_ENCRYPTION_KEY`: with another key, the stored tokens cannot be read,
 From the root of the repository:
 
 ```bash
-docker compose up --build -d --wait     # exits 0 once db and api are healthy
+docker compose up --build -d --wait     # exits 0 once db, api and web are healthy
 curl http://localhost:8080/api/health   # {"status":"pass"}
-cd front/web && npm ci && npm run dev   # ➜  Local:   http://localhost:5173/
 ```
 
 After changing `.env` later, `docker compose up -d` restarts `api` and `worker` with the new values; the web client needs no restart.

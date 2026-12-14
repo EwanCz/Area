@@ -196,11 +196,12 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | web client | an Oxlint finding, a failing Vitest test, a TypeScript or Vite build error | in `front/web/`: `npm run lint`, `npm test`, `npm run build` |
 | web client: generated client | generated files under `front/web/src/api/generated/` that differ from `back/openapi.yaml` | in `front/web/`: `npm run generate && git diff --exit-code -- src/api/generated` |
 | web client: dependencies | a dependency with a `high` or `critical` advisory | in `front/web/`: `npm audit --audit-level=high` |
-| docker stack: Dockerfiles | a hadolint finding | `docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint back/Dockerfile` |
-| docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `sed 's/=$/=placeholder/' .env.example > /tmp/stack.env && docker compose --env-file /tmp/stack.env build` |
+| docker stack: Dockerfiles | a hadolint finding | `git ls-files -z -- '*Dockerfile' \| xargs -0 docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint` |
+| docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `sed -e '/_URL=$/b' -e 's/=$/=placeholder/' -e "s#^TOKEN_ENCRYPTION_KEY=.*#TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)#" .env.example > /tmp/stack.env && docker compose --env-file /tmp/stack.env build` |
+| docker stack: start | a stack that does not become healthy, or a web client that does not reach the API | with the same `/tmp/stack.env`: `docker compose --env-file /tmp/stack.env up -d --wait`, then `curl -fsS http://127.0.0.1:5173/api/health` (`{"status":"pass"}`); `docker compose --env-file /tmp/stack.env down -v` stops it |
 | no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
 
-The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
+The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, `front/web/nginx.conf`, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 
