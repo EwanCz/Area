@@ -106,6 +106,46 @@ func (s *Store) Since(ctx context.Context, key Args) (time.Time, error) {
 	return c.Since, nil
 }
 
+// lock serialises Track and Release of one key until their transaction ends:
+// without it, a Release that does not yet see the workflow a concurrent
+// transaction is enabling would delete the cursor Track relied on.
+func lock(tx *gorm.DB, key Args) error {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key.Service+"/"+key.Subscription).Error; err != nil {
+		return fmt.Errorf("locking a poll cursor: %w", err)
+	}
+	return nil
+}
+
+// Track creates the cursor of key, set to now, in tx, the transaction that
+// records a workflow watching key. A key another workflow already watches
+// keeps its cursor: the poll reads from where it stands.
+func Track(tx *gorm.DB, key Args) error {
+	if err := lock(tx, key); err != nil {
+		return err
+	}
+	err := tx.Exec("INSERT INTO poll_cursors (service, subscription, since) VALUES (?, ?, now()) ON CONFLICT DO NOTHING",
+		key.Service, key.Subscription).Error
+	if err != nil {
+		return fmt.Errorf("creating a poll cursor: %w", err)
+	}
+	return nil
+}
+
+// Release deletes the cursor of key, in tx, unless a workflow still watches it
+// (workflow_watches): it is called once a workflow stopped watching key.
+func Release(tx *gorm.DB, key Args) error {
+	if err := lock(tx, key); err != nil {
+		return err
+	}
+	err := tx.Exec(`DELETE FROM poll_cursors c WHERE c.service = ? AND c.subscription = ? AND NOT EXISTS (
+		SELECT 1 FROM workflow_watches w WHERE w.service = c.service AND w.subscription = c.subscription)`,
+		key.Service, key.Subscription).Error
+	if err != nil {
+		return fmt.Errorf("deleting a poll cursor: %w", err)
+	}
+	return nil
+}
+
 // Advance moves the cursor of key to to, in tx, the transaction that stores
 // what the poll found. A cursor never goes back: a to that is not after it
 // changes nothing.

@@ -190,8 +190,8 @@ func TestAPollStoresWhatItFoundOnceAndMovesTheCursorToItsStartLessFiveMinutes(t 
 		t.Fatalf("events = %+v, want one per message, m1 and m2", got)
 	}
 	e := got[0]
-	if e.Service != "gmx" || e.Subscription != pollKey || e.Resource != pollKey || e.Type != "gmx.polled" || e.Data["subject"] != "subject of m1" {
-		t.Errorf("event %+v, want service gmx, the key as subscription and resource, the trigger's type and its data", e)
+	if e.Service != "gmx" || e.Subscription != pollKey || e.Resource != "resource-of-bob" || e.Type != "gmx.polled" || e.Data["subject"] != "subject of m1" {
+		t.Errorf("event %+v, want service gmx, the key as subscription, the resource the owner recorded, the trigger's type and its data", e)
 	}
 	if _, jobs := f.stored(t); jobs != 2 {
 		t.Errorf("process-event jobs = %d, want 2", jobs)

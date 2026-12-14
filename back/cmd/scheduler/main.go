@@ -6,7 +6,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/database"
+	"github.com/EwanCz/Area/back/internal/envdur"
 	"github.com/EwanCz/Area/back/internal/polls"
 )
 
@@ -24,18 +25,7 @@ const defaultPollPeriod = 60 * time.Second
 // readPollPeriod reads POLL_PERIOD with getenv, as a Go duration ("60s",
 // "2m"); unset, it is defaultPollPeriod. It must be positive.
 func readPollPeriod(getenv func(string) string) (time.Duration, error) {
-	text := getenv("POLL_PERIOD")
-	if text == "" {
-		return defaultPollPeriod, nil
-	}
-	d, err := time.ParseDuration(text)
-	if err != nil {
-		return 0, fmt.Errorf("POLL_PERIOD: %w", err)
-	}
-	if d <= 0 {
-		return 0, fmt.Errorf("POLL_PERIOD: %s is not a positive duration", text)
-	}
-	return d, nil
+	return envdur.Read(getenv, "POLL_PERIOD", defaultPollPeriod)
 }
 
 // queuer is what a tick needs of polls.Store.
@@ -47,25 +37,20 @@ type queuer interface {
 // tick queues the poll of every key that is due. A key whose poll is still
 // waiting or running is left alone by the queue (polls.Args.InsertOpts), so a
 // slow poll never piles up. It queues the others when one fails, and returns
-// how many keys it queued or found already queued, and the first error.
-func tick(ctx context.Context, store queuer, log *slog.Logger) (int, error) {
+// how many it queued or found already queued, and the errors joined.
+func tick(ctx context.Context, store queuer) (int, error) {
 	keys, err := store.Due(ctx)
 	if err != nil {
 		return 0, err
 	}
-	var first error
-	done := 0
+	var failed []error
 	for _, key := range keys {
 		if err := store.Queue(ctx, key); err != nil {
-			log.Warn("could not queue a poll", "service", key.Service, "err", err)
-			if first == nil {
-				first = err
-			}
-			continue
+			slog.Warn("could not queue a poll", "service", key.Service, "err", err)
+			failed = append(failed, err)
 		}
-		done++
 	}
-	return done, first
+	return len(keys) - len(failed), errors.Join(failed...)
 }
 
 func main() {
@@ -92,7 +77,7 @@ func main() {
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
 	for {
-		if n, err := tick(ctx, store, slog.Default()); err != nil {
+		if n, err := tick(ctx, store); err != nil {
 			slog.Error("queueing the polls", "queued", n, "err", err)
 		}
 		select {

@@ -10,3 +10,8 @@ CREATE TABLE poll_cursors (
     since        timestamptz NOT NULL,
     PRIMARY KEY (service, subscription)
 );
+
+-- "The workflows that watch this key", read by each poll and when a workflow
+-- stops watching one: workflow_watches is otherwise looked up by workflow or by
+-- resource.
+CREATE INDEX workflow_watches_subscription_idx ON workflow_watches (service, subscription);

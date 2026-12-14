@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/EwanCz/Area/back/internal/envdur"
 )
 
 const (
@@ -50,16 +52,9 @@ func readTimeouts(getenv func(string) string) (timeouts, error) {
 		name string
 		to   *time.Duration
 	}{{"WORKER_JOB_TIMEOUT", &t.job}, {"WORKER_RESCUE_AFTER", &t.rescueAfter}} {
-		text := getenv(v.name)
-		if text == "" {
-			continue
-		}
-		d, err := time.ParseDuration(text)
+		d, err := envdur.Read(getenv, v.name, *v.to)
 		if err != nil {
-			return timeouts{}, fmt.Errorf("%s: %w", v.name, err)
-		}
-		if d <= 0 {
-			return timeouts{}, fmt.Errorf("%s: %s is not a positive duration", v.name, text)
+			return timeouts{}, err
 		}
 		*v.to = d
 	}

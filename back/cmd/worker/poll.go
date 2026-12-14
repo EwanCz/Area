@@ -80,18 +80,16 @@ func (w *pollWorker) Work(ctx context.Context, job *river.Job[polls.Args]) error
 	ctx, cancel := context.WithTimeout(ctx, pollBudget)
 	defer cancel()
 	started := time.Now()
-	res, triggerType, ok, err := w.pollOne(ctx, owners, key, since, log)
-	if err != nil {
+	found, err := w.pollOne(ctx, owners, key, since, log)
+	if err != nil || found == nil {
 		return err
 	}
-	if !ok {
-		return nil
-	}
+	res := found.PollResult
 
 	list := make([]*events.Event, len(res.Occurrences))
 	for i, o := range res.Occurrences {
-		list[i] = &events.Event{Service: key.Service, Subscription: key.Subscription, Resource: key.Subscription,
-			ProviderID: o.ID, Type: triggerType, Data: o.Data}
+		list[i] = &events.Event{Service: key.Service, Subscription: key.Subscription, Resource: found.resource,
+			ProviderID: o.ID, Type: found.triggerType, Data: o.Data}
 	}
 	var advance func(tx *gorm.DB) error
 	if res.Complete {
@@ -107,11 +105,19 @@ func (w *pollWorker) Work(ctx context.Context, job *river.Job[polls.Args]) error
 	return nil
 }
 
-// pollOne polls with each owner in turn until one can, and returns what the
-// poll found with the type of the trigger. ok is false, with no error, when no
-// owner could poll. An error of the service stops it, since the next owner
-// would meet the same one.
-func (w *pollWorker) pollOne(ctx context.Context, owners []workflows.Watched, key polls.Args, since time.Time, log *slog.Logger) (res node.PollResult, triggerType string, ok bool, err error) {
+// pollFound is what a poll found, with the type of the trigger that found it and
+// the resource its owner recorded when the workflow was enabled, which is what
+// the events must say they concern.
+type pollFound struct {
+	node.PollResult
+	triggerType string
+	resource    string
+}
+
+// pollOne polls with each owner in turn until one can. It returns nil, with no
+// error, when no owner could poll. An error of the service stops it, since the
+// next owner would meet the same one.
+func (w *pollWorker) pollOne(ctx context.Context, owners []workflows.Watched, key polls.Args, since time.Time, log *slog.Logger) (*pollFound, error) {
 	var changed, blocked int
 	for _, owner := range owners {
 		trigger, err := w.registry.Node(owner.Definition.Trigger.Type)
@@ -120,24 +126,22 @@ func (w *pollWorker) pollOne(ctx context.Context, owners []workflows.Watched, ke
 			log.Warn("workflow skipped: its trigger is not one that is polled", "workflow_id", owner.ID, "type", owner.Definition.Trigger.Type)
 			continue
 		}
-		in, err := w.registry.Input(trigger, owner.Definition.Trigger.Params, nil, log, func(ctx context.Context, service string) (string, error) {
-			return w.tokens(ctx, owner.UserID, service)
-		})
+		in, err := triggerInput(w.registry, w.tokens, trigger, owner.Workflow, log)
 		if err != nil {
-			return node.PollResult{}, "", false, fmt.Errorf("building the input of workflow %s: %w", owner.ID, err)
+			return nil, fmt.Errorf("building the input of workflow %s: %w", owner.ID, err)
 		}
 		res, err := poller.Poll(ctx, in, node.Watch{Subscription: key.Subscription, Resource: owner.Resource}, since)
 		switch {
 		case err == nil:
-			return res, owner.Definition.Trigger.Type, true, nil
+			return &pollFound{PollResult: res, triggerType: owner.Definition.Trigger.Type, resource: owner.Resource}, nil
 		case errors.Is(err, node.ErrWatchChanged):
 			changed++
 		case errors.Is(err, connections.ErrBlocked):
 			blocked++
 		default:
-			return node.PollResult{}, "", false, fmt.Errorf("polling: %w", err)
+			return nil, fmt.Errorf("polling: %w", err)
 		}
 	}
 	log.Info("no owner could poll, nothing stored and the cursor stays", "owners", len(owners), "account_changed", changed, "connection_broken", blocked)
-	return node.PollResult{}, "", false, nil
+	return nil, nil
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
@@ -130,5 +131,52 @@ func TestAPollJobIsTriedOnce(t *testing.T) {
 	}
 	if got := dbtest.Count(t, db, "SELECT count(*) FROM river_job WHERE kind = 'poll' AND max_attempts = 1"); got != 1 {
 		t.Errorf("poll jobs with max_attempts = 1: %d, want 1", got)
+	}
+}
+
+func TestReleaseDeletesOnlyTheCursorOfItsKeyAndOnlyWhenNothingWatchesIt(t *testing.T) {
+	t.Parallel()
+	_, db := newStore(t)
+	a, b := polls.Args{Service: "gmail", Subscription: "a"}, polls.Args{Service: "gmail", Subscription: "b"}
+	cursor(t, db, a, noon)
+	cursor(t, db, b, noon)
+	user := dbtest.User(t, db, "owner")
+	w := uuid.New()
+	if err := db.Exec("INSERT INTO workflows (id, user_id, name, definition) VALUES (?, ?, 'w', '{}')", w, user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO workflow_watches (workflow_id, service, subscription, resource) VALUES (?, 'gmail', 'b', 'b')", w).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []polls.Args{a, b} {
+		if err := db.Transaction(func(tx *gorm.DB) error { return polls.Release(tx, key) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var left []string
+	if err := db.Raw("SELECT subscription FROM poll_cursors").Scan(&left).Error; err != nil || !reflect.DeepEqual(left, []string{"b"}) {
+		t.Errorf("cursors left = %v, %v, want [b]: a had no watcher, b still has one", left, err)
+	}
+}
+
+func TestTrackKeepsTheCursorOfAKeyThatIsAlreadyPolled(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	key := polls.Args{Service: "gmail", Subscription: "a"}
+	cursor(t, db, key, noon)
+
+	if err := db.Transaction(func(tx *gorm.DB) error { return polls.Track(tx, key) }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Since(t.Context(), key); err != nil || !got.Equal(noon) {
+		t.Errorf("Since after Track = %v, %v, want %v unchanged", got, err, noon)
+	}
+	other := polls.Args{Service: "gmail", Subscription: "b"}
+	if err := db.Transaction(func(tx *gorm.DB) error { return polls.Track(tx, other) }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Since(t.Context(), other); err != nil || time.Since(got) > time.Minute || time.Since(got) < -time.Minute {
+		t.Errorf("Since of a new key = %v, %v, want about now", got, err)
 	}
 }
