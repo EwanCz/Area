@@ -40,16 +40,16 @@ A problem names the step, the parameter and the reference. Text with single brac
 
 ## Running a workflow
 
-`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing. A run is recorded in the table [`runs`](persistence-model.md#runs) with its `run-workflow` job, but the worker that takes that job and calls `engine.Run` is not written yet.
+`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing itself: `runs.Store.Finish` records a `Result` in [`runs`](persistence-model.md#runs) and [`run_steps`](persistence-model.md#run_steps). A run is recorded with its `run-workflow` job, but the worker that takes that job, calls `engine.Run` and then `Finish` is not written yet.
 
 Before the first node, `Engine.Ready` checks that the user has a working connection to every OAuth2 service the workflow names (`Definition.OAuth2Services`: the trigger, the reactions, the condition and both branches). When one is missing or broken, the run ends `failed` with an error that wraps `connections.ErrBlocked` and names it, `workflow blocked: secure: connection.missing`, and no node runs, not even one before the node that needs the service. Nothing is stored and `enabled` does not change, so the workflow runs again once the user reconnects the service. The engine of the worker (`newEngine`, `back/cmd/worker/engine.go`) sets `Ready` to `connections.Store.Ready`: with a nil `Ready`, nothing is checked.
 
 Every route that answers a workflow says so in `blockedBy`: one entry per service that blocks it, with the reason `connection.missing` or `connection.broken`, and `[]` when none does. It is computed at each request from the connections of the user, by the same `connections.Blocks` as the run, so the two cannot disagree. `TestADisconnectedServiceBlocksEveryWorkflowThatUsesIt` (`back/cmd/api/internal/routes/workflows/workflows_test.go`) follows four workflows through a disconnection, a broken connection and the reconnection.
 
 1. The trigger's data is kept as the keys of the step `trigger`; it is the first entry of `Result.Steps`.
-2. Each reaction runs in order. The registry gives the node's code, which receives its parameters and the user's credentials, and the keys it returns are kept under the step's id (`node_2`). A service with no account (`core`) gets no token; an OAuth2 service gets a function that asks the credential source for the token of the workflow's user, which fails with `ErrNoCredentialSource` when there is none. The source of the worker is `connections.Tokens.Token`, which refreshes an expired token ([life of a connection](persistence-model.md#life-of-a-connection)).
+2. Each reaction runs in order. The registry gives the node's code, which receives its parameters and the user's credentials, and the keys it returns are kept under the step's id (`node_2`). Its entry of `Result.Steps` keeps the parameters it received as `Params` (`TestStepKeysAndParams`), so a run's history shows what each node was asked. A service with no account (`core`) gets no token; an OAuth2 service gets a function that asks the credential source for the token of the workflow's user, which fails with `ErrNoCredentialSource` when there is none. The source of the worker is `connections.Tokens.Token`, which refreshes an expired token ([life of a connection](persistence-model.md#life-of-a-connection)).
 3. At the condition, the engine runs the node and reads the boolean it publishes under `result`: `true` runs `then`, `false` runs `else`, and that branch ends the run. `Result.Branch` says which was taken, even when it is empty, which succeeds.
-4. A node that fails, an unknown node type, a condition that publishes no boolean or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error and no keys, even if its node returned some; the steps after it are absent, so they never ran.
+4. A node that fails, an unknown node type, a condition that publishes no boolean, a node that publishes a value JSON cannot hold (`ErrKeysNotJSON`: a `NaN`, a channel; `TestANodeThatPublishesAValueJSONCannotHoldFails`) or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error, its parameters and no keys, even if its node returned some; the steps after it are absent, so they never ran.
 
 The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with a value is the next piece of work and goes in `(*run).resolve`; the job queue is ENG-ASYNC.
 
@@ -96,3 +96,22 @@ cd back && go test -run Validate -v ./internal/workflows/
 ```
 
 `TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes fifteen broken workflows, each refused with exactly one problem, which names its step when the rule is about one. `TestValidateReferences` accepts eight workflows with valid references and refuses eleven: ten with one problem naming the step, the parameter and the reference, and a reference to a step of unknown type with the unknown type alone.
+
+## When something happens twice, or a value is missing
+
+[ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) decides what happens when an occurrence arrives twice or a job runs twice. Part of it is built: the database refuses a second copy. The rest waits for the worker, which takes no job yet ([Architecture overview](overview.md)).
+
+| Case | What happens | Built |
+|---|---|---|
+| A service sends the same occurrence twice (a retried webhook, a new delivery id for the same body) | stored once: an event is unique on its service, its subscription and the provider's occurrence id (`UNIQUE (service, subscription, provider_id)`) | yes. `TestSaveIgnoresTheSameOccurrence`, and `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` on the webhook route |
+| The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | the constraint, yes (`TestCreateStartsAWorkflowOncePerEvent`); the job itself, not yet |
+| The job that executes a run runs twice | must not repeat a reaction: a reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists | not yet |
+| A step references a key the run does not have at run time | must fail the run before the node is called, never send an empty value (references are replaced, never evaluated) | not yet: the engine hands the parameters over as stored (`resolve` in `back/internal/engine/engine.go`), so a `{{ … }}` reaches the node unchanged. Save-time checks already refuse a reference to an undeclared key (see [References between steps](#references-between-steps)) |
+
+Observe what is built, from `back/`, with a database:
+
+```bash
+TEST_DATABASE_URL=… go test -count=1 -v -run 'TestSaveIgnoresTheSameOccurrence|TestCreateStartsAWorkflowOncePerEvent|TestCreateWithoutEventIsNeverADuplicate' ./internal/events/ ./internal/runs/
+```
+
+Expected: three `--- PASS` lines, then `ok` for each package. `TestCreateWithoutEventIsNeverADuplicate` checks the other side: runs started without an event (by hand) are never refused as copies of one another.

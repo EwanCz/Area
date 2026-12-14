@@ -31,7 +31,7 @@ Each option was tried in a timeboxed spike: one HTTP route, called with `curl`, 
 
 | Criterion | Why it matters here | How it was measured |
 |---|---|---|
-| Security | The server takes untrusted input and holds OAuth2 tokens: the language must not add whole classes of bugs, and dependencies must be auditable | Language properties and the dependency audit tool of each ecosystem, from their documentation; no audit was run in the spikes |
+| Security | The server takes untrusted input, stores passwords and the OAuth2 tokens of the users' services, and runs third-party libraries: the language must not add whole classes of bugs, the framework should give the usual web protections, and dependencies must be verifiable and auditable | Five sub-criteria, each read in the official documentation of the option ([Security, in detail](#security-in-detail)); measured on the chosen stack with `govulncheck` and the Go checksum database. The throwaway spikes were not audited |
 | Fit with the requirements | API replicas, a separate worker, hooks, OpenAPI as the contract | Documentation read; how the spike route was written |
 | Team knowledge and learning curve | Five members, a few weeks, nobody had shipped with any option | Time spent per activity in each spike |
 | Ecosystem and maintenance | Libraries needed: HTTP router, PostgreSQL driver, job queue, OAuth2 client, OpenAPI tooling | Documentation read |
@@ -74,6 +74,41 @@ The time spent reading the docs is not comparable on its own: the Go spike also 
 | Testing and tooling | PHPUnit | xUnit and others | Minitest, RSpec | `go test`, race detector, `go vet` in the toolchain | `cargo test` |
 | Deployment | PHP runtime and a web server in the image | .NET runtime in the image, or ahead-of-time compilation | Ruby runtime in the image | One static binary, small image | One binary, small image; long compile times |
 
+### Security, in detail
+
+Security weighs on three things the server does: it reads input from untrusted clients and from webhooks sent over the internet, it stores secrets (password hashes, and the OAuth2 tokens that act for a user at GitHub or Google), and it runs code written by others (its dependencies). Each row below is one of those risks, and each cell says what the option gives out of the box, from its documentation.
+
+| Sub-criterion | Symfony | .NET | Rails | Go | Rust / Axum |
+|---|---|---|---|---|---|
+| Memory safety | managed (PHP) | managed (CLR) | managed (Ruby) | managed (garbage collector) | ownership checked at compile time, no garbage collector |
+| Password hashing at hand | `PasswordHasher`, whose `auto` mode picks the best algorithm available, "currently bcrypt" ([Symfony docs](https://symfony.com/doc/current/security/passwords.html)) | Identity's `PasswordHasher`, PBKDF2 ([ASP.NET Core docs](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/consumer-apis/password-hashing)) | `has_secure_password`, bcrypt ([Rails API](https://api.rubyonrails.org/classes/ActiveModel/SecurePassword/ClassMethods.html)) | `golang.org/x/crypto/argon2` and `bcrypt`, maintained by the Go team, outside the standard library | crates such as `argon2` (RustCrypto), outside the standard library |
+| Web protections by default | "secure session cookies and CSRF protection are provided by default" ([Symfony security](https://symfony.com/doc/current/security.html)) | antiforgery tokens, built on Data Protection ([ASP.NET Core antiforgery](https://learn.microsoft.com/aspnet/core/security/anti-request-forgery)) | CSRF token in forms; Active Record protects against SQL injection in most uses, string-built conditions excepted ([Rails security guide](https://guides.rubyonrails.org/security.html), [OWASP Rails cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Ruby_on_Rails_Cheat_Sheet.html)) | none set up by default: the standard library offers `http.CrossOriginProtection` (read with `go doc net/http.CrossOriginProtection`), and the rest is the application's choice | none set up by default: middlewares from the Tower ecosystem |
+| Integrity of dependencies | `composer.lock` pins versions | NuGet lock file, opt-in | `Gemfile.lock` pins versions | `go.sum` pins hashes, and since Go 1.13 the `go` command checks every download against a public transparency log, the checksum database `sum.golang.org` ([Go blog](https://go.dev/blog/module-mirror-launch)) | `Cargo.lock` pins versions |
+| Known vulnerabilities in dependencies | `composer audit` | `dotnet list package --vulnerable` | `bundler-audit` | `govulncheck`, which reports only the vulnerabilities in functions the code actually calls ([Go blog](https://go.dev/blog/vuln)); it cannot see calls made through `reflect` ([govulncheck docs](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)) | `cargo audit`, against the RustSec advisory database ([RustSec](https://github.com/RustSec/advisory-db)) |
+
+What it changes in the decision:
+
+- **Security does not rule out an option**: none of them adds the memory bugs of C or C++, and each has a dependency auditor.
+- **Rust is the strongest on memory**, without a garbage collector, but its learning curve was judged too long for this project (spike).
+- **Symfony, Rails and .NET give more web protections out of the box** (CSRF tokens, sessions). Go gives fewer: what it leaves to the application has to be written and tested, and it is in AREA's code today:
+  - passwords are hashed with argon2id (`back/internal/users/password.go`);
+  - the session cookie is `HttpOnly`, `Secure` and `SameSite=Lax` (`back/cmd/api/internal/routes/sessions/sessions.go`);
+  - the OAuth2 tokens are encrypted with AES-GCM before they are stored (`back/internal/connections/cipher.go`, [ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)).
+
+  `http.CrossOriginProtection` is not used yet: the API relies on the `SameSite=Lax` cookie and on JSON request bodies.
+- **Go is the only option that checks every dependency it downloads against a public log** by default, and whose auditor filters by reachability. So a CI failure on a vulnerability means code we call, not a library we merely import.
+
+**Measured on the chosen stack** (2026-12-14, on `main`):
+
+```bash
+cd back && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+# No vulnerabilities found.
+go env GOSUMDB
+# sum.golang.org
+```
+
+The CI runs the same `govulncheck` on every pull request that touches the back end, and once a week on `main` ([ci.md](ci.md)).
+
 ## Practical evidence
 
 Each spike built one HTTP route and called it with `curl`; all five worked within their timebox. The spikes were throwaway code: this page records what they showed, and the code is not kept in the repository.
@@ -90,9 +125,9 @@ Each spike built one HTTP route and called it with `curl`; all five worked withi
 
 1. **The learning curve**: the spike found it easy to understand, with almost no debugging, while Rust was judged too long to master and Symfony and Rails cost most of their timebox in setup.
 2. **The fit with the architecture**: the modular monolith of ADR 0001 is one binary started as API, worker and scheduler, which Go builds as a single static binary, and goroutines run the worker's concurrent jobs without another runtime. ADR 0002 generates the server from `openapi.yaml` with `oapi-codegen`.
-3. **Security and tooling**: static typing, memory managed, and `govulncheck`, `go vet` and the race detector come with the toolchain.
+3. **Security and tooling**: static typing, memory managed, every dependency checked against the checksum database, and `govulncheck`, `go vet` and the race detector come with the toolchain ([Security, in detail](#security-in-detail)).
 
-**What we give up:** .NET was close (static typing, quick start, background services built in), and nobody in the team has shipped Go before either: the spike reached one route, not a worker or an OAuth flow. Go is also more verbose than Rails for plain CRUD.
+**What we give up:** .NET was close (static typing, quick start, background services built in), and nobody in the team has shipped Go before either: the spike reached one route, not a worker or an OAuth flow. Go is also more verbose than Rails for plain CRUD, and it leaves to the application the web protections Symfony, Rails and .NET set up by default (CSRF, password hashing).
 
 ## Consequences
 
@@ -195,3 +230,4 @@ Redoc was the other renderer considered; the team chose Swagger UI on 2026-12-14
 - 2026-12-02 – The server URL of `openapi.yaml` is relative (`/api`) instead of `http://localhost:8080/api`.
 - 2026-12-07 – Link to ADR 0006; GORM is no longer described as proposed.
 - 2026-12-14 – Browsable interface: Swagger UI through `swaggest/swgui`, against a CDN page and a copied `swagger-ui-dist`.
+- 2026-12-14 – Security detailed in five sub-criteria, each from the option's documentation, with a measurement on the chosen stack (after the Plan review: "security must be part of the criteria").

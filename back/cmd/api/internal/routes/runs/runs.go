@@ -57,8 +57,16 @@ func (h Handler) GetRun(ctx context.Context, req api.GetRunRequestObject) (api.G
 // runBody is r as the API shows it: without the id of its user, who is always
 // the caller, nor its event, which clients never read.
 func runBody(r runs.Run) api.Run {
+	steps := make([]api.RunStep, len(r.Steps)) // sent as [], not null
+	for i, st := range r.Steps {
+		steps[i] = api.RunStep{
+			Id: st.ID, Type: st.Type, Status: api.RunStepStatus(st.Status),
+			Params: (*map[string]any)(st.Params), Keys: (*map[string]any)(st.Keys), Error: st.Error,
+		}
+	}
 	return api.Run{
 		Id: r.ID, WorkflowId: r.WorkflowID, Status: api.RunStatus(r.Status),
-		TriggerData: r.TriggerData, Error: r.Error, CreatedAt: r.CreatedAt,
+		TriggerData: r.TriggerData, Steps: steps, Error: r.Error,
+		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
 }
