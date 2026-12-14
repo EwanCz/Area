@@ -14,7 +14,7 @@ The product grows by services: we plan five, and each brings its own actions and
 | Service | Status | Webhook system | Planned action / reaction |
 |---|---|---|---|
 | GitHub | Decided | Outgoing webhooks, HMAC-signed (`X-Hub-Signature-256`) | Action: a pull request is opened, an issue is opened. Reaction: comment on a pull request, create an issue. |
-| Gmail | Decided | Push notifications via Pub/Sub, backed by a poll of `history.list` | Action: a new email matches a search. Reaction: send an email. |
+| Gmail | Decided | Push notifications via Pub/Sub, backed by a poll of `history.list` | Action: a new email matches a search. Reaction: send an email, implemented as `gmail.send_email` ([how it works](../architecture/gmail-send-email.md)). |
 | Discord | Decided | — (REAction only, via the bot API) | Reaction: post a message in a channel. |
 | Linear | Decided (services 4 and 5) | Outgoing webhooks, HMAC-SHA256-signed, 3 retries | Action: an issue moves to a state; a comment is added; an issue is assigned. Reaction: create an issue; comment on an issue; update an issue's state. |
 | Jira | Decided (services 4 and 5) | Outgoing webhooks, HMAC-SHA256-signed, JQL-scoped, 5 retries | Action: an issue is created; an issue transitions to a status; a comment is added; a version is released. Reaction: create an issue; comment on an issue; transition an issue. |
@@ -23,7 +23,7 @@ What we want to learn: how to design an interface that stays stable while what i
 
 ## Acceptance criteria
 
-The interface and the registry exist, and one node is registered, the condition `core.condition`; no third-party service node exists yet, so the last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
+The interface and the registry exist, and two nodes are registered: the condition `core.condition` and the REAction `gmail.send_email`. The last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
 
 | Acceptance criterion | How to observe it | Proof |
 |---|---|---|
