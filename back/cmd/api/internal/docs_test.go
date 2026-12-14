@@ -10,21 +10,25 @@ import (
 	"testing"
 
 	server "github.com/EwanCz/Area/back/cmd/api/internal"
+	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
 )
 
+// descriptionURL is where the server answers back/openapi.yaml.
+const descriptionURL = routes.BasePath + "/openapi.yaml"
+
 // serve answers one request with the handler the api binary serves.
-func serve(method, path string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	server.NewHandler(&server.Server{}).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
-	return rec
+func serve(t *testing.T, method, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	return apitest.Send(t, server.NewHandler(&server.Server{}), method, path, "", nil)
 }
 
 func TestTheDescriptionIsTheCommittedFile(t *testing.T) {
-	want, err := os.ReadFile("../../../openapi.yaml")
+	want, err := os.ReadFile(descriptionPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := serve(http.MethodGet, "/api/openapi.yaml")
+	rec := serve(t, http.MethodGet, descriptionURL)
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/yaml" {
 		t.Fatalf("status %d, Content-Type %q; want 200 and application/yaml", rec.Code, rec.Header().Get("Content-Type"))
 	}
@@ -37,20 +41,20 @@ func TestTheDescriptionIsTheCommittedFile(t *testing.T) {
 var scriptPattern = regexp.MustCompile(`src="(/docs/[^"]+\.js)"`)
 
 func TestDocsServeSwaggerUIReadingTheDescription(t *testing.T) {
-	rec := serve(http.MethodGet, "/docs/")
+	rec := serve(t, http.MethodGet, "/docs/")
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("status %d, Content-Type %q; want 200 and text/html", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	page := rec.Body.String()
-	if !strings.Contains(page, `"swaggerJsonUrl":"/api/openapi.yaml"`) {
-		t.Error("the page does not read the description from /api/openapi.yaml")
+	if !strings.Contains(page, `"swaggerJsonUrl":"`+descriptionURL+`"`) {
+		t.Errorf("the page does not read the description from %s", descriptionURL)
 	}
 	scripts := scriptPattern.FindAllStringSubmatch(page, -1)
 	if len(scripts) == 0 {
 		t.Fatal("the page loads no script from /docs/")
 	}
 	for _, s := range scripts {
-		got := serve(http.MethodGet, s[1])
+		got := serve(t, http.MethodGet, s[1])
 		if got.Code != http.StatusOK || got.Body.Len() == 0 {
 			t.Errorf("%s: status %d, %d bytes; want 200 and a script", s[1], got.Code, got.Body.Len())
 		}
@@ -69,7 +73,7 @@ func TestDocsAnswerOnlyWhatTheyServe(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := serve(tt.method, tt.path)
+			rec := serve(t, tt.method, tt.path)
 			if rec.Code != tt.want || rec.Header().Get("Location") != tt.location {
 				t.Errorf("status %d, Location %q; want %d and %q", rec.Code, rec.Header().Get("Location"), tt.want, tt.location)
 			}
