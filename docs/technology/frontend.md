@@ -24,7 +24,7 @@ Each need below says why AREA has it, what each option does, and the option prop
 | Criterion | Why it matters here | How it was measured |
 |---|---|---|
 | Security | The client renders data from third-party services (email subjects, issue titles), so it must not turn them into HTML; its dependencies must be audited | Documentation read; `npm audit` runs in the CI ([`ci.md`](ci.md#web-dependencies-npm-audit)) |
-| Fit with the requirements | Builder, WCAG AA, two languages, no full-stack framework | Documentation read; proofs of concept not done yet |
+| Fit with the requirements | Builder, WCAG AA, two languages, no full-stack framework | Documentation read; workflow editor built (§10) |
 | Team knowledge and learning curve | Several members work on the client against the same contract | Not measured yet: must be asked to the team |
 | Ecosystem and maintenance | The project lasts several months and the libraries must stay maintained | Documentation and repositories read |
 | Testing and tooling | The end-to-end flow must be shown live and in the CI | Documentation read |
@@ -161,7 +161,7 @@ This is the core of the web client. It must build a chain of a trigger, reaction
 | **dnd-kit** (a complement) | Accessible drag and drop (keyboard, announcements) | Reordering reactions from the keyboard | A complement, not an editor |
 | **Rete.js** | A node-graph editor | Rich | Same issue as React Flow, heavier |
 
-The key-path suggestions need an accessible combobox in every option.
+The key-path suggestions need an accessible picker in every option.
 
 **Decision (decided):** React Flow (`@xyflow/react` 13.1.0, MIT), used as a drawing surface only. Its two weaknesses are closed by how it is used, so it keeps the guarantees the custom component offered:
 
@@ -296,7 +296,7 @@ Speed on the same project copied 50 times (1,250 files, 13,350 lines, larger tha
 
 ## Practical evidence
 
-Only the linter (§16) was measured, on a throwaway benchmark; every other cell above comes from documentation. The template asks for options tried, not only read about: before this page moves to **Decided**, these must be built and linked here.
+The linter (§16) was measured on a throwaway benchmark and the workflow editor (§10) is built; every other cell above still comes from documentation. The template asks for options tried, not only read about: before the rest of this page moves to **Decided**, these must be built and linked here.
 
 - **Workflow editor**: built. The builder (`front/web/src/workflows/builder/`) builds the MVP workflow, a trigger, a condition and two reactions, from the keyboard only, in a Vitest test (§10) and in a headless Chrome run against the Compose stack: the workflow saved (`201`) is read back identical through `GET /workflows/{id}`.
 - **Typed API client**: orval run on `back/openapi.yaml`, generating the types and the SWR hooks of one endpoint.
@@ -329,7 +329,7 @@ Only the linter (§16) was measured, on a throwaway benchmark; every other cell 
 - React leaves many choices to the team (routing, data, forms), so the client is a set of libraries to keep consistent rather than one framework.
 - With `useReducer` + Context, persisting the builder's draft across the OAuth redirect is code the team writes and tests itself.
 - SWR has fewer mutation and invalidation tools than TanStack Query, so refreshing the lists after enabling or deleting a workflow is done with its `mutate` function, by hand.
-- React Flow is one more dependency, with its own store (Zustand) and stylesheet (`@xyflow/react/dist/style.css`). The builder page is loaded on demand, so the other pages do not pay for it: `npm run build` gives a `BuilderPage` chunk of 317.29 kB (108.44 kB gzipped) and 16.03 kB of CSS, apart from the main bundle (580.26 kB, 185.40 kB gzipped).
+- React Flow is one more dependency, with its own store (Zustand) and stylesheet (`@xyflow/react/dist/style.css`). The builder page is loaded on demand, so the other pages do not pay for it: `npm run build` gives a `BuilderPage` chunk of 319.94 kB (109.34 kB gzipped) and 16.03 kB of CSS, apart from the main bundle (593.40 kB, 190.00 kB gzipped).
 - Its tests need two browser APIs jsdom lacks, `ResizeObserver` and `DOMMatrixReadOnly`, stubbed in `front/web/src/test/setup.ts`; whether the canvas fits on screen is only seen in a real browser.
 - The canvas features the builder turns off (dragging, drawing edges) are paid for in the bundle without being used.
 - Oxlint has fewer plugins than ESLint: a rule found only in an ESLint plugin is loaded through `jsPlugins`, or goes without.
