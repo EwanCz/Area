@@ -210,11 +210,12 @@ jobs:
         # .env.example names every variable compose.yaml requires, so a missing one fails here too.
         # Its secrets are empty on purpose; a build needs them set, not valid, but the stack starts
         # only on what the api checks: the token key must be 32 bytes in base64, and each address
-        # (the *_URL variables) an http or https address, so those stay empty and Compose's default
-        # applies.
+        # (the *_URL variables) an http or https address, each duration (the *_TIMEOUT and *_AFTER
+        # variables) a Go duration, and the worker's concurrency an integer from 1 to 32, so those
+        # stay empty and the default applies.
         run: |
           key=$(openssl rand -base64 32)
-          sed -e '/_URL=$/b' -e 's/=$/=placeholder/' -e "s#^TOKEN_ENCRYPTION_KEY=.*#TOKEN_ENCRYPTION_KEY=$key#" .env.example > "$RUNNER_TEMP/stack.env"
+          sed -e '/_URL=$/b' -e '/_TIMEOUT=$/b' -e '/_AFTER=$/b' -e '/_CONCURRENCY=$/b' -e 's/=$/=placeholder/' -e "s#^TOKEN_ENCRYPTION_KEY=.*#TOKEN_ENCRYPTION_KEY=$key#" .env.example > "$RUNNER_TEMP/stack.env"
       - name: The whole stack builds
         run: docker compose --env-file "$RUNNER_TEMP/stack.env" build
       - name: The stack starts and the web client reaches the API
