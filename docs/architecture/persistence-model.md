@@ -205,14 +205,14 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 | `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
 | `type` | `text` | the type of the trigger it fires |
 | `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch`, `url`, `draft` |
-| `received_at` | `timestamptz` | set by the database at insert |
+| `received_at` | `timestamptz` | set by the database at insert; indexed (`events_received_at_idx`), since the purge deletes by this column |
 
-`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. Events are not deleted yet; [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) plans 30 days.
+`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. The worker deletes an event once it was received more than `EVENT_RETENTION` ago (720 h, 30 days, **provisional**; see [Retention of events](workflow-model.md#retention-of-events)). The runs it started stay, with `runs.event_id` set to null, so the history stays readable.
 
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the eight columns above and the unique constraint.
-- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.
+- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass, and so do the purge tests, `TestDeleteBefore…` (the cutoff, the empty table, a backlog of one batch and of one batch plus one).
 
 ## `runs`
 
