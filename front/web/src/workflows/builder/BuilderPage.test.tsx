@@ -228,6 +228,20 @@ describe('BuilderPage', () => {
     expect(requestsOf(server).filter((r) => r.startsWith('POST'))).toEqual([])
   })
 
+  it('sends one save however often Save is pressed while it is on its way', async () => {
+    const user = userEvent.setup()
+    const server = builder({ 'POST /api/workflows': () => new Promise<Response>(() => {}) })
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Save')
+    const saving = await screen.findByRole('button', { name: 'Saving…' })
+    expect(saving).toHaveAttribute('aria-disabled', 'true')
+    await user.click(saving)
+    await user.keyboard('{Enter}')
+    expect(requestsOf(server).filter((r) => r === 'POST /api/workflows')).toHaveLength(1)
+  })
+
   it('shows what the server refuses on the step, the parameter and the name it names, and the rest above', async () => {
     const user = userEvent.setup()
     const server = builder({
