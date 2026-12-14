@@ -59,7 +59,7 @@ The `worker` service first takes each `process-event` job (`processWorker`, `bac
 
 - One run per watching workflow, of any user, none for another resource, trigger type, a disabled workflow or one that watches nothing (`TestAnEventQueuesARunForEveryWorkflowThatWatchesIt`, `TestAnEventStartsNoWorkflowThatDoesNotWatchIt`).
 - A job run again records no second run (`TestAnEventProcessedTwiceQueuesOneRunPerWorkflow`). When a run cannot be recorded, the job fails and River runs it again; the runs already recorded are kept and the rest are recorded then (`TestAJobThatCouldNotRecordEveryRunRecordsTheRestWhenRunAgain`).
-- An event deleted before its job, of a type no node has (logged with its `type`), or without a `resource` completes its job with no run (`TestAnEventDeletedBeforeItsJobQueuesNothing`, `TestAnEventOfATypeNoNodeHasQueuesNothingAndSaysSo`, `TestAnEventWithoutAResourceStartsNothing`).
+- An event deleted before its job, of a type no node has (logged with its `type`), or without a `resource` completes its job with no run (`TestAnEventDeletedBeforeItsJobQueuesNothing`, `TestAnEventOfATypeNoNodeHasQueuesNothingAndSaysSo`, `TestWatchingAnEmptyResourceFindsNone`).
 - The event's data is never logged: `docker compose logs worker` shows `run queued event_id=… workflow_id=… run_id=…` and `event processed … watching=<n> queued=<n>` (`TestAnEventQueuesOneRunOfTheWorkflowThatWatchesIt`).
 
 Then it takes each `run-workflow` job (`executeWorker`, `back/cmd/worker/jobs.go`): `runs.Store.Start` marks the run `running`, `engine.Run` walks its workflow, and `Finish` records how it ended. It is its own process, sharing only the database, which holds the queue ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
