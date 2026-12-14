@@ -91,6 +91,8 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
             className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
           >
             <option value="">{t('builder.choose')}</option>
+            {/* A value saved before the options changed stays visible, for the server to refuse. */}
+            {text !== '' && !options.includes(text) && <option value={text}>{text}</option>}
             {options.map((o) => (
               <option key={o} value={o}>
                 {o}

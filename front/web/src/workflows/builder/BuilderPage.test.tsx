@@ -357,6 +357,18 @@ describe('BuilderPage', () => {
     })
   })
 
+  it('shows a stored value the options of its parameter do not list, rather than an empty choice', async () => {
+    const user = userEvent.setup()
+    const condition = { ...mvpDefinition.condition, params: { ...mvpDefinition.condition.params, operator: 'equal' } }
+    const stored = workflow({ id: 'w1', definition: { ...mvpDefinition, condition } })
+    builder({ 'GET /api/workflows/w1': () => json(200, stored) })
+    renderApp('/workflows/w1/edit')
+    await press(user, 'Condition')
+    const operator = screen.getByRole('combobox', { name: 'operator (required)' })
+    expect(operator).toHaveValue('equal')
+    expect(within(operator).getByRole('option', { name: 'equal' })).toBeInTheDocument()
+  })
+
   it('says what a save refused for another reason, in the user\'s words', async () => {
     const user = userEvent.setup()
     const stored = workflow({ id: 'w1', name: 'PR to main', enabled: true, definition: mvpDefinition })
