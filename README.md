@@ -2,6 +2,36 @@
 
 AREA is an automation platform in the spirit of IFTTT and Zapier. A user connects the Services they use, then builds a **workflow**: it starts on an **Action** a Service detects — a pull request opened, an email received — and runs the **REActions** that answer it, optionally behind one condition with two branches. The application server owns every rule: it detects the Actions on its own, with no client open, validates each workflow when it is saved, and runs it. The web client is the only place a workflow is built; the Android client lists, enables, disables and monitors them. Both talk to the server through one contract, [back/openapi.yaml](back/openapi.yaml).
 
+## Deployed instance
+
+The stack built from `main` is deployed at **`https://area.eperoz.fr`**:
+
+| What | Where |
+|---|---|
+| Web client | `https://area.eperoz.fr/` |
+| HTTP API | `https://area.eperoz.fr/api/` (for example `https://area.eperoz.fr/api/health`) |
+| Browsable API interface (Swagger UI) | `https://area.eperoz.fr/docs/` |
+| OpenAPI description | `https://area.eperoz.fr/api/openapi.yaml` |
+
+Observe it:
+
+```bash
+curl -sS https://area.eperoz.fr/api/health                 # {"status":"pass"}
+curl -sSI https://area.eperoz.fr/docs/ | head -1           # HTTP/2 200
+curl -sS https://area.eperoz.fr/api/openapi.yaml | head -3 # openapi: 3.0.3 / info: / title: AREA API
+```
+
+## Repository layout
+
+| Path | Holds |
+|---|---|
+| [back/](back/) | Go application server (`cmd/api`, `cmd/worker`, `cmd/scheduler`), workflow engine, connectors, PostgreSQL migrations and [back/openapi.yaml](back/openapi.yaml) |
+| [front/web/](front/web/) | React, Vite and TypeScript web client, generated API client, and its nginx proxy ([front/web/nginx.conf](front/web/nginx.conf)) |
+| [front/mobile/](front/mobile/) | Android client (not implemented yet) |
+| [docs/](docs/) | architecture, decision records (ADRs), technology comparisons, catalog criteria and project management |
+| [compose.yaml](compose.yaml) | Docker Compose stack running `migrate`, `api`, `worker`, `scheduler`, `web` and `db` |
+| [Makefile](Makefile) | local build and test targets (`server`, `web`, `tests`, `clean`, `fclean`, `re`) |
+
 ## Requirements
 
 Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations, the database and the web client all come from images Compose builds. The commands below were last run with Docker 29.10.2 and Docker Compose 5.8.1.
@@ -94,7 +124,7 @@ The addresses it results in:
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
 | `worker` | Takes the queued runs from the queue and executes them | not exposed |
 | `scheduler` | Will queue the due jobs; for now it only starts and waits | not exposed |
-| `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` to `api` | `http://localhost:5173`, see the addresses above |
+| `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` and `/docs` to `api` | `http://localhost:5173`, see the addresses above |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
 
@@ -121,7 +151,7 @@ Why it works this way, and how to observe each case: [docs/decisions/0004-apply-
 
 ## The web client
 
-The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is the `web` service of the Compose stack: [front/web/Dockerfile](front/web/Dockerfile) builds the static files, and nginx serves them on `http://localhost:5173`. [front/web/nginx.conf](front/web/nginx.conf) sends every request under `/api` to the `api` service, so the browser talks to one address and the session cookie needs no CORS. Any other path answers the client's page, whose router shows the screen.
+The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is the `web` service of the Compose stack: [front/web/Dockerfile](front/web/Dockerfile) builds the static files, and nginx serves them on `http://localhost:5173`. [front/web/nginx.conf](front/web/nginx.conf) sends every request under `/api` and `/docs` to the `api` service, so the browser talks to one address and the session cookie needs no CORS. Any other path answers the client's page, whose router shows the screen.
 
 ```bash
 docker compose up --build -d --wait     # exits 0 once web answers too
@@ -209,7 +239,7 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
-| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one; `blockedBy` lists the services that keep a workflow from running |
+| `GET`, `POST /api/workflows`; `GET`, `PUT`, `PATCH`, `DELETE /api/workflows/{id}` | the workflows of the session's user: list a page of them, create, read, replace, enable or disable, delete. Another user's workflow answers `404`, as a missing one; `blockedBy` lists the services that keep a workflow from running. Enabling a workflow whose trigger watches a repository checks that its user can see it: `422` `workflow.source_unreachable` (the App is not installed on it, or the user cannot see it), `409` `connection.required` (GitHub is not connected, or its connection is broken), `502` `service.unavailable` ([what an enabled workflow watches](docs/architecture/github-webhooks.md#what-an-enabled-workflow-watches)) |
 | `GET`, `POST /api/connections`; `DELETE /api/connections/{service}` | the services the session's user connected, with their state and never their tokens; start connecting one, which answers the page of the provider where the user consents; disconnect one, which deletes its tokens and revokes them at GitHub or Google |
 | `GET /api/connections/{service}/callback` | called by the browser the provider sends back, never by a client: stores the connection, then sends the browser to the services screen |
 | `POST /api/webhooks/{service}` | called by a service, never a client: an event, authenticated by the signature of its body |
