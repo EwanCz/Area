@@ -19,7 +19,7 @@ type Revoker struct {
 }
 
 // NewRevoker returns the Revoker of the app clientID, which calls GitHub with
-// client, the shared client of the process.
+// client, the shared client of the process, made to follow no redirect.
 func NewRevoker(clientID, clientSecret string, client *http.Client) *Revoker {
 	return &Revoker{clientID: clientID, clientSecret: clientSecret, baseURL: defaultAPI, client: client}
 }

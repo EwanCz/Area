@@ -49,19 +49,17 @@ type Tokens struct {
 	// provider calls the token endpoint of a provider: the shared client,
 	// without redirect, which would hand a token to another address.
 	provider *http.Client
-	// budget bounds a whole refresh: the wait for the lock, the call to the
-	// provider at its request limit, then saving the result.
-	budget time.Duration
 }
+
+// budget bounds a whole refresh: the wait for the lock, the call to the
+// provider at its request limit, then saving the result.
+func (t *Tokens) budget() time.Duration { return lockWait + t.provider.Timeout + saveWait }
 
 // NewTokens returns a Tokens that refreshes the tokens of store, those of a
 // service with its entry of configs, by calling the provider with client, the
 // shared client of the process (httpclient.New).
 func NewTokens(store *Store, configs map[string]*oauth2.Config, client *http.Client) *Tokens {
-	return &Tokens{
-		store: store, configs: configs, provider: httpclient.NoRedirect(client),
-		budget: lockWait + client.Timeout + saveWait,
-	}
+	return &Tokens{store: store, configs: configs, provider: httpclient.NoRedirect(client)}
 }
 
 // Token returns a valid access token of the user userID for service. It
@@ -83,7 +81,7 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 	var refused error // returned once the transaction that records it is committed
 	// Once the provider answered, its new refresh token may be the only valid
 	// one: the caller giving up must not prevent saving it.
-	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.budget)
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.budget())
 	defer cancel()
 	err = t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", lockWait.Milliseconds())).Error; err != nil {

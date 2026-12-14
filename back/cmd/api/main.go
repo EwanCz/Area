@@ -64,12 +64,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	limits, err := httpclient.ReadLimits(os.Getenv)
+	client, err := httpclient.FromEnv(os.Getenv)
 	if err != nil {
 		slog.Error("limits of the calls to third parties", "err", err)
 		os.Exit(1)
 	}
-	client := httpclient.New(limits)
 
 	// A broken node type stops the start-up rather than a user's run.
 	nodes, err := connectors.Registry()

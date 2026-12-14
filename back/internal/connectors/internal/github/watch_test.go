@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/node/nodetest"
 )
 
 // account is what GitHub knows of the user of testToken: the installations
@@ -326,12 +327,12 @@ func TestLookupsGiveUpAfterTheRequestLimitOfTheSharedClient(t *testing.T) {
 			t.Cleanup(func() { close(release) })
 			start := time.Now()
 			in := commentInput(srv, node.Values{"repository": "a/b"})
-			in.HTTP = limited(50 * time.Millisecond)
+			in.HTTP = nodetest.LimitedClient(50 * time.Millisecond)
 			err := lookup(t.Context(), srv, in)
 			if errors.Is(err, node.ErrNotWatchable) {
 				t.Fatalf("error = %v, want a failure, not a refusal", err)
 			}
-			wantNamedLimit(t, err, "50ms")
+			nodetest.WantNamedLimit(t, err, "github", 50*time.Millisecond, testToken)
 			if elapsed := time.Since(start); elapsed > 2*time.Second {
 				t.Errorf("gave up after %s, want about 50ms", elapsed)
 			}

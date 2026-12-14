@@ -17,11 +17,10 @@ import (
 // of the users stored in db, and the HTTP client that bounds every call to a
 // third party. getenv reads the configuration.
 func newEngine(db *gorm.DB, registry *node.Registry, getenv func(string) string) (*engine.Engine, error) {
-	limits, err := httpclient.ReadLimits(getenv)
+	client, err := httpclient.FromEnv(getenv)
 	if err != nil {
 		return nil, err
 	}
-	client := httpclient.New(limits)
 	cipher, err := connections.NewCipher(getenv("TOKEN_ENCRYPTION_KEY"))
 	if err != nil {
 		return nil, fmt.Errorf("reading the key of the tokens: %w", err)

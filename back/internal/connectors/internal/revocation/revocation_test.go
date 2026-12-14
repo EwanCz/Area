@@ -56,7 +56,7 @@ func TestSendDoesNotFollowARedirect(t *testing.T) {
 	defer elsewhere.Close()
 	provider := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusTemporaryRedirect))
 	defer provider.Close()
-	if err := Send(httpclient.New(httpclient.Defaults), request(t, t.Context(), provider.URL), http.StatusOK); err == nil || followed {
+	if err := Send(httpclient.NoRedirect(httpclient.New(httpclient.Defaults)), request(t, t.Context(), provider.URL), http.StatusOK); err == nil || followed {
 		t.Errorf("Send() = %v, followed %v; want an error and no second request", err, followed)
 	}
 }

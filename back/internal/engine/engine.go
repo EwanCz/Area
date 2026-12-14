@@ -98,7 +98,7 @@ type Result struct {
 type Engine struct {
 	Registry *node.Registry
 	// HTTP is handed to every node: the shared client of the process
-	// (httpclient.New). nil means a client with the default limits.
+	// (httpclient.New). nil means httpclient.Default.
 	HTTP *http.Client
 	// Tokens serves the credentials of OAuth2 services; nil makes the Token
 	// of such a node fail with ErrNoCredentialSource.
@@ -169,7 +169,7 @@ func (e *Engine) Resume(ctx context.Context, userID uuid.UUID, def workflows.Def
 		r.done[st.ID] = st
 	}
 	if r.http == nil {
-		r.http = httpclient.New(httpclient.Defaults)
+		r.http = httpclient.Default()
 	}
 	if r.logger == nil {
 		r.logger = slog.New(slog.NewTextHandler(io.Discard, nil))

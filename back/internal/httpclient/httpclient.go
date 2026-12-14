@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/envvar"
@@ -55,6 +56,21 @@ func ReadLimits(getenv func(string) string) (Limits, error) {
 	}
 	return l, nil
 }
+
+// FromEnv returns the client that applies the limits ReadLimits reads with
+// getenv: what the entry point of a process builds, once.
+func FromEnv(getenv func(string) string) (*http.Client, error) {
+	l, err := ReadLimits(getenv)
+	if err != nil {
+		return nil, err
+	}
+	return New(l), nil
+}
+
+// Default returns the client of the process for a caller that was given none:
+// the default limits, and one connection pool for all of them, whatever the
+// number of callers.
+var Default = sync.OnceValue(func() *http.Client { return New(Defaults) })
 
 // New returns the client that applies l. It is safe for concurrent use and
 // meant to be shared: it keeps the connections it opened, so build it once, at

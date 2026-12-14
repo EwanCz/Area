@@ -18,7 +18,7 @@ type Revoker struct {
 }
 
 // NewRevoker returns a Revoker that calls Google with client, the shared client
-// of the process. Google asks for no client secret.
+// of the process, made to follow no redirect. Google asks for no client secret.
 func NewRevoker(client *http.Client) *Revoker {
 	return &Revoker{endpoint: "https://oauth2.googleapis.com/revoke", client: client}
 }

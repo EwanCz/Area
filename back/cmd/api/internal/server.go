@@ -52,7 +52,7 @@ type Server struct {
 	OAuth2    map[string]*oauth2.Config
 	ReturnURL string
 	// HTTP is the shared client of every call to a third party
-	// (httpclient.New); nil gets the default limits.
+	// (httpclient.New); nil gets httpclient.Default.
 	HTTP *http.Client
 }
 
@@ -88,7 +88,7 @@ type operations struct {
 func NewHandler(s *Server) http.Handler {
 	client := s.HTTP
 	if client == nil {
-		client = httpclient.New(httpclient.Defaults)
+		client = httpclient.Default()
 	}
 	mux := http.NewServeMux()
 	ops := operations{

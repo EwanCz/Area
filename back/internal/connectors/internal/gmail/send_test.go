@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/connections"
-	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 )
@@ -289,28 +288,6 @@ func TestSendEmailKeepsABlockedConnectionVisible(t *testing.T) {
 	}
 }
 
-// limited is the client of the process with limits a test can wait for.
-func limited(request time.Duration) *http.Client {
-	return httpclient.New(httpclient.Limits{Connect: time.Second, Request: request})
-}
-
-// wantNamedLimit fails unless err names gmail and the request limit that was
-// reached, without the token.
-func wantNamedLimit(t *testing.T, err error, limit string) {
-	t.Helper()
-	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v, want one wrapping context.DeadlineExceeded", err)
-	}
-	for _, want := range []string{"gmail", "no complete answer within " + limit, "HTTP_REQUEST_TIMEOUT"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not hold %q", err, want)
-		}
-	}
-	if strings.Contains(err.Error(), testToken) {
-		t.Errorf("error holds the token: %v", err)
-	}
-}
-
 // The node sends through the client of its input, so the limits of the process
 // bound it.
 func TestSendEmailGivesUpAtTheRequestLimitOfTheSharedClient(t *testing.T) {
@@ -319,13 +296,13 @@ func TestSendEmailGivesUpAtTheRequestLimitOfTheSharedClient(t *testing.T) {
 	defer slow.Close()
 	defer close(release)
 	in := input(node.Values{"to": "a@b.c", "subject": "Hi"})
-	in.HTTP = limited(100 * time.Millisecond)
+	in.HTTP = nodetest.LimitedClient(100 * time.Millisecond)
 	// The context ends the test, not the node, if the node uses another client.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	start := time.Now()
 	_, err := SendEmail{endpoint: slow.URL}.Execute(ctx, in)
-	wantNamedLimit(t, err, "100ms")
+	nodetest.WantNamedLimit(t, err, "gmail", 100*time.Millisecond, testToken)
 	if time.Since(start) > time.Second {
 		t.Errorf("gave up after %v, want about 100ms", time.Since(start))
 	}
@@ -343,9 +320,9 @@ func TestSendEmailGivesUpOnABodyThatNeverEnds(t *testing.T) {
 	defer slow.Close()
 	defer close(release)
 	in := input(node.Values{"to": "a@b.c", "subject": "Hi"})
-	in.HTTP = limited(100 * time.Millisecond)
+	in.HTTP = nodetest.LimitedClient(100 * time.Millisecond)
 	_, err := SendEmail{endpoint: slow.URL}.Execute(t.Context(), in)
-	wantNamedLimit(t, err, "100ms")
+	nodetest.WantNamedLimit(t, err, "gmail", 100*time.Millisecond, testToken)
 }
 
 // The limit is where an answer stops being accepted: one a quarter second
@@ -366,10 +343,10 @@ func TestSendEmailAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver(t *testi
 			}))
 			defer slow.Close()
 			in := input(node.Values{"to": "a@b.c", "subject": "Hi"})
-			in.HTTP = limited(limit)
+			in.HTTP = nodetest.LimitedClient(limit)
 			_, err := SendEmail{endpoint: slow.URL}.Execute(t.Context(), in)
 			if tt.wantErr {
-				wantNamedLimit(t, err, "500ms")
+				nodetest.WantNamedLimit(t, err, "gmail", 500*time.Millisecond, testToken)
 			} else if err != nil {
 				t.Errorf("an answer after %s with a limit of %s: %v, want the email sent", tt.delay, limit, err)
 			}

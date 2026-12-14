@@ -26,6 +26,9 @@ const (
 // HTTP client other than the shared one, as "line: what".
 func ownClient(t *testing.T, name, src string) []string {
 	t.Helper()
+	if !strings.Contains(src, `"net/http"`) {
+		return nil // nothing to parse: no client without the package
+	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
 	if err != nil {
@@ -138,10 +141,11 @@ func TestNoCodeCreatesItsOwnHTTPClient(t *testing.T) {
 		case d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go"):
 			return nil
 		}
-		src, err := readFile(path)
+		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
+		src := string(b)
 		if strings.Contains(src[:min(len(src), 400)], "Code generated") { // a header, before the package clause
 			return nil
 		}
@@ -157,9 +161,4 @@ func TestNoCodeCreatesItsOwnHTTPClient(t *testing.T) {
 	if checked < 50 {
 		t.Errorf("read %d Go files, want the whole back end: is %s still the folder of go.mod?", checked, backEnd)
 	}
-}
-
-func readFile(path string) (string, error) {
-	b, err := os.ReadFile(path)
-	return string(b), err
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/engine"
-	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/workflows"
@@ -150,28 +149,6 @@ func TestCommentFailsWithAClearReason(t *testing.T) {
 	}
 }
 
-// limited is the client of the process with limits a test can wait for.
-func limited(request time.Duration) *http.Client {
-	return httpclient.New(httpclient.Limits{Connect: time.Second, Request: request})
-}
-
-// wantNamedLimit fails unless err names github and the request limit that was
-// reached, and is still a deadline for the code that checks it.
-func wantNamedLimit(t *testing.T, err error, limit string) {
-	t.Helper()
-	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v, want one wrapping context.DeadlineExceeded", err)
-	}
-	for _, want := range []string{"github", "no complete answer within " + limit, "HTTP_REQUEST_TIMEOUT"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not hold %q", err, want)
-		}
-	}
-	if strings.Contains(err.Error(), testToken) {
-		t.Errorf("error holds the token: %v", err)
-	}
-}
-
 func TestCommentGivesUpAfterTheRequestLimitOfTheSharedClient(t *testing.T) {
 	release := make(chan struct{})
 	srv, _ := fakeGitHub(t, func(http.ResponseWriter, *http.Request) {
@@ -179,10 +156,10 @@ func TestCommentGivesUpAfterTheRequestLimitOfTheSharedClient(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) }) // before srv.Close, which waits for the handler
 	in := commentInput(srv, validComment())
-	in.HTTP = limited(50 * time.Millisecond)
+	in.HTTP = nodetest.LimitedClient(50 * time.Millisecond)
 	start := time.Now()
 	_, err := comment(t, srv, in)
-	wantNamedLimit(t, err, "50ms")
+	nodetest.WantNamedLimit(t, err, "github", 50*time.Millisecond, testToken)
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("gave up after %s, want about 50ms", elapsed)
 	}
@@ -199,10 +176,10 @@ func TestCommentGivesUpOnABodyThatNeverEnds(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) })
 	in := commentInput(srv, validComment())
-	in.HTTP = limited(100 * time.Millisecond)
+	in.HTTP = nodetest.LimitedClient(100 * time.Millisecond)
 	start := time.Now()
 	_, err := comment(t, srv, in)
-	wantNamedLimit(t, err, "100ms")
+	nodetest.WantNamedLimit(t, err, "github", 100*time.Millisecond, testToken)
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("gave up after %s, want about 100ms", elapsed)
 	}
@@ -226,10 +203,10 @@ func TestCommentAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver(t *testing
 				}
 			})
 			in := commentInput(srv, validComment())
-			in.HTTP = limited(limit)
+			in.HTTP = nodetest.LimitedClient(limit)
 			_, err := comment(t, srv, in)
 			if tt.wantErr {
-				wantNamedLimit(t, err, "500ms")
+				nodetest.WantNamedLimit(t, err, "github", 500*time.Millisecond, testToken)
 			} else if err != nil {
 				t.Errorf("an answer after %s with a limit of %s: %v, want the comment posted", tt.delay, limit, err)
 			}
