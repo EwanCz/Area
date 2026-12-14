@@ -4,7 +4,8 @@ import { useSearchParams } from 'react-router'
 import { useGetAbout } from '../api/generated/about/about'
 import { deleteConnection, startConnection, useListConnections } from '../api/generated/connections/connections'
 import { ErrorMessage } from '../components/ErrorMessage'
-import { Button } from '../components/ui/button'
+import { LoadState } from '../components/LoadState'
+import { together } from '../lib/together'
 import { connectErrorKey } from './codes'
 import { leaveFor } from './leaveFor'
 import { ServiceCard } from './ServiceCard'
@@ -68,7 +69,7 @@ export function ServicesPage() {
     news = t('services.connected', { name: returned.name })
   }
 
-  const loadError = about.data === undefined ? about.error : connections.data === undefined ? connections.error : undefined
+  const loaded = together(about, connections)
 
   return (
     <main>
@@ -83,7 +84,7 @@ export function ServicesPage() {
             {t('services.notConnected', { name: returned.name })} {t(connectErrorKey(error))}
           </p>
         )}
-        {services !== undefined && connections.data !== undefined ? (
+        {services !== undefined && loaded.data !== undefined ? (
           services.length === 0 ? (
             <p className="text-sm">{t('services.empty')}</p>
           ) : (
@@ -100,20 +101,8 @@ export function ServicesPage() {
               ))}
             </ul>
           )
-        ) : loadError !== undefined ? (
-          <div className="max-w-sm space-y-4">
-            <ErrorMessage error={loadError} />
-            <Button
-              onClick={() => {
-                void about.mutate()
-                void connections.mutate()
-              }}
-            >
-              {t('session.retry')}
-            </Button>
-          </div>
         ) : (
-          <output className="block text-sm">{t('session.loading')}</output>
+          <LoadState error={loaded.error} retry={loaded.retry} />
         )}
       </div>
     </main>

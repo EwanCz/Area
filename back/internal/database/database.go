@@ -21,10 +21,12 @@ const (
 	defaultDelay       = 2 * time.Second
 	defaultPingTimeout = 2 * time.Second
 
-	// The pool is shared by the requests or the jobs of one process; the
-	// maximum stays well under PostgreSQL's default of 100 connections so
-	// that several replicas fit.
-	maxOpenConns    = 10
+	// MaxOpenConns is the size of the pool shared by the requests or the jobs
+	// of one process; it stays well under PostgreSQL's default of 100
+	// connections so that several replicas fit. The worker raises it when it
+	// runs more jobs at once (cmd/worker).
+	MaxOpenConns = 10
+
 	maxIdleConns    = 5
 	connMaxLifetime = 30 * time.Minute
 )
@@ -64,7 +66,7 @@ func open(ctx context.Context, url string, p retryPolicy) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("getting the connection pool: %w", err)
 	}
-	sqlDB.SetMaxOpenConns(maxOpenConns)
+	sqlDB.SetMaxOpenConns(MaxOpenConns)
 	sqlDB.SetMaxIdleConns(maxIdleConns)
 	sqlDB.SetConnMaxLifetime(connMaxLifetime)
 

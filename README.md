@@ -2,6 +2,36 @@
 
 AREA is an automation platform in the spirit of IFTTT and Zapier. A user connects the Services they use, then builds a **workflow**: it starts on an **Action** a Service detects — a pull request opened, an email received — and runs the **REActions** that answer it, optionally behind one condition with two branches. The application server owns every rule: it detects the Actions on its own, with no client open, validates each workflow when it is saved, and runs it. The web client is the only place a workflow is built; the Android client lists, enables, disables and monitors them. Both talk to the server through one contract, [back/openapi.yaml](back/openapi.yaml).
 
+## Deployed instance
+
+The stack built from `main` is deployed at **`https://area.eperoz.fr`**:
+
+| What | Where |
+|---|---|
+| Web client | `https://area.eperoz.fr/` |
+| HTTP API | `https://area.eperoz.fr/api/` (for example `https://area.eperoz.fr/api/health`) |
+| Browsable API interface (Swagger UI) | `https://area.eperoz.fr/docs/` |
+| OpenAPI description | `https://area.eperoz.fr/api/openapi.yaml` |
+
+Observe it:
+
+```bash
+curl -sS https://area.eperoz.fr/api/health                 # {"status":"pass"}
+curl -sSI https://area.eperoz.fr/docs/ | head -1           # HTTP/2 200
+curl -sS https://area.eperoz.fr/api/openapi.yaml | head -3 # openapi: 3.0.3 / info: / title: AREA API
+```
+
+## Repository layout
+
+| Path | Holds |
+|---|---|
+| [back/](back/) | Go application server (`cmd/api`, `cmd/worker`, `cmd/scheduler`), workflow engine, connectors, PostgreSQL migrations and [back/openapi.yaml](back/openapi.yaml) |
+| [front/web/](front/web/) | React, Vite and TypeScript web client, generated API client, and its nginx proxy ([front/web/nginx.conf](front/web/nginx.conf)) |
+| [front/mobile/](front/mobile/) | Android client (not implemented yet) |
+| [docs/](docs/) | architecture, decision records (ADRs), technology comparisons, catalog criteria and project management |
+| [compose.yaml](compose.yaml) | Docker Compose stack running `migrate`, `api`, `worker`, `scheduler`, `web` and `db` |
+| [Makefile](Makefile) | local build and test targets (`server`, `web`, `tests`, `clean`, `fclean`, `re`) |
+
 ## Requirements
 
 Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations, the database and the web client all come from images Compose builds. The commands below were last run with Docker 29.10.2 and Docker Compose 5.8.1.
@@ -34,6 +64,7 @@ Then set in `.env`:
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
 | `WORKER_JOB_TIMEOUT`, `WORKER_RESCUE_AFTER` | `worker`, through Compose or started outside it | optional, Go durations (`5m`, `90s`): how long one attempt of a job may run before its run is recorded failed (default `5m`), and how long a job stays `running` before the queue takes it back from a worker that died (default `6m`). `WORKER_RESCUE_AFTER` must be longer than `WORKER_JOB_TIMEOUT`: otherwise, or with a value that is not a positive duration, the worker exits with status 1 and names the variable ([ENG-ASYNC](docs/catalog/eng-async.md)) |
+| `WORKER_CONCURRENCY` | `worker`, through Compose or started outside it | optional, an integer from 1 to 32: how many jobs one worker runs at the same time (default `4`). Another value (`0`, a negative number, text, `33`) makes the worker exit with status 1 and name the variable. Several workers add up: see [Capacity of the workers](#capacity-of-the-workers) |
 | `POLL_PERIOD` | `scheduler`, through Compose or started outside it | optional, a Go duration (`60s`, `2m`): how often the scheduler queues the poll of each watched Gmail search (default `60s`, **provisional**). A value that is not a positive duration makes the scheduler exit with status 1 and name the variable ([decision 0011](docs/decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md)) |
 | `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` | Compose, for `api` | where GitHub and Google send a user back (default `http://localhost:<API_PORT>/api/connections/github/callback`, and the same with `gmail`) |
 | `CONNECTIONS_RETURN_URL` | Compose, for `api` | the services screen of the web client, where a user ends up after connecting a service (default `http://localhost:<WEB_PORT>/services`, so `http://localhost:5173/services`) |
@@ -94,12 +125,21 @@ The addresses it results in:
 |---|---|---|
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
 | `worker` | Takes the queued runs from the queue and executes them | not exposed |
-| `scheduler` | Queues the `poll` job of each watched Gmail search every `POLL_PERIOD`; one instance only | not exposed |
-| `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` to `api` | `http://localhost:5173`, see the addresses above |
+| `scheduler` | Queues the `poll` job of each watched Gmail search every `POLL_PERIOD`. Run one only: do not scale it | not exposed |
+| `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` and `/docs` to `api` | `http://localhost:5173`, see the addresses above |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
 
 `api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile); `web` has its own, built from [front/web/Dockerfile](front/web/Dockerfile). `docker compose up -d --scale worker=3` runs three workers (`docker compose ps` then lists `area-worker-1` to `area-worker-3`).
+
+### Capacity of the workers
+
+Two levers, neither needs a code change:
+
+- **Jobs per worker:** `WORKER_CONCURRENCY` in `.env` (an integer from 1 to 32, default 4). Apply it with `docker compose up -d --wait worker`, which recreates the workers; their log says `worker started concurrency=<n>`.
+- **Number of workers:** `docker compose up -d --scale worker=3`. Each queued run is taken by one of them, and none publishes a port. Scale `worker` only: `scheduler` must stay at one container.
+
+The capacity is the number of workers times `WORKER_CONCURRENCY`, as long as PostgreSQL has the connections: a worker opens up to `max(WORKER_CONCURRENCY, 10) + 11` of them, 21 by default, against 100 for a stock PostgreSQL shared with the API ([the numbers](docs/architecture/workflow-model.md#in-the-worker)). [scripts/demo-worker-capacity.sh](scripts/demo-worker-capacity.sh) shows the runs held at once and which container ran each ([ENG-ASYNC](docs/catalog/eng-async.md#scaling-the-worker)).
 
 ### The database
 
@@ -122,7 +162,7 @@ Why it works this way, and how to observe each case: [docs/decisions/0004-apply-
 
 ## The web client
 
-The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is the `web` service of the Compose stack: [front/web/Dockerfile](front/web/Dockerfile) builds the static files, and nginx serves them on `http://localhost:5173`. [front/web/nginx.conf](front/web/nginx.conf) sends every request under `/api` to the `api` service, so the browser talks to one address and the session cookie needs no CORS. Any other path answers the client's page, whose router shows the screen.
+The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is the `web` service of the Compose stack: [front/web/Dockerfile](front/web/Dockerfile) builds the static files, and nginx serves them on `http://localhost:5173`. [front/web/nginx.conf](front/web/nginx.conf) sends every request under `/api` and `/docs` to the `api` service, so the browser talks to one address and the session cookie needs no CORS. Any other path answers the client's page, whose router shows the screen.
 
 ```bash
 docker compose up --build -d --wait     # exits 0 once web answers too
@@ -173,6 +213,20 @@ With the stack running, and `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in
 4. **Disconnect**, on a connected service, asks for a confirmation first. A connection that stopped working is marked **Not working**, with the reason and a **Reconnect** button.
 
 No page links to this screen yet. Its tests: `cd front/web && npx vitest run src/services`.
+
+### Following the workflows and their runs
+
+`/workflows`, the page you land on after logging in, lists your workflows 20 per page (`?page=2` for the next ones): each with its trigger, the status and date of its newest run, and a switch that turns it on or off. A workflow that a missing or broken connection keeps from running says which service blocks it. Its name opens `/workflows/{id}`: the workflow's runs, newest first, 20 per page. Each run opens to show every node of the workflow in the order the engine walks them: succeeded, failed with its error and the parameters it received, or not executed (on the branch the condition did not take, or after the run stopped). The list, and the runs on the page of a workflow, are asked for again every 5 s while the tab is visible, so a run that ends shows without a reload, within 5 s plus the time of two requests (SWR counts the 5 s from the last answer). The header of a workflow's page, its switch and the services that block it, is not polled.
+
+No screen builds a workflow and no worker executes a run yet, so a workflow and two runs come from the database. With the stack and `npm run dev` running, and your account from the steps above (`tristan` here):
+
+1. `docker compose exec -T db psql -U area -d area -v username=tristan < docs/demo/runs.sql` answers `INSERT 0 1`, `INSERT 0 1`, `INSERT 0 3`, `INSERT 0 1`.
+2. Open `http://localhost:5173/workflows`: one row, **Demo**, last run **Queued**, switch on. The trigger reads as `GET /api/about.json` names it (**GitHub · …**), or as its type `github.pull_request_opened` when the server does not list it. The reactions of the demo, `discord.send_message` and `gmail.send_email`, exist on no server yet, so they always read as their type.
+3. Turn the switch off, then reload: it stays off, as `PATCH /api/workflows/{id}` stored it. Turn it back on.
+4. Open **Demo**. The older run reads **Failed** and **Failed at “gmail.send_email”**; open it: `trigger` and `node_1` **Succeeded**, `node_2` **Failed: token expired**, and **Parameters received** shows `{"to": "eve@example.com"}`.
+5. Keep the page open and end the queued run as a worker would: `docker compose exec -T db psql -U area -d area < docs/demo/end-run.sql` answers `UPDATE 1` and `INSERT 0 3`. Within 5 s, without a reload, the newest run reads **Succeeded**; open it: all three nodes **Succeeded**.
+
+**Edit** opens `/workflows/{id}/edit`, which says that building and editing a workflow is not available yet. The tests of these screens, including the 5 s polling, the page bounds and a refused switch: `cd front/web && npx vitest run src/workflows`.
 
 Every text of the interface is in English and French (`front/web/src/i18n/locales/en.json` and `fr.json`), and a test fails when a key is missing in one of them. The client always starts in English: choosing the language is not implemented yet.
 

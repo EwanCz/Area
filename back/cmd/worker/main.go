@@ -30,9 +30,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	concurrency, err := readConcurrency(os.Getenv)
+	if err != nil {
+		slog.Error("queue concurrency", "err", err)
+		os.Exit(1)
+	}
+
 	dbURL := os.Getenv("DATABASE_URL")
 	db, err := database.OpenMigrated(ctx, dbURL)
 	if err != nil {
+		slog.Error("database", "err", err)
+		os.Exit(1)
+	}
+	if err := sizeDatabasePool(db, concurrency); err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
@@ -76,7 +86,7 @@ func main() {
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
 	})
-	client, pool, err := newQueue(ctx, dbURL, workers, timeouts)
+	client, pool, err := newQueue(ctx, dbURL, workers, timeouts, concurrency)
 	if err != nil {
 		slog.Error("queue", "err", err)
 		os.Exit(1)
@@ -89,7 +99,7 @@ func main() {
 		slog.Error("queue", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("worker started")
+	slog.Info("worker started", "concurrency", concurrency)
 	<-client.Stopped()
 	slog.Info("worker stopped")
 }

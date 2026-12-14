@@ -125,7 +125,7 @@ func start(t testing.TB, env []string) *child {
 	// The variables of the developer's shell must not leak into a test that
 	// checks what happens without them.
 	c.cmd.Env = append(without(os.Environ(), "DATABASE_URL", "API_ADDR", "TOKEN_ENCRYPTION_KEY",
-		"WORKER_JOB_TIMEOUT", "WORKER_RESCUE_AFTER"), envRunMain+"=1")
+		"WORKER_JOB_TIMEOUT", "WORKER_RESCUE_AFTER", "WORKER_CONCURRENCY"), envRunMain+"=1")
 	c.cmd.Env = append(c.cmd.Env, env...)
 	c.cmd.Stdout, c.cmd.Stderr = c.out, c.out
 	if err := c.cmd.Start(); err != nil {
