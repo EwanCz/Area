@@ -44,6 +44,7 @@ jobs:
               - '.env.example'
               - '**/Dockerfile'
               - '**/.dockerignore'
+              - 'front/web/nginx.conf'
               - 'back/go.mod'
               - 'back/go.sum'
               - 'back/migrations/**'
@@ -205,12 +206,27 @@ jobs:
       - uses: actions/checkout@v7
       - name: Dockerfiles pass hadolint
         run: git ls-files -z -- '*Dockerfile' | xargs -0 docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint
-      - name: The whole stack builds
+      - name: The environment of the stack
         # .env.example names every variable compose.yaml requires, so a missing one fails here too.
-        # Its secrets are empty on purpose; a build needs them set, not valid.
+        # Its secrets are empty on purpose; a build needs them set, not valid, but the stack starts
+        # only on what the api checks: the token key must be 32 bytes in base64, and each address
+        # (the *_URL variables) an http or https address, so those stay empty and Compose's default
+        # applies.
         run: |
-          sed 's/=$/=placeholder/' .env.example > "$RUNNER_TEMP/stack.env"
-          docker compose --env-file "$RUNNER_TEMP/stack.env" build
+          key=$(openssl rand -base64 32)
+          sed -e '/_URL=$/b' -e 's/=$/=placeholder/' -e "s#^TOKEN_ENCRYPTION_KEY=.*#TOKEN_ENCRYPTION_KEY=$key#" .env.example > "$RUNNER_TEMP/stack.env"
+      - name: The whole stack builds
+        run: docker compose --env-file "$RUNNER_TEMP/stack.env" build
+      - name: The stack starts and the web client reaches the API
+        # --wait has waited for the healthcheck of every service, web's page included. The
+        # answer of /api/health through the web address comes from the API, not from the
+        # client's own page: that is the proxy of front/web/nginx.conf.
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/stack.env" up -d --wait --wait-timeout 180
+          test "$(curl -fsS http://127.0.0.1:5173/api/health)" = '{"status":"pass"}'
+      - name: The logs of the stack
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/stack.env" logs --no-color
 
   secrets:
     name: no secret committed
