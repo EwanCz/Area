@@ -132,6 +132,18 @@ func TestGenerateServicesMirrorsTheRegistry(t *testing.T) {
 						if param.Description != p.Description {
 							t.Errorf("param %q: description = %q, want %q", p.Name, param.Description, p.Description)
 						}
+						// Free text has no options member at all, never an
+						// empty list, which would offer the builder no choice.
+						switch {
+						case p.Options == nil:
+							if param.Options != nil {
+								t.Errorf("param %q: options = %v, want them absent", p.Name, *param.Options)
+							}
+						case param.Options == nil:
+							t.Errorf("param %q: options are absent, want %v", p.Name, p.Options)
+						case !slices.Equal(*param.Options, p.Options):
+							t.Errorf("param %q: options = %v, want %v", p.Name, *param.Options, p.Options)
+						}
 					}
 				})
 			}
@@ -164,7 +176,16 @@ func TestGenerateServicesJSON(t *testing.T) {
 					for _, raw := range array(t, "params", n["params"]) {
 						param := object(t, "a param", raw)
 						t.Run(member(t, "a param", param, "name"), func(t *testing.T) {
-							checkKeys(t, "param", param, paramKeys)
+							want := paramKeys
+							// options is absent for free text; when present, it
+							// is a list that offers at least one value.
+							if raw, ok := param["options"]; ok {
+								want = append(slices.Clone(paramKeys), "options")
+								if len(array(t, "options", raw)) == 0 {
+									t.Error("options is an empty list, want it absent")
+								}
+							}
+							checkKeys(t, "param", param, want)
 						})
 					}
 				})

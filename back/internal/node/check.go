@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 var (
@@ -44,6 +45,7 @@ func Check(d Definition) error {
 		if !p.Type.Valid() {
 			errs = append(errs, fmt.Errorf("parameter %q has the unknown type %q", p.Name, p.Type))
 		}
+		errs = append(errs, checkOptions(p)...)
 	}
 	errs = append(errs, checkNames("parameter", names)...)
 	errs = append(errs, checkNames("key", d.Keys)...)
@@ -53,19 +55,51 @@ func Check(d Definition) error {
 	return fmt.Errorf("node %q: %w", d.Type, errors.Join(errs...))
 }
 
+// checkOptions refuses options on a parameter that is not a string, and an
+// option that is empty or given twice.
+func checkOptions(p Param) []error {
+	if p.Options == nil {
+		return nil
+	}
+	var errs []error
+	if p.Type != TypeString {
+		errs = append(errs, fmt.Errorf("parameter %q lists options but is of type %q, not %q", p.Name, p.Type, TypeString))
+	}
+	if len(p.Options) == 0 {
+		errs = append(errs, fmt.Errorf("parameter %q lists no option: leave Options nil for free text", p.Name))
+	}
+	notEmpty := func(o string) string {
+		if o == "" {
+			return "is empty"
+		}
+		return ""
+	}
+	return append(errs, checkDistinct(fmt.Sprintf("parameter %q: option", p.Name), p.Options, notEmpty)...)
+}
+
 // checkNames refuses a name that is not lowercase letters, digits and _, and a
 // name given twice; what says what is named, in the messages.
 func checkNames(what string, names []string) []error {
-	var errs []error
-	seen := make(map[string]bool, len(names))
-	for _, n := range names {
-		switch {
-		case !namePattern.MatchString(n):
-			errs = append(errs, fmt.Errorf("%s %q is not lowercase letters, digits and _", what, n))
-		case seen[n]:
-			errs = append(errs, fmt.Errorf("%s %q is declared twice", what, n))
+	return checkDistinct(what, names, func(n string) string {
+		if !namePattern.MatchString(n) {
+			return "is not lowercase letters, digits and _"
 		}
-		seen[n] = true
+		return ""
+	})
+}
+
+// checkDistinct refuses an item for which wrong says why, and an item given
+// twice; what names the items, in the messages.
+func checkDistinct(what string, items []string, wrong func(string) string) []error {
+	var errs []error
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if why := wrong(item); why != "" {
+			errs = append(errs, fmt.Errorf("%s %q %s", what, item, why))
+		} else if seen[item] {
+			errs = append(errs, fmt.Errorf("%s %q is declared twice", what, item))
+		}
+		seen[item] = true
 	}
 	return errs
 }
@@ -78,11 +112,13 @@ func Missing(params Values, name string) bool {
 }
 
 // CheckParams refuses a parameter d does not declare, a required parameter
-// that is missing or empty, and a value of a type its parameter does not
-// accept, sorted by parameter. A node's Validate calls it first, then adds its
-// own rules. A string fits every type: it may still be a {{ }} reference,
-// resolved only when the run starts. A number or a boolean never is one, so it
-// must match the declared type.
+// that is missing or empty, a value of a type its parameter does not accept,
+// and a value that is not one of its parameter's Options, sorted by parameter.
+// A node's Validate calls it first, then adds its own rules. A string fits
+// every type: it may still be a {{ }} reference, resolved only when the run
+// starts. A number or a boolean never is one, so it must match the declared
+// type. A parameter with Options takes one of them as written, never a
+// reference, so what the run receives is known at save time.
 func CheckParams(d Definition, params Values) []FieldError {
 	var errs []FieldError
 	declared := make(map[string]bool, len(d.Params))
@@ -93,7 +129,11 @@ func CheckParams(d Definition, params Values) []FieldError {
 			errs = append(errs, FieldError{Param: p.Name, Message: "is required"})
 		case v == nil: // an optional parameter left out or null
 		default:
-			if msg := wrongType(p.Type, v); msg != "" {
+			msg := wrongType(p.Type, v)
+			if msg == "" {
+				msg = notAnOption(p, v)
+			}
+			if msg != "" {
 				errs = append(errs, FieldError{Param: p.Name, Message: msg})
 			}
 		}
@@ -105,6 +145,15 @@ func CheckParams(d Definition, params Values) []FieldError {
 	}
 	slices.SortFunc(errs, func(a, b FieldError) int { return cmp.Compare(a.Param, b.Param) })
 	return errs
+}
+
+// notAnOption says why v is not one of the options of p, or returns "" when p
+// has none or v is one of them.
+func notAnOption(p Param, v any) string {
+	if s, ok := v.(string); p.Options == nil || ok && slices.Contains(p.Options, s) {
+		return ""
+	}
+	return fmt.Sprintf("%v is not one of %s", v, strings.Join(p.Options, ", "))
 }
 
 // wrongType says why v does not fit a parameter of type want, or returns ""

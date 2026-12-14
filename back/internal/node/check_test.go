@@ -38,6 +38,12 @@ func TestCheckRefusesEachBrokenRule(t *testing.T) {
 		"parameter of unknown type": {func(d *node.Definition) { d.Params[0].Type = "date" }, `unknown type "date"`},
 		"key with a dot":            {func(d *node.Definition) { d.Keys = []string{"a.b"} }, `key "a.b" is not`},
 		"key twice":                 {func(d *node.Definition) { d.Keys = []string{"id", "id"} }, `key "id" is declared twice`},
+		"options on a number": {func(d *node.Definition) {
+			d.Params[0].Type, d.Params[0].Options = node.TypeNumber, []string{"1"}
+		}, `parameter "to" lists options but is of type "number"`},
+		"options empty": {func(d *node.Definition) { d.Params[0].Options = []string{} }, `parameter "to" lists no option`},
+		"empty option":  {func(d *node.Definition) { d.Params[0].Options = []string{"a", ""} }, `parameter "to": option "" is empty`},
+		"option twice":  {func(d *node.Definition) { d.Params[0].Options = []string{"a", "a"} }, `parameter "to": option "a" is declared twice`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -101,6 +107,52 @@ func TestCheckParamsTypes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCheckAcceptsAParameterWithOptions(t *testing.T) {
+	d := nodetest.Reaction("send").Def
+	d.Params[0].Options = []string{"a"}
+	if err := node.Check(d); err != nil {
+		t.Errorf("Check() = %v, want nil", err)
+	}
+}
+
+// A parameter with options takes one of them as written: another string, a
+// reference or a value of another type is refused, and the message lists them.
+func TestCheckParamsAcceptsOnlyTheOptionsOfAParameter(t *testing.T) {
+	d := nodetest.Reaction("send").Def
+	d.Params = []node.Param{{Name: "op", Type: node.TypeString, Options: []string{"equals", "contains"}}}
+	cases := map[string]struct {
+		value   any
+		refused bool
+	}{
+		"first option":    {"equals", false},
+		"last option":     {"contains", false},
+		"another string":  {"equal", true},
+		"other case":      {"Equals", true},
+		"a reference":     {"{{ trigger.op }}", true},
+		"a number":        {1.0, true},
+		"left out (null)": {nil, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			errs := node.CheckParams(d, node.Values{"op": c.value})
+			if (len(errs) > 0) != c.refused {
+				t.Fatalf("CheckParams(op = %#v) = %v, refused should be %v", c.value, errs, c.refused)
+			}
+			if !c.refused {
+				return
+			}
+			if errs[0].Param != "op" {
+				t.Errorf("error %+v, want one on op", errs[0])
+			}
+			// A value of another type is told the type it needs; a string, the
+			// options it may take.
+			if _, ok := c.value.(string); ok && !strings.Contains(errs[0].Message, "equals, contains") {
+				t.Errorf("message %q does not list the options", errs[0].Message)
+			}
+		})
 	}
 }
 

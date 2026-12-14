@@ -1346,3 +1346,13 @@ components:
         description:
           type: string
           description: What the user should put in it.
+        options:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+          description: >-
+            The only values the parameter accepts, for a parameter of type `string`; absent for free text.
+            The builder offers them as a choice. A workflow whose value is not one of them, a `{{ }}`
+            reference included, is refused at save time.

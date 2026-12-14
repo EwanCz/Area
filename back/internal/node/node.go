@@ -70,6 +70,9 @@ type Param struct {
 	Required    bool
 	Secret      bool // masked in the builder and in the administration views
 	Description string
+	// Options lists the only values a string parameter accepts, offered as a
+	// choice in the builder; nil for free text. A reference is not one of them.
+	Options []string
 }
 
 // Detection says how a trigger learns that its event happened.
