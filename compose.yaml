@@ -41,7 +41,7 @@ services:
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
       GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
       GMAIL_REDIRECT_URL: ${GMAIL_REDIRECT_URL:-http://localhost:${API_PORT:-8080}/api/connections/gmail/callback}
-      CONNECTIONS_RETURN_URL: ${CONNECTIONS_RETURN_URL:-http://localhost:5173/services}
+      CONNECTIONS_RETURN_URL: ${CONNECTIONS_RETURN_URL:-http://localhost:${WEB_PORT:-5173}/services}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -77,6 +77,24 @@ services:
     <<: *back
     command: ["scheduler"]
     pull_policy: never
+
+  # The web client, built into static files and served by nginx, which also sends
+  # every /api request to the api service: the browser sees one address.
+  web:
+    image: area-web
+    build: ./front/web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
 
   db:
     image: postgres:16-alpine
