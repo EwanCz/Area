@@ -20,7 +20,8 @@ interface MenuProps {
 }
 
 /**
- * A menu of the nodes the server offers, grouped by service. The step chosen
+ * A menu of the nodes the server offers, grouped by service. Their names are
+ * the server's, in English: marked so for a screen reader. The step chosen
  * opens in the panel, and the focus goes there rather than back to the button,
  * which the new step may have moved.
  */
@@ -52,7 +53,7 @@ function NodeMenu({
             <DropdownMenuLabel>{service.name}</DropdownMenuLabel>
             {nodes.map((node) => (
               <DropdownMenuItem key={node.type} onSelect={() => add(() => choose(node.type))}>
-                {node.name}
+                <span lang="en">{node.name}</span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
@@ -111,7 +112,7 @@ export function AddMenu({ children, place, index }: MenuProps & { place: Place; 
               key={node.type}
               onSelect={() => add(() => adds((id) => ({ type: 'addCondition', id, nodeType: node.type })))}
             >
-              {node.name}
+              <span lang="en">{node.name}</span>
             </DropdownMenuItem>
           ) : (
             // aria-disabled, not disabled: the item keeps the focus, so a screen
@@ -122,7 +123,7 @@ export function AddMenu({ children, place, index }: MenuProps & { place: Place; 
               className="flex-col items-start gap-0.5 text-muted-foreground"
               onSelect={(event) => event.preventDefault()}
             >
-              <span>{node.name}</span>
+              <span lang="en">{node.name}</span>
               <span className="text-xs">{refusal}</span>
             </DropdownMenuItem>
           ),

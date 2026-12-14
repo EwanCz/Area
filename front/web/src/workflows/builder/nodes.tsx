@@ -67,6 +67,7 @@ export function StepNode({ data: { step, spot } }: Props<'step'>) {
       <button
         type="button"
         aria-current={isSelected ? 'true' : undefined}
+        lang="en"
         className="truncate rounded-sm text-left text-sm font-semibold focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         onClick={() => {
           // Rendered at once, so the panel shows this step before it takes the focus.

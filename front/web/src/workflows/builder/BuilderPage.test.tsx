@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
@@ -457,8 +457,17 @@ describe('BuilderPage', () => {
     builder()
     renderApp('/workflows/new')
     await press(user, 'Choisir un déclencheur')
+    const english = (element: Element) => element.closest('[lang]')?.getAttribute('lang')
+    // The catalogue comes from the server in English: a screen reader reads it so.
+    for (const item of await screen.findAllByRole('menuitem')) {
+      expect(english(within(item).getByText(/./))).toBe('en')
+    }
     await choose(user, 'A pull request is opened')
-    expect(screen.getByRole('textbox', { name: 'repository (requis)' })).toBeInTheDocument()
+    expect(english(screen.getByRole('heading', { level: 2, name: 'A pull request is opened' }))).toBe('en')
+    expect(english(screen.getByText('A pull request is opened.'))).toBe('en')
+    expect(english(screen.getByRole('button', { name: 'A pull request is opened' }))).toBe('en')
+    expect(english(screen.getByText('What repository holds.'))).toBe('en')
+    expect(screen.getByRole('textbox', { name: 'repository (requis)' })).toHaveAccessibleDescription('What repository holds.')
     await press(user, 'Ajouter une étape')
     await choose(user, 'Condition')
     await press(user, 'Ajouter une réaction si vrai')

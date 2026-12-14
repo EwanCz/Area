@@ -13,7 +13,7 @@ export interface FieldWiring {
 type FormFieldProps = ComponentProps<'input'> & {
   label: string
   /** The rule of the field, shown until an error replaces it. */
-  hint?: string
+  hint?: ReactNode
   /** A translation key, from the client's check or the server's answer. */
   errorKey?: string
   /** An error already written out, when no translation key says it. */

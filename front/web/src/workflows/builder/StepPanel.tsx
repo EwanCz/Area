@@ -43,7 +43,7 @@ function InsertValue({ name, sources, insert }: { name: string; sources: Source[
           sources.map(({ step, keys }) => (
             <DropdownMenuGroup key={step.id}>
               <DropdownMenuLabel>
-                {catalog.nodeOf(step.type)?.node.name ?? step.type} ({step.id})
+                <span lang="en">{catalog.nodeOf(step.type)?.node.name ?? step.type}</span> ({step.id})
               </DropdownMenuLabel>
               {keys.map((key) => (
                 // The focus goes back to the field, where the reference was written.
@@ -72,6 +72,8 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
     dispatch({ type: 'setParam', id: step.id, name: param.name, value: valueOf(param.type, next) })
   }
   const label = `${param.name} (${t(param.required ? 'builder.required' : 'builder.optional')})`
+  // The catalogue's words are the server's, in English.
+  const hint = param.description === '' ? undefined : <span lang="en">{param.description}</span>
   const error = refused.length > 0 ? <Refusal fields={refused} prefixKey="builder.errors.field" /> : undefined
 
   const { options } = param
@@ -79,7 +81,7 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
     return (
       <FormField
         label={label}
-        hint={param.description}
+        hint={hint}
         error={error}
         control={(wiring) => (
           <select
@@ -116,7 +118,7 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
     <FormField
       ref={input as Ref<HTMLInputElement>}
       label={label}
-      hint={param.description}
+      hint={hint}
       error={error}
       type={param.secret ? 'password' : 'text'}
       value={text}
@@ -182,13 +184,15 @@ export function StepPanel({ headingRef }: { headingRef: Ref<HTMLHeadingElement> 
         <p className="text-xs text-muted-foreground">
           {found?.service.name ?? step.type} · {step.id}
         </p>
-        <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-none">
+        <h2 ref={headingRef} tabIndex={-1} lang="en" className="text-lg font-semibold outline-none">
           {found?.node.name ?? step.type}
         </h2>
         {found === undefined ? (
           <p className="text-sm text-destructive">{t('builder.unknownNode')}</p>
         ) : (
-          <p className="text-sm text-muted-foreground">{found.node.description}</p>
+          <p lang="en" className="text-sm text-muted-foreground">
+            {found.node.description}
+          </p>
         )}
       </div>
       {/* What the server refused in the step itself, or in a parameter it does not declare. */}
