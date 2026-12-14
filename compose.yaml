@@ -11,6 +11,12 @@ x-back: &back
 x-database-env: &database-env
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
 
+# The limits of every call to a third party, in the api and the worker. Empty:
+# the defaults, 5s and 15s (README, Setup).
+x-http-limits: &http-limits
+  HTTP_CONNECT_TIMEOUT: ${HTTP_CONNECT_TIMEOUT:-}
+  HTTP_REQUEST_TIMEOUT: ${HTTP_REQUEST_TIMEOUT:-}
+
 services:
   # Applies the migrations, then exits. The back end starts only when it
   # succeeded, so a failed migration never leaves a server on a half-migrated schema.
@@ -30,7 +36,7 @@ services:
     build: ./back
     command: ["api"]
     environment:
-      <<: *database-env
+      <<: [*database-env, *http-limits]
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY in .env, see .env.example}
       API_ADDR: ":8080"
       REQUIRE_ACCOUNT_CONFIRMATION: ${REQUIRE_ACCOUNT_CONFIRMATION:-false}
@@ -60,7 +66,7 @@ services:
     <<: *back
     command: ["worker"]
     environment:
-      <<: *database-env
+      <<: [*database-env, *http-limits]
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY in .env, see .env.example}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
