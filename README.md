@@ -230,6 +230,7 @@ Everything else — the toolchains, the branch, commit and pull request conventi
 |---|---|
 | [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md) | setting up the toolchains, the conventions, the tests and checks, and how to extend the product |
 | [docs/project-management.md](docs/project-management.md) | how the team plans and tracks its work: Scrumban, Linear, the weekly sync |
+| [docs/plan-updates.md](docs/plan-updates.md) | how far the plan got at each milestone, what changed in it and why, and what it became |
 | [docs/catalog/](docs/catalog/README.md) | the seven additional features selected, their owners, and how to observe each acceptance criterion |
 | [docs/decisions/](docs/decisions/) | the architecture decision records; [docs/architecture/questions.md](docs/architecture/questions.md) lists the question each member answers with one |
 | [docs/technology/](docs/technology/) | the comparisons behind the back end, front end, persistence and CI choices |
