@@ -117,7 +117,7 @@ func (f fixture) start(t *testing.T) <-chan *river.Event {
 	t.Helper()
 	workers := river.NewWorkers()
 	river.AddWorker(workers, f.worker)
-	client, pool, err := newQueue(t.Context(), f.url, workers)
+	client, pool, err := newQueue(t.Context(), f.url, workers, defaultTimeouts)
 	if err != nil {
 		t.Fatal(err)
 	}
