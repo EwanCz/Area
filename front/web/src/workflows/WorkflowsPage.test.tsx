@@ -214,6 +214,7 @@ describe('WorkflowsPage', () => {
     const row = await rowOf('Issue to mail')
     expect(screen.getByRole('columnheader', { name: 'Dernière exécution' })).toBeInTheDocument()
     expect(row.getByText('Échouée')).toBeInTheDocument()
+    expect(row.getByText('GitHub · Issue opened')).toHaveAttribute('lang', 'en')
     expect(row.getByText('13 déc. 2026, 13:40')).toBeInTheDocument()
     expect(row.getByRole('switch', { name: 'Activé : Issue to mail' })).toBeInTheDocument()
   })

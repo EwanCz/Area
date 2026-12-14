@@ -50,6 +50,13 @@ const open = async (date: string) => {
   if (body === null) throw new Error('the button controls no region')
   return within(body)
 }
+/** The server's English `words`, marked so, inside the translated sentence `whole`. */
+const said = (scope: Pick<typeof screen, 'getByText'>, words: string, whole: string) => {
+  const english = scope.getByText(words)
+  expect(english).toHaveAttribute('lang', 'en')
+  expect(english.parentElement?.textContent).toBe(whole)
+}
+
 const stepOf = (run: ReturnType<typeof within>, id: string) => {
   const item = run.getByText(id).closest('li')
   if (item === null) throw new Error(`no step ${id}`)
@@ -66,7 +73,7 @@ describe('WorkflowPage', () => {
     renderApp('/workflows/w1')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Issue to mail' })).toBeInTheDocument()
-    expect(screen.getByText('When: GitHub · Issue opened')).toBeInTheDocument()
+    said(screen, 'GitHub · Issue opened', 'When: GitHub · Issue opened')
     expect(screen.getByRole('switch', { name: 'Enabled: Issue to mail' })).toBeChecked()
     expect(screen.getByText('This workflow has not run yet.')).toBeInTheDocument()
 
@@ -91,7 +98,7 @@ describe('WorkflowPage', () => {
     expect(stepOf(body, 'node_1').getByText('Succeeded')).toBeInTheDocument()
     expect(stepOf(body, 'cond').getByText('Succeeded · took the “then” branch')).toBeInTheDocument()
     const failed = stepOf(body, 'node_2')
-    expect(failed.getByText('Failed: token expired')).toBeInTheDocument()
+    said(failed, 'token expired', 'Failed: token expired')
     expect(failed.getByText('Parameters received')).toBeInTheDocument()
     expect(failed.getByText(/"to": "eve@example.com"/)).toBeInTheDocument()
     expect(stepOf(body, 'node_3').getByText('Not executed: on the branch not taken')).toBeInTheDocument()
@@ -123,7 +130,7 @@ describe('WorkflowPage', () => {
 
     expect(await screen.findByRole('button', { name: /Stopped on its way/ })).not.toHaveTextContent('before its first node')
     const body = await open('Dec 13, 2026, 1:40 PM')
-    expect(body.getByText('The run stopped on its way: before step "cond": context canceled')).toBeInTheDocument()
+    said(body, 'before step "cond": context canceled', 'The run stopped on its way: before step "cond": context canceled')
     expect(body.queryByText(/executed no node/)).not.toBeInTheDocument()
     expect(stepOf(body, 'node_1').getByText('Succeeded')).toBeInTheDocument()
     expect(stepOf(body, 'cond').getByText('Not executed: the run stopped before it')).toBeInTheDocument()
@@ -140,7 +147,7 @@ describe('WorkflowPage', () => {
 
     expect(await screen.findByRole('button', { name: /Failed before its first node/ })).toBeInTheDocument()
     const body = await open('Dec 13, 2026, 1:40 PM')
-    expect(body.getByText('The run executed no node: gmail is not connected')).toBeInTheDocument()
+    said(body, 'gmail is not connected', 'The run executed no node: gmail is not connected')
     expect(stepOf(body, 'node_1').getByText('Not executed: the run stopped before it')).toBeInTheDocument()
   })
 
@@ -236,8 +243,15 @@ describe('WorkflowPage', () => {
     renderApp('/workflows/w1')
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Exécutions' })).toBeInTheDocument()
+    // The node names and the reasons of a failure come from the server, in English: marked so.
+    said(screen, 'GitHub · Issue opened', 'Quand : GitHub · Issue opened')
+    expect(screen.getByRole('button', { name: /Échouée à « Gmail · Send an email »/ })).toBeInTheDocument()
     const body = await open('13 déc. 2026, 13:40')
-    expect(stepOf(body, 'node_2').getByText('Échoué : token expired')).toBeInTheDocument()
+    // In the summary of the run, and on its steps.
+    for (const name of screen.getAllByText('Gmail · Send an email')) {
+      expect(name).toHaveAttribute('lang', 'en')
+    }
+    said(stepOf(body, 'node_2'), 'token expired', 'Échoué : token expired')
     expect(stepOf(body, 'node_3').getByText('Non exécuté : sur la branche non prise')).toBeInTheDocument()
   })
 })

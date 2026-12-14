@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Fragment, useId, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import type { Run, WorkflowDefinition } from '../api/generated/areaApi.schemas'
+import { english } from '../i18n/english'
 import { formatDateTime, formatSeconds } from '../lib/format'
 import { CheckIcon, ChevronIcon, CrossIcon } from '../components/icons'
 import { cn } from '../lib/utils'
@@ -30,12 +31,10 @@ export function RunItem({ run, definition, nodeName }: Props) {
 
   const summary = [
     run.status === 'queued' && t('runs.summary.queued'),
-    failed !== undefined && t('runs.summary.failedAt', { node: nodeName(failed.type) }),
+    failed !== undefined && <Trans i18nKey="runs.summary.failedAt" values={{ node: nodeName(failed.type) }} components={english} />,
     early !== undefined && t(`runs.summary.${early}`),
     run.startedAt !== undefined && run.finishedAt !== undefined && formatSeconds(run.startedAt, run.finishedAt, i18n.language),
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ].filter((part) => part !== false && part !== undefined)
 
   return (
     <li className="rounded-lg border">
@@ -52,7 +51,16 @@ export function RunItem({ run, definition, nodeName }: Props) {
         <ChevronIcon className={cn('transition-transform', open && 'rotate-90')} />
         <RunStatusBadge status={run.status} />
         <span>{formatDateTime(run.createdAt, i18n.language)}</span>
-        {summary !== '' && <span className="ml-auto text-muted-foreground">{summary}</span>}
+        {summary.length > 0 && (
+          <span className="ml-auto text-muted-foreground">
+            {summary.map((part, i) => (
+              <Fragment key={i}>
+                {i > 0 && ' · '}
+                {part}
+              </Fragment>
+            ))}
+          </span>
+        )}
       </button>
       <div id={body} hidden={!open} className="px-4 py-4 text-sm">
         {open && <RunSteps run={run} definition={definition} nodeName={nodeName} early={early} />}
@@ -70,7 +78,9 @@ function RunSteps({ run, early, definition, nodeName }: Props & { early: Early |
   return (
     <>
       {early !== undefined && run.error !== undefined && (
-        <p className="mb-4 font-medium text-destructive">{t(`runs.${early}`, { error: run.error })}</p>
+        <p className="mb-4 font-medium text-destructive">
+          <Trans i18nKey={`runs.${early}`} values={{ error: run.error }} components={english} />
+        </p>
       )}
       <ol className="ml-2.5">
         {rowsOf(definition, run.steps).map((row) => (
@@ -102,13 +112,19 @@ function StepRow({ row, name }: { row: Row; name: string }) {
         {failed ? <CrossIcon /> : ran && <CheckIcon />}
       </span>
       <div className={cn(!ran && 'text-muted-foreground')}>
-        <span className="font-semibold">{name}</span> <code className="text-xs text-muted-foreground">{row.id}</code>
+        <span lang="en" className="font-semibold">
+          {name}
+        </span> <code className="text-xs text-muted-foreground">{row.id}</code>
         {row.branch !== undefined && <span className="text-muted-foreground"> · {t(`runs.branch.${row.branch}`)}</span>}
       </div>
       {outcome.kind === 'failed' ? (
         <>
           <p className="font-medium text-destructive">
-            {outcome.error === undefined ? t('runs.step.failed') : t('runs.step.failedWith', { error: outcome.error })}
+            {outcome.error === undefined ? (
+              t('runs.step.failed')
+            ) : (
+              <Trans i18nKey="runs.step.failedWith" values={{ error: outcome.error }} components={english} />
+            )}
           </p>
           {outcome.params !== undefined && (
             <details className="mt-1.5 text-xs">

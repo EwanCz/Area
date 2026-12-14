@@ -203,7 +203,7 @@
       "missing": "Bloqué : {{service}} n'est pas connecté.",
       "broken": "Bloqué : la connexion à {{service}} ne fonctionne plus."
     },
-    "when": "Quand : {{trigger}}",
+    "when": "Quand : <en>{{trigger}}</en>",
     "edit": "Modifier",
     "notFound": "Workflow introuvable",
     "new": "Nouveau workflow"
@@ -220,13 +220,13 @@
     },
     "summary": {
       "queued": "Pas encore exécutée",
-      "failedAt": "Échouée à « {{node}} »",
+      "failedAt": "Échouée à « <en>{{node}}</en> »",
       "stoppedBefore": "Échouée avant son premier nœud",
       "stopped": "Interrompue en cours de route"
     },
     "pending": "Ses nœuds s'affichent ici une fois l'exécution terminée.",
-    "stoppedBefore": "Aucun nœud n'a été exécuté : {{error}}",
-    "stopped": "L'exécution s'est arrêtée en cours de route : {{error}}",
+    "stoppedBefore": "Aucun nœud n'a été exécuté : <en>{{error}}</en>",
+    "stopped": "L'exécution s'est arrêtée en cours de route : <en>{{error}}</en>",
     "branch": {
       "then": "alors",
       "else": "sinon"
@@ -235,7 +235,7 @@
       "succeeded": "Réussi",
       "chose": "Réussi · a pris la branche « {{branch}} »",
       "failed": "Échoué",
-      "failedWith": "Échoué : {{error}}",
+      "failedWith": "Échoué : <en>{{error}}</en>",
       "notTaken": "Non exécuté : sur la branche non prise",
       "notRun": "Non exécuté : l'exécution s'est arrêtée avant"
     },

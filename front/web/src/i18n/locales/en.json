@@ -203,7 +203,7 @@
       "missing": "Blocked: {{service}} is not connected.",
       "broken": "Blocked: the connection to {{service}} no longer works."
     },
-    "when": "When: {{trigger}}",
+    "when": "When: <en>{{trigger}}</en>",
     "edit": "Edit",
     "notFound": "Workflow not found",
     "new": "New workflow"
@@ -220,13 +220,13 @@
     },
     "summary": {
       "queued": "Not executed yet",
-      "failedAt": "Failed at “{{node}}”",
+      "failedAt": "Failed at “<en>{{node}}</en>”",
       "stoppedBefore": "Failed before its first node",
       "stopped": "Stopped on its way"
     },
     "pending": "Its nodes show here once the run ends.",
-    "stoppedBefore": "The run executed no node: {{error}}",
-    "stopped": "The run stopped on its way: {{error}}",
+    "stoppedBefore": "The run executed no node: <en>{{error}}</en>",
+    "stopped": "The run stopped on its way: <en>{{error}}</en>",
     "branch": {
       "then": "then",
       "else": "else"
@@ -235,7 +235,7 @@
       "succeeded": "Succeeded",
       "chose": "Succeeded · took the “{{branch}}” branch",
       "failed": "Failed",
-      "failedWith": "Failed: {{error}}",
+      "failedWith": "Failed: <en>{{error}}</en>",
       "notTaken": "Not executed: on the branch not taken",
       "notRun": "Not executed: the run stopped before it"
     },

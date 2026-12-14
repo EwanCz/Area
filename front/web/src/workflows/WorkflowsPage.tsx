@@ -79,7 +79,9 @@ export function WorkflowsPage() {
                           </Link>
                           <Blockers blocks={workflow.blockedBy} serviceName={serviceName} />
                         </td>
-                        <td className="px-4 py-3.5 align-top">{nodeName(workflow.definition.trigger.type)}</td>
+                        <td className="px-4 py-3.5 align-top">
+                          <span lang="en">{nodeName(workflow.definition.trigger.type)}</span>
+                        </td>
                         <td className="px-4 py-3.5 align-top">
                           {workflow.lastRun === undefined ? (
                             <span className="text-muted-foreground">{t('workflows.noRun')}</span>
