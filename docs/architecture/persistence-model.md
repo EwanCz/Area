@@ -197,7 +197,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 
 ## `runs`
 
-Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. The worker creates them: `runs.Store.Create` from the `process-event` job of an event, then `Start` and `Finish` from the `run-workflow` job ([in the worker](workflow-model.md#in-the-worker)).
+Owned by `back/internal/runs`. One row per run of a workflow, from the moment its trigger fired to its end. The worker creates them: `runs.Store.Create` from the `process-event` job of an event, then executes each with `Start`, `RecordStep` and `Finish` from the `run-workflow` job ([in the worker](workflow-model.md#in-the-worker)).
 
 | Column | Type | Holds |
 |---|---|---|
@@ -214,10 +214,11 @@ Owned by `back/internal/runs`. One row per run of a workflow, from the moment it
 
 `(event_id, workflow_id)` is unique, so an event starts each workflow once however many times its `process-event` job runs ([ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md)); two runs without an event never collide, since PostgreSQL never finds two `NULL` equal. `Create` writes the row and its `run-workflow` job in one transaction, and the job holds `{"run_id": …}` only: the worker will read the rest from this table, so no trigger data travels through the queue. `Get` and `List` name the owner in their SQL, an index on `(workflow_id, created_at DESC, id DESC)` serves the history, newest first, and an index on `user_id` serves the cascade from `users`. Clients read the runs with `GET /api/workflows/{id}/runs` and `GET /api/runs/{id}`, each with its steps from [`run_steps`](#run_steps), and every workflow route shows the newest run of the workflow as `lastRun` ([`openapi.yaml`](../../back/openapi.yaml)). `Latest` reads it for a whole page of workflows in one query.
 
-The worker is meant to call two methods, in this order (it does not yet):
+The worker calls, in this order:
 
 - `Start` moves a `queued` run to `running`, sets `started_at`, and returns the run. A run already `running` is returned as it is, its first `started_at` kept, so the job of a worker that stopped halfway can run it again. A run that ended is left unchanged and `Start` answers `runs.ErrEnded`, so the worker cannot execute it again.
-- `Finish` writes the status, the error and the steps of the run in one transaction. It changes only a run that is `queued` or `running`, and writes no step otherwise, so a job that runs twice cannot rewrite what the first end recorded.
+- `RecordedSteps` reads the steps an earlier attempt recorded, and `RecordStep` writes each step as soon as it ends ([`run_steps`](#run_steps)).
+- `Finish` writes the status and the error of the run, and any step not recorded yet, in one transaction. It changes only a run that is `queued` or `running`, and writes no step otherwise, so a job that runs twice cannot rewrite what the first end recorded.
 
 ### Observe it
 
@@ -229,7 +230,7 @@ The worker is meant to call two methods, in this order (it does not yet):
 
 ## `run_steps`
 
-Owned by `back/internal/runs`. One row per step a run executed: the trigger, then each node that ran, the failing one included. A node that never ran has no row: the nodes after a failing one, and those of the branch the condition did not take. A run has no step until it ends.
+Owned by `back/internal/runs`. One row per step a run executed: the trigger, then each node that ran, the failing one included. A node that never ran has no row: the nodes after a failing one, and those of the branch the condition did not take. Each row is written as soon as its step ends, so a running run shows the steps it finished.
 
 | Column | Type | Holds |
 |---|---|---|
@@ -242,11 +243,12 @@ Owned by `back/internal/runs`. One row per step a run executed: the trigger, the
 | `keys` | `jsonb` | the values the step published; `NULL` for a failed step |
 | `error` | `text` | why a failed step failed; `NULL` otherwise |
 
-`(run_id, step_id)` is the primary key, so a step is unique on (run, node) as [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) requires, and `(run_id, position)` is unique. `Finish` writes every row with `ON CONFLICT DO NOTHING`, so a step already recorded keeps its row. Today `Finish` records the steps once the run ends; marking each step done as it ends, and skipping the steps already done when a job runs again, is not written yet.
+`(run_id, step_id)` is the primary key, so a step is unique on (run, node) as [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) requires, and `(run_id, position)` is unique. `RecordStep` commits one row, in a transaction of its own, as soon as the step ended and before the next one runs; `Finish` adds the rows not recorded yet. Both write with `ON CONFLICT DO NOTHING`, so a step already recorded keeps its row. A job that runs again reads the rows with `RecordedSteps`, and the engine skips them ([in the worker](workflow-model.md#in-the-worker)).
 
-No token is stored: a node gets its token through a function, never in its parameters. What a node published or answered can come from a third party, so `Finish` replaces the character U+0000, which PostgreSQL refuses, by U+FFFD (`node.WithoutNUL`) in the steps and the errors. A value JSON cannot hold (a `NaN`) never reaches `Finish`: the engine fails the node that publishes it ([running a workflow](workflow-model.md#running-a-workflow)).
+No token is stored: a node gets its token through a function, never in its parameters. What a node published or answered can come from a third party, so `RecordStep` and `Finish` replace the character U+0000, which PostgreSQL refuses, by U+FFFD (`node.WithoutNUL`) in the steps and the errors. A value JSON cannot hold (a `NaN`) never reaches `Finish`: the engine fails the node that publishes it ([running a workflow](workflow-model.md#running-a-workflow)).
 
 ### Observe it
 
 - `TEST_DATABASE_URL=… go test -v -run Finish ./internal/runs/` (from `back/`): a run that succeeded, one that failed at its second node, one refused before any node (its trigger alone), and one that failed without a step are recorded with their status, error and steps in order (`TestFinishRecordsTheStepsOfTheRun`, which also feeds U+0000); a second `Finish` changes nothing and writes no step (`TestFinishKeepsWhatTheFirstEndRecorded`); a step recorded before keeps its row (`TestFinishKeepsAStepAlreadyRecorded`).
+- `TEST_DATABASE_URL=… go test -v -run TestRecordStep ./internal/runs/`: a run without a step reads none; three steps recorded one by one come back in order, a second record of a step keeps the first, a failed step comes back with its error (U+0000 replaced), the run's history shows them while it is not finished, and `Finish` then adds no row (`TestRecordStepCommitsEachStepAndRecordedStepsGivesThemBack`).
 - `docker compose exec db psql -U area -d area -c '\d run_steps'` lists the eight columns, the primary key `run_steps_pkey` on `(run_id, step_id)`, the unique `run_steps_run_id_position_key`, and the foreign key to `runs`.

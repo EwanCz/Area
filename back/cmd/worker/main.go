@@ -23,6 +23,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	timeouts, err := readTimeouts(os.Getenv)
+	if err != nil {
+		slog.Error("queue timeouts", "err", err)
+		os.Exit(1)
+	}
+
 	dbURL := os.Getenv("DATABASE_URL")
 	db, err := database.OpenMigrated(ctx, dbURL)
 	if err != nil {
@@ -56,12 +62,12 @@ func main() {
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &processWorker{
-		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, logger: slog.Default(),
+		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
 	})
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
 	})
-	client, pool, err := newQueue(ctx, dbURL, workers)
+	client, pool, err := newQueue(ctx, dbURL, workers, timeouts)
 	if err != nil {
 		slog.Error("queue", "err", err)
 		os.Exit(1)

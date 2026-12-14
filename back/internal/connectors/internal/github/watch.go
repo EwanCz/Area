@@ -70,6 +70,30 @@ func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch
 	return node.Watch{Subscription: strconv.FormatInt(inst.ID, 10), Resource: strconv.FormatInt(repo.ID, 10)}, nil
 }
 
+// Recheck finds the repository w.Resource, by its id, among those the user may
+// see through the installation w.Subscription, the one the event came from:
+// GET /user/installations/{id}/repositories, maxPages pages at most. Matching
+// the id, never the name, keeps a renamed repository; taking the event's
+// installation keeps a reinstalled App.
+//
+// A repository no longer visible, or not given to the installation, an
+// installation the user cannot reach or that is gone, and a repository past
+// the 1,000th answer the refusal of Watch. Any other answer of GitHub, a
+// refused token included, is returned as an *APIError, and an error of the
+// token as it is: GitHub could not tell.
+func (t PullRequestOpened) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
+	installation, err := strconv.ParseInt(w.Subscription, 10, 64)
+	if err != nil || installation <= 0 {
+		return notWatchable("the event names no installation of the GitHub App")
+	}
+	_, err = firstInPages(ctx, in, t.baseURL, "/user/installations/"+strconv.FormatInt(installation, 10)+"/repositories", "repositories",
+		func(r listedRepository) bool { return r.ID > 0 && strconv.FormatInt(r.ID, 10) == w.Resource })
+	if err != nil {
+		return watchError(err)
+	}
+	return nil
+}
+
 // errNotFound is returned by firstInPages when no item of the listing matches.
 var errNotFound = errors.New("not found")
 

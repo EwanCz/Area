@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -157,6 +158,25 @@ func TestCreateStartsEveryWorkflowOfAnEvent(t *testing.T) {
 
 	if n := f.runJobs(t); n != 2 {
 		t.Errorf("run-workflow jobs = %d, want 2", n)
+	}
+}
+
+func TestStartedByListsTheWorkflowsAnEventStarted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob", "eve")
+	event, other := f.newEvent(t, "a"), f.newEvent(t, "b")
+	if got, err := f.store.StartedBy(t.Context(), event); err != nil || len(got) != 0 {
+		t.Fatalf("StartedBy of an event that started nothing = %v, %v, want none", got, err)
+	}
+	f.create(t, f.workflows["bob"], &event)
+	f.create(t, f.workflows["eve"], &event)
+	f.create(t, f.newWorkflow(t, f.workflows["bob"].UserID), &other)
+	f.create(t, f.workflows["bob"], nil)
+
+	got, err := f.store.StartedBy(t.Context(), event)
+	bob, eve := f.workflows["bob"].ID, f.workflows["eve"].ID
+	if err != nil || len(got) != 2 || !slices.Contains(got, bob) || !slices.Contains(got, eve) {
+		t.Fatalf("StartedBy = %v, %v, want the workflows of bob and eve, %v and %v", got, err, bob, eve)
 	}
 }
 
@@ -574,4 +594,59 @@ func deref(s *string) string {
 func show(steps []runs.Step) string {
 	b, _ := json.Marshal(steps)
 	return string(b)
+}
+
+func TestRecordStepCommitsEachStepAndRecordedStepsGivesThemBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob")
+	w := f.workflows["bob"]
+	created := f.create(t, w, nil)
+
+	none, err := f.store.RecordedSteps(t.Context(), created.ID)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("RecordedSteps of a run without a step = %v, %v; want none and no error", none, err)
+	}
+
+	record := func(position int, st engine.StepResult) {
+		t.Helper()
+		if err := f.store.RecordStep(t.Context(), created.ID, position, st); err != nil {
+			t.Fatalf("RecordStep(%d, %s) = %v", position, st.ID, err)
+		}
+	}
+	record(0, engine.StepResult{ID: "trigger", Type: "fake.opened", Keys: node.Values{"author": "octocat"}})
+	record(1, engine.StepResult{ID: "n1", Type: "fake.send", Params: node.Values{"to": "a"}, Keys: node.Values{"id": "first"}})
+	// A second record of n1, as a replay that ran it again would send: the
+	// first one stays.
+	record(1, engine.StepResult{ID: "n1", Type: "fake.send", Params: node.Values{"to": "a"}, Keys: node.Values{"id": "second"}})
+	record(2, engine.StepResult{ID: "n2", Type: "fake.send", Params: node.Values{"to": "b"}, Err: errors.New("the partner answered 500\u0000")})
+
+	got, err := f.store.RecordedSteps(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []engine.StepResult{
+		{ID: "trigger", Type: "fake.opened", Keys: node.Values{"author": "octocat"}},
+		{ID: "n1", Type: "fake.send", Params: node.Values{"to": "a"}, Keys: node.Values{"id": "first"}},
+		{ID: "n2", Type: "fake.send", Params: node.Values{"to": "b"}, Err: errors.New("the partner answered 500�")},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("RecordedSteps =\n%+v\nwant\n%+v", got, want)
+	}
+
+	// The run's history shows the steps while it is not finished.
+	r, err := f.store.Get(t.Context(), w.UserID, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Status != runs.StatusQueued || len(r.Steps) != 3 || r.Steps[2].Status != runs.StatusFailed {
+		t.Fatalf("run %s with steps %s, want queued with the three steps", r.Status, show(r.Steps))
+	}
+
+	// Finish with the same steps writes the status, and no second row.
+	if err := f.store.Finish(t.Context(), created.ID, engine.Result{Status: engine.StatusFailed, Err: errBoom, Steps: want}); err != nil {
+		t.Fatal(err)
+	}
+	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM run_steps"); n != 3 {
+		t.Fatalf("%d steps after Finish, want 3", n)
+	}
 }
