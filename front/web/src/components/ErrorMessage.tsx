@@ -20,9 +20,9 @@ const describe = (error: unknown, t: TFunction, exists: (key: string) => boolean
 /**
  * The one place a server error reaches the screen: the message comes from the
  * `code` of its problem document, translated, never from the server's English
- * `title` or `detail`.
+ * `title` or `detail`. `prefix` says what failed, before why.
  */
-export function ErrorMessage({ error }: { error: unknown }) {
+export function ErrorMessage({ error, prefix }: { error: unknown; prefix?: string }) {
   const { t, i18n } = useTranslation()
   if (error === undefined || error === null) {
     return null
@@ -32,6 +32,7 @@ export function ErrorMessage({ error }: { error: unknown }) {
       role="alert"
       className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm"
     >
+      {prefix !== undefined && `${prefix} `}
       {describe(error, t, (key) => i18n.exists(key))}
     </p>
   )

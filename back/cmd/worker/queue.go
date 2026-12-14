@@ -4,20 +4,36 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"gorm.io/gorm"
 
+	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/envvar"
 )
 
 const (
-	// maxWorkers is how many jobs one worker runs at the same time; #7 reads
-	// it from the environment.
-	maxWorkers = 4
+	// defaultConcurrency is how many jobs one worker runs at the same time
+	// when WORKER_CONCURRENCY is not set.
+	defaultConcurrency = 4
+	// maxConcurrency is the most WORKER_CONCURRENCY accepts. A job holds one
+	// connection of the database pool at a time (a step's own queries, or
+	// the lock of a token refresh), so a worker at the bound opens at most
+	// maxConcurrency + queueConns + 1 (the listener) = 43 connections, and
+	// two of them with the API fit under PostgreSQL's default of 100. More
+	// capacity comes from more workers, or from a PostgreSQL that accepts
+	// more connections.
+	maxConcurrency = 32
+	// queueConns is the size of the queue's own pool: the fetch of jobs, the
+	// batch that records their end and the maintenance of the queue. A job
+	// holds none of them while it runs, so it does not grow with the
+	// concurrency.
+	queueConns = 10
 	// softStop is how long a SIGTERM lets the jobs in flight finish before
 	// their context is cancelled; compose.yaml gives the worker 15 s. A run
 	// cut then is left for the next attempt, which resumes it.
@@ -61,18 +77,56 @@ func readTimeouts(getenv func(string) string) (timeouts, error) {
 	return t, nil
 }
 
-// newQueue returns the River client that takes the jobs of workers from the
-// queue in the database at dbURL, and the pool it uses. Only the kinds in
-// workers are fetched: the others stay available for a later version of the
-// worker. The pool is a pgx one, apart from GORM's, as ADR 0006 has the worker
-// consume with riverpgxv5.
-func newQueue(ctx context.Context, dbURL string, workers *river.Workers, t timeouts) (*river.Client[pgx.Tx], *pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, dbURL)
+// readConcurrency reads WORKER_CONCURRENCY with getenv: how many jobs one
+// worker runs at the same time, an integer from 1 to maxConcurrency (both
+// accepted); an unset or empty variable takes defaultConcurrency. Anything else,
+// 0, a negative number, text, a decimal or a number past the bound, is refused.
+func readConcurrency(getenv func(string) string) (int, error) {
+	text := getenv("WORKER_CONCURRENCY")
+	if text == "" {
+		return defaultConcurrency, nil
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, fmt.Errorf("WORKER_CONCURRENCY: %q is not an integer", text)
+	}
+	if n < 1 || n > maxConcurrency {
+		return 0, fmt.Errorf("WORKER_CONCURRENCY: %d is not between 1 and %d", n, maxConcurrency)
+	}
+	return n, nil
+}
+
+// sizeDatabasePool gives the pool of db, which the jobs' handlers share, a
+// connection for each of the concurrency jobs running at once, and never fewer
+// than database.MaxOpenConns: left at its default, a worker asked to run 32
+// jobs would make 22 of them wait for a connection.
+func sizeDatabasePool(db *gorm.DB, concurrency int) error {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("sizing the database pool: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(max(concurrency, database.MaxOpenConns))
+	return nil
+}
+
+// newQueue returns the River client that runs concurrency jobs at once, taking
+// them from the queue in the database at dbURL, and the pool it uses. Only the
+// kinds in workers are fetched: the others stay available for a later version
+// of the worker. The pool is a pgx one, apart from GORM's, as ADR 0006 has the
+// worker consume with riverpgxv5; it has queueConns connections whatever the
+// concurrency.
+func newQueue(ctx context.Context, dbURL string, workers *river.Workers, t timeouts, concurrency int) (*river.Client[pgx.Tx], *pgxpool.Pool, error) {
+	poolConfig, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading the queue's database url: %w", err)
+	}
+	poolConfig.MaxConns = queueConns
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, nil, fmt.Errorf("opening the queue's pool: %w", err)
 	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: maxWorkers}},
+		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: concurrency}},
 		Workers:              workers,
 		FetchOnlyKnownKinds:  true,
 		SoftStopTimeout:      softStop,

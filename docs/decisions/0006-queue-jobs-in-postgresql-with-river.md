@@ -51,7 +51,7 @@ Easier:
 Harder:
 
 - Upgrading River can bring new migrations, which we must add to `back/migrations/` ourselves, one file per River version when it adds an enum value.
-- A load on the queue is a load on the database of the API.
+- A load on the queue is a load on the database of the API: each worker opens up to `max(WORKER_CONCURRENCY, 10) + 11` connections, so `WORKER_CONCURRENCY` is bounded at 32 ([in the worker](../architecture/workflow-model.md#in-the-worker)).
 - River keeps its periodic schedule in memory and starts it over when the leader changes, so the list of due polls must be read from the database.
 
 Still open:

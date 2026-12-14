@@ -9,6 +9,8 @@ import { ServicesPage } from './services/ServicesPage'
 import { GuestOnly } from './session/GuestOnly'
 import { RequireSession } from './session/RequireSession'
 import { homePath } from './session/returnPath'
+import { WorkflowPage } from './workflows/WorkflowPage'
+import { WorkflowsPage } from './workflows/WorkflowsPage'
 
 export const routes: RouteObject[] = [
   {
@@ -38,7 +40,16 @@ export const routes: RouteObject[] = [
       },
       {
         path: '/workflows',
-        element: <PlaceholderPage titleKey="pages.workflows.title" />,
+        element: <WorkflowsPage />,
+      },
+      {
+        path: '/workflows/:id',
+        element: <WorkflowPage />,
+      },
+      {
+        // The builder comes with its own screen; until then the link to it says so.
+        path: '/workflows/:id/edit',
+        element: <PlaceholderPage titleKey="pages.builder.title" bodyKey="pages.builder.unavailable" />,
       },
     ],
   },

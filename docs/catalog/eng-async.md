@@ -15,7 +15,7 @@ What we want to learn: how a durable job queue hands work between processes with
 
 ## Acceptance criteria
 
-The first and the fourth are met, the second and the third partly, the fifth not yet. For a row not yet implemented, "How to observe it" is the planned demonstration.
+The first, the fourth and the last are met, the second and the third partly. For a row not yet implemented, "How to observe it" is the planned demonstration.
 
 | Acceptance criterion | How to observe it | Proof |
 |---|---|---|
@@ -23,7 +23,49 @@ The first and the fourth are met, the second and the third partly, the fifth not
 | An existing broker or job queue carries pending work, and the choice is justified. | Partly: River keeps the jobs in the `db` service, and `docker compose exec db psql -U area -d area -c 'select kind, state from river_job'` shows them. A job is written in the transaction of the row it is about, so a queue that cannot be reached leaves no run behind and no run needs queueing again at start-up (`TestCreateWritesNeitherTheRunNorTheJobAlone`). The record is still proposed. | [ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md) |
 | A worker separate from the application server can be stopped, work queued, then restarted without losing that work. | Partly. Jobs wait in `river_job`, in the `db-data` volume, while the worker is stopped, and survive a restart of the database; on start the worker takes every waiting `run-workflow` job (`TestEveryRunQueuedWhileTheWorkerWasStoppedRunsOnceItStarts`). A worker stopped with `SIGTERM` leaves a run it could not finish in 10 s for the next attempt, and a worker killed in the middle of a run has its job taken back after 6 min: in both cases the run resumes without calling again a step already recorded ([in the worker](../architecture/workflow-model.md#in-the-worker)). Not yet tried: the end of the scripted demo, which needs a connected GitHub account so that the `process-event` jobs can turn the queued events into runs; without one the worker takes the jobs and each stays `retryable` ([Stopping the worker](#stopping-the-worker)). | `TestARunKilledAfterItsFirstReactionResumesWithoutCallingItAgain`, `TestARunCutByTheStopIsLeftForTheNextAttemptWhichResumesIt`, [`scripts/demo-worker-stop.sh`](../../scripts/demo-worker-stop.sh), [ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md) |
 | Third party waits are bounded by documented timeouts. | Met. Every call to a third party goes through one HTTP client, with a connect limit (`HTTP_CONNECT_TIMEOUT`, 5 s) and a limit on the whole call, body included (`HTTP_REQUEST_TIMEOUT`, 15 s), and a whole run is bounded by `WORKER_JOB_TIMEOUT` (5 min). The table of every wait, its limit, its variable and what happens at it is in [Calls to third parties](../architecture/overview.md#calls-to-third-parties). Against a fake that never answers, with short limits, a node fails after its limit with `github: commenting on octo-org/hello#12: no complete answer within 50ms (HTTP_REQUEST_TIMEOUT)` instead of hanging (`TestCommentGivesUpAfterTheRequestLimitOfTheSharedClient`, `TestSendEmailGivesUpAtTheRequestLimitOfTheSharedClient`), its run is recorded `failed` and the worker takes the next job (`TestANodeThatTimesOutFailsItsRunNamingTheLimitAndTheNextJobStillRuns`), the refresh of a token is bounded the same way (`TestATemporaryFailureBreaksNothingAndShowsNoToken`), and a run past `WORKER_JOB_TIMEOUT` is recorded `failed` with `context deadline exceeded` (`TestARunPastTheJobTimeoutIsRecordedFailed`). No code creates a client of its own (`TestNoCodeCreatesItsOwnHTTPClient`). Not configurable: the budgets that bound several calls together (20 s to check what a trigger watches, 8 s to exchange a code, 5 s to revoke a token), shorter than the limit of a call where they apply. | `TestAServerThatNeverAnswersIsGivenUpAfterTheRequestLimit`, `TestABodyThatNeverEndsIsBoundedToo`, `TestTheRequestLimitIsExactlyWhereAnAnswerStopsBeingAccepted`, `TestNoCodeCreatesItsOwnHTTPClient`, [calls to third parties](../architecture/overview.md#calls-to-third-parties) |
-| Worker capacity can be changed through configuration rather than source modification. | Not yet implemented. Planned: change the worker concurrency variable, or `docker compose up --scale worker=3`, with no code change. | Not yet |
+| Worker capacity can be changed through configuration rather than source modification. | Met, with two levers and no code change. **Concurrency per worker:** `WORKER_CONCURRENCY` sets how many jobs one worker runs at once (default 4, an integer from 1 to 32); another value makes the worker exit with status 1 and name the variable. **Number of workers:** `docker compose up -d --scale worker=3` runs three containers on the same queue, each job going to one of them. Observe both with [Scaling the worker](#scaling-the-worker). The limits (the `scheduler` is never scaled, 32 and PostgreSQL's connections) are in [in the worker](../architecture/workflow-model.md#in-the-worker). | `TestTheConcurrencyBoundsTheRunsExecutedAtOnceAndReachesIt`, `TestRunsQueuedForThreeWorkersAreEachExecutedOnce`, `TestReadConcurrencyTakesTheDefaultAndRefusesWhatIsNotAnIntegerFromOneToTheBound`, [`scripts/demo-worker-capacity.sh`](../../scripts/demo-worker-capacity.sh) |
+
+## Scaling the worker
+
+`scripts/demo-worker-capacity.sh [N]` (from the root of the repository, the stack up with the workers wanted, N = 24 by default) calls no third party and needs no account: it seeds N queued runs by SQL, of a workflow made of a trigger and one `core.condition`, while a lock on `run_steps` holds each run at the record of its first step. The runs `running` at that moment are the capacity. Then it releases the lock, waits for the N runs to succeed, and counts the `run started` lines of each worker container.
+
+```bash
+docker compose up -d --build --wait --scale worker=3     # WORKER_CONCURRENCY empty: 4
+scripts/demo-worker-capacity.sh
+```
+
+```text
+== 3 worker container(s); each one says how many jobs it runs at once:
+worker-3 INFO worker started concurrency=4
+worker-2 INFO worker started concurrency=4
+worker-1 INFO worker started concurrency=4
+== locking run_steps for 25s, then seeding 24 runs
+== 10s after the seeding, the lock still held
+runs running: 12
+runs queued:  12
+== lock released: waiting up to 60s for 24 runs to succeed
+runs by status:
+succeeded|24
+== 'run started' lines of these runs, by container
+      6 worker-1
+      9 worker-2
+      9 worker-3
+runs started: 24 lines for 24 different runs (want 24 and 24)
+all 24 runs succeeded
+```
+
+Three workers of four jobs hold 12 runs, and every run is started once, by one container (the split between containers varies from one run of the script to the next). Change the configuration and recreate the workers:
+
+```bash
+WORKER_CONCURRENCY=2 docker compose up -d --wait --scale worker=3 worker
+scripts/demo-worker-capacity.sh
+```
+
+The log lines now read `worker started concurrency=2`, the count `runs running: 6` with `runs queued:  18`, and the end `all 24 runs succeeded` with 24 different runs started once (8, 7 and 9 on the three containers in the run observed). With `--scale worker=1`, `WORKER_CONCURRENCY=32` and `scripts/demo-worker-capacity.sh 40`: `runs running: 32`, `runs queued:  8`, `all 40 runs succeeded`. During that hold, `docker compose exec db psql -U area -d area -Atc "select client_addr, count(*) from pg_stat_activity where datname='area' and client_addr is not null group by 1 order by 2 desc"` listed 35 connections for the worker (and 1 for the API), under the 43 it may open.
+
+A value the worker refuses stops it at start-up. `WORKER_CONCURRENCY=0 docker compose run --rm --no-deps worker` exits with status 1 and prints `ERROR queue concurrency err="WORKER_CONCURRENCY: 0 is not between 1 and 32"`; `-1` and `33` print the same with their value, and `abc` prints `WORKER_CONCURRENCY: "abc" is not an integer`. Started with `docker compose up`, the container exits and restarts until the value is fixed: `docker compose logs worker` shows the error.
+
+Keep `scheduler` at one container: `--scale worker=3` leaves it alone, and `docker compose ps scheduler` lists one.
 
 ## Stopping the worker
 

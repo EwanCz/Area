@@ -145,6 +145,22 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
+// newWorker is the run-workflow handler over db with the given reactions, and
+// a trigger that starts every workflow of the tests.
+func newWorker(db *gorm.DB, logger *slog.Logger, reactions ...node.Node) (*executeWorker, error) {
+	trig := nodetest.Reaction("trig")
+	trig.Def.Kind, trig.Def.Detection, trig.Def.Params = node.KindAction, node.DetectionPolling, nil
+	reg, err := node.NewRegistry([]node.Service{{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone}}, append([]node.Node{trig}, reactions...))
+	if err != nil {
+		return nil, err
+	}
+	store, err := runs.NewStore(db)
+	if err != nil {
+		return nil, err
+	}
+	return &executeWorker{runs: store, workflows: workflows.NewStore(db), engine: &engine.Engine{Registry: reg}, logger: logger}, nil
+}
+
 // queue records a queued run of a new workflow whose reactions are types,
 // node_1 first.
 func (f fixture) queue(t *testing.T, types ...string) uuid.UUID {
@@ -182,14 +198,21 @@ func (f fixture) workflow(t *testing.T, user uuid.UUID, trigger string, params m
 	return stored
 }
 
-// start runs a River client with the worker until the end of the test and
-// returns the jobs it completes or fails for good.
+// start runs a River client with the default concurrency, as startWith.
 func (f fixture) start(t *testing.T) <-chan *river.Event {
+	t.Helper()
+	return f.startWith(t, defaultConcurrency)
+}
+
+// startWith runs a River client that executes concurrency jobs at once, with
+// the worker, until the end of the test and returns the jobs it completes or
+// fails for good.
+func (f fixture) startWith(t *testing.T, concurrency int) <-chan *river.Event {
 	t.Helper()
 	workers := river.NewWorkers()
 	river.AddWorker(workers, f.worker)
 	river.AddWorker(workers, f.process)
-	client, pool, err := newQueue(t.Context(), f.url, workers, defaultTimeouts)
+	client, pool, err := newQueue(t.Context(), f.url, workers, defaultTimeouts, concurrency)
 	if err != nil {
 		t.Fatal(err)
 	}

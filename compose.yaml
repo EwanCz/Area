@@ -75,14 +75,20 @@ services:
       # Empty: the worker's defaults, 5m and 6m (README, Setup).
       WORKER_JOB_TIMEOUT: ${WORKER_JOB_TIMEOUT:-}
       WORKER_RESCUE_AFTER: ${WORKER_RESCUE_AFTER:-}
+      # Empty: 4 jobs at once per worker container.
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # No published port and no container name, and no state outside the
+    # database: `docker compose up -d --scale worker=3` runs three workers.
     # Longer than the 10 s the worker gives the runs in flight to finish; a
     # run cut then is resumed by the next attempt of its job.
     stop_grace_period: 15s
     pull_policy: never
 
+  # Keep it at one container: it is meant to queue the due polls and timers,
+  # which several copies would queue several times. Scale `worker` only.
   scheduler:
     <<: *back
     command: ["scheduler"]

@@ -6,6 +6,12 @@ import en from './i18n/locales/en.json'
 import fr from './i18n/locales/fr.json'
 import { anonymous, fakeServer, json, problem, renderApp, requestsOf, user } from './test/app'
 
+// What /workflows asks for once the session is known: no workflow, no service.
+const home = {
+  'GET /api/workflows?limit=20&offset=0': () => json(200, { items: [], total: 0 }),
+  'GET /api/about.json': () => json(200, { version: '1.0', services: [] }),
+}
+
 const keysOf = (tree: object, prefix = ''): string[] =>
   Object.entries(tree).flatMap(([key, value]: [string, unknown]) =>
     typeof value === 'object' && value !== null ? keysOf(value, `${prefix}${key}.`) : [`${prefix}${key}`],
@@ -35,7 +41,7 @@ describe('routing and the session', () => {
   })
 
   it('renders a protected page with the user of the session', async () => {
-    fakeServer({ 'GET /api/users/me': () => json(200, user) })
+    fakeServer({ 'GET /api/users/me': () => json(200, user), ...home })
     renderApp('/workflows')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Workflows' })).toBeInTheDocument()
@@ -44,7 +50,7 @@ describe('routing and the session', () => {
 
   it('sends the user to /login once the server says the session ended, despite the user SWR kept', async () => {
     let expired = false
-    fakeServer({ 'GET /api/users/me': () => (expired ? anonymous() : json(200, user)) })
+    fakeServer({ 'GET /api/users/me': () => (expired ? anonymous() : json(200, user)), ...home })
     const router = renderApp('/workflows')
     expect(await screen.findByText('Logged in as tristan')).toBeInTheDocument()
 
@@ -69,6 +75,7 @@ describe('routing and the session', () => {
     let calls = 0
     fakeServer({
       'GET /api/users/me': () => (++calls === 1 ? problem(500, 'server.internal') : json(200, user)),
+      ...home,
     })
     renderApp('/workflows')
 
@@ -79,6 +86,7 @@ describe('routing and the session', () => {
     let failing = true
     fakeServer({
       'GET /api/users/me': () => (failing ? problem(500, 'server.internal') : json(200, user)),
+      ...home,
     })
     const router = renderApp('/workflows')
 
@@ -94,6 +102,7 @@ describe('routing and the session', () => {
     let loggedIn = true
     const server = fakeServer({
       'GET /api/users/me': () => (loggedIn ? json(200, user) : anonymous()),
+      ...home,
       'DELETE /api/sessions/current': () => {
         loggedIn = false
         return new Response(null, { status: 204 })
@@ -114,6 +123,7 @@ describe('routing and the session', () => {
   it('keeps the user logged in and says why when logging out fails', async () => {
     fakeServer({
       'GET /api/users/me': () => json(200, user),
+      ...home,
       'DELETE /api/sessions/current': () => problem(500, 'server.internal'),
     })
     const router = renderApp('/workflows')

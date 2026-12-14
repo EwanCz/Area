@@ -1,0 +1,240 @@
+import { act, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '../i18n'
+import { bodyOf, json, problem, renderApp, requestsOf } from '../test/app'
+import { pageOf, serve, workflow } from './fixtures'
+
+const runs = (offset = 0) => `GET /api/workflows/w1/runs?limit=20&offset=${offset}`
+// A trigger, one reaction, then a condition with a branch on each side.
+const withCondition = workflow({
+  enabled: true,
+  definition: {
+    trigger: { id: 'trigger', type: 'github.issue_opened' },
+    reactions: [{ id: 'node_1', type: 'gmail.send_email' }],
+    condition: {
+      id: 'cond',
+      type: 'core.condition',
+      then: [{ id: 'node_2', type: 'gmail.send_email' }],
+      else: [{ id: 'node_3', type: 'gmail.send_email' }],
+    },
+  },
+})
+const run = (fields: object) => ({
+  id: 'r1',
+  workflowId: 'w1',
+  status: 'succeeded',
+  triggerData: {},
+  steps: [],
+  createdAt: '2026-12-13T13:40:00Z',
+  ...fields,
+})
+const ok = (id: string, type: string, keys: object = {}) => ({ id, type, status: 'succeeded', keys })
+const failedAtNode2 = run({
+  status: 'failed',
+  error: 'step "node_2": token expired',
+  startedAt: '2026-12-13T13:40:00Z',
+  finishedAt: '2026-12-13T13:40:02Z',
+  steps: [
+    ok('trigger', 'github.issue_opened'),
+    ok('node_1', 'gmail.send_email'),
+    ok('cond', 'core.condition', { result: true }),
+    { id: 'node_2', type: 'gmail.send_email', status: 'failed', params: { to: 'eve@example.com' }, error: 'token expired' },
+  ],
+})
+
+const open = async (date: string) => {
+  const toggle = await screen.findByRole('button', { name: new RegExp(date) })
+  await userEvent.setup().click(toggle)
+  const body = document.getElementById(toggle.getAttribute('aria-controls') ?? '')
+  if (body === null) throw new Error('the button controls no region')
+  return within(body)
+}
+const stepOf = (run: ReturnType<typeof within>, id: string) => {
+  const item = run.getByText(id).closest('li')
+  if (item === null) throw new Error(`no step ${id}`)
+  return within(item)
+}
+
+afterEach(() => vi.useRealTimers())
+
+describe('WorkflowPage', () => {
+  it('shows the workflow, its switch and the link to edit it', async () => {
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([]) })
+    renderApp('/workflows/w1')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Issue to mail' })).toBeInTheDocument()
+    expect(screen.getByText('When: GitHub · Issue opened')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Enabled: Issue to mail' })).toBeChecked()
+    expect(screen.getByText('This workflow has not run yet.')).toBeInTheDocument()
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Edit' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workflow builder' })).toBeInTheDocument()
+    expect(screen.getByText('Building and editing a workflow is not available yet.')).toBeInTheDocument()
+  })
+
+  it('names the node a run failed at, and once opened, why and with what', async () => {
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([failedAtNode2]) })
+    renderApp('/workflows/w1')
+
+    const toggle = await screen.findByRole('button', { name: /Dec 13, 2026, 1:40 PM/ })
+    expect(toggle).toHaveTextContent('Failed')
+    expect(toggle).toHaveTextContent('Failed at “Gmail · Send an email” · 2 sec')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    const body = await open('Dec 13, 2026, 1:40 PM')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(stepOf(body, 'trigger').getByText('Succeeded')).toBeInTheDocument()
+    expect(stepOf(body, 'node_1').getByText('Succeeded')).toBeInTheDocument()
+    expect(stepOf(body, 'cond').getByText('Succeeded · took the “then” branch')).toBeInTheDocument()
+    const failed = stepOf(body, 'node_2')
+    expect(failed.getByText('Failed: token expired')).toBeInTheDocument()
+    expect(failed.getByText('Parameters received')).toBeInTheDocument()
+    expect(failed.getByText(/"to": "eve@example.com"/)).toBeInTheDocument()
+    expect(stepOf(body, 'node_3').getByText('Not executed: on the branch not taken')).toBeInTheDocument()
+  })
+
+  it('shows every node of a run that succeeded', async () => {
+    const succeeded = run({
+      steps: [ok('trigger', 'github.issue_opened'), ok('node_1', 'gmail.send_email'), ok('cond', 'core.condition', { result: false }), ok('node_3', 'gmail.send_email')],
+    })
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([succeeded]) })
+    renderApp('/workflows/w1')
+
+    const body = await open('Dec 13, 2026, 1:40 PM')
+    expect(stepOf(body, 'cond').getByText('Succeeded · took the “else” branch')).toBeInTheDocument()
+    expect(stepOf(body, 'node_2').getByText('Not executed: on the branch not taken')).toBeInTheDocument()
+    expect(stepOf(body, 'node_3').getByText('Succeeded')).toBeInTheDocument()
+    expect(body.queryByText(/Failed/)).not.toBeInTheDocument()
+  })
+
+  it('says a run stopped on its way when it ended between two nodes', async () => {
+    // The engine records no step for a node it never started, as when the run is cancelled.
+    const cancelled = run({
+      status: 'failed',
+      error: 'before step "cond": context canceled',
+      steps: [ok('trigger', 'github.issue_opened'), ok('node_1', 'gmail.send_email')],
+    })
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([cancelled]) })
+    renderApp('/workflows/w1')
+
+    expect(await screen.findByRole('button', { name: /Stopped on its way/ })).not.toHaveTextContent('before its first node')
+    const body = await open('Dec 13, 2026, 1:40 PM')
+    expect(body.getByText('The run stopped on its way: before step "cond": context canceled')).toBeInTheDocument()
+    expect(body.queryByText(/executed no node/)).not.toBeInTheDocument()
+    expect(stepOf(body, 'node_1').getByText('Succeeded')).toBeInTheDocument()
+    expect(stepOf(body, 'cond').getByText('Not executed: the run stopped before it')).toBeInTheDocument()
+  })
+
+  it('says why a run stopped before its first node', async () => {
+    const refused = run({
+      status: 'failed',
+      error: 'gmail is not connected',
+      steps: [ok('trigger', 'github.issue_opened')],
+    })
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([refused]) })
+    renderApp('/workflows/w1')
+
+    expect(await screen.findByRole('button', { name: /Failed before its first node/ })).toBeInTheDocument()
+    const body = await open('Dec 13, 2026, 1:40 PM')
+    expect(body.getByText('The run executed no node: gmail is not connected')).toBeInTheDocument()
+    expect(stepOf(body, 'node_1').getByText('Not executed: the run stopped before it')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['queued', 'Queued', 'Not executed yet'],
+    ['running', 'Running', ''],
+  ])('says a %s run shows its nodes once it ends', async (status, badge, summary) => {
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([run({ status })]) })
+    renderApp('/workflows/w1')
+
+    const toggle = await screen.findByRole('button', { name: /Dec 13, 2026, 1:40 PM/ })
+    expect(toggle).toHaveTextContent(`${badge}Dec 13, 2026, 1:40 PM${summary}`)
+    const body = await open('Dec 13, 2026, 1:40 PM')
+    expect(body.getByText('Its nodes show here once the run ends.')).toBeInTheDocument()
+  })
+
+  it('turns the workflow off from its page and shows the state the server answers', async () => {
+    const server = serve({
+      'GET /api/workflows/w1': () => json(200, withCondition),
+      [runs()]: pageOf([]),
+      'PATCH /api/workflows/w1': () => json(200, { ...withCondition, enabled: false }),
+    })
+    renderApp('/workflows/w1')
+    const toggle = await screen.findByRole('switch', { name: 'Enabled: Issue to mail' })
+
+    await userEvent.setup().click(toggle)
+
+    await vi.waitFor(() => expect(toggle).not.toBeChecked())
+    const patch = server.mock.calls.findIndex(([, init]) => init?.method === 'PATCH')
+    expect(bodyOf(server, patch)).toEqual({ enabled: false })
+    // The answer went into the cache: the workflow is not asked again to show it.
+    expect(requestsOf(server).filter((r) => r === 'GET /api/workflows/w1')).toHaveLength(1)
+  })
+
+  it('keeps the state of the server on its page and says why when the server refuses', async () => {
+    serve({
+      'GET /api/workflows/w1': () => json(200, withCondition),
+      [runs()]: pageOf([]),
+      'PATCH /api/workflows/w1': () => problem(500, 'server.internal'),
+    })
+    renderApp('/workflows/w1')
+    const toggle = await screen.findByRole('switch', { name: 'Enabled: Issue to mail' })
+
+    await userEvent.setup().click(toggle)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '“Issue to mail” could not be disabled. The server failed. Try again later.',
+    )
+    expect(toggle).toBeChecked()
+  })
+
+  it('lists the runs newest first, as the server orders them', async () => {
+    const older = run({ id: 'r0', createdAt: '2026-12-12T08:00:00Z' })
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([run({}), older]) })
+    renderApp('/workflows/w1')
+
+    await screen.findByRole('button', { name: /Dec 13, 2026/ })
+    const toggles = screen.getAllByRole('button', { expanded: false })
+    expect(toggles.map((b) => b.textContent)).toEqual([
+      expect.stringContaining('Dec 13, 2026, 1:40 PM'),
+      expect.stringContaining('Dec 12, 2026, 8:00 AM'),
+    ])
+  })
+
+  it('shows a run that ends without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let items = [run({ status: 'queued' })]
+    const server = serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: () => pageOf(items)() })
+    renderApp('/workflows/w1')
+    expect(await screen.findByRole('button', { name: /Queued/ })).toBeInTheDocument()
+
+    items = [failedAtNode2]
+    await act(() => vi.advanceTimersByTimeAsync(5500))
+
+    expect(await screen.findByRole('button', { name: /Failed at “Gmail · Send an email”/ })).toBeInTheDocument()
+    expect(requestsOf(server).filter((r) => r === runs())).toHaveLength(2)
+  })
+
+  it.each([
+    [404, 'workflow.not_found'],
+    [400, 'request.invalid_parameter'],
+  ])('says the workflow is not found when the server answers %i', async (status, code) => {
+    serve({ 'GET /api/workflows/w1': () => problem(status, code), [runs()]: () => problem(status, code) })
+    renderApp('/workflows/w1')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workflow not found' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '← Workflows' })).toHaveAttribute('href', '/workflows')
+  })
+
+  it('reads in French', async () => {
+    await i18n.changeLanguage('fr')
+    serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([failedAtNode2]) })
+    renderApp('/workflows/w1')
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Exécutions' })).toBeInTheDocument()
+    const body = await open('13 déc. 2026, 13:40')
+    expect(stepOf(body, 'node_2').getByText('Échoué : token expired')).toBeInTheDocument()
+    expect(stepOf(body, 'node_3').getByText('Non exécuté : sur la branche non prise')).toBeInTheDocument()
+  })
+})
