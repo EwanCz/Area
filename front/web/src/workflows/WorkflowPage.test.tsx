@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { bodyOf, json, problem, renderApp, requestsOf } from '../test/app'
 import { pageOf, serve, workflow } from './fixtures'
@@ -56,6 +56,8 @@ const stepOf = (run: ReturnType<typeof within>, id: string) => {
   return within(item)
 }
 
+// The edit link opens the builder, which its route loads on demand.
+beforeAll(() => import('./builder/BuilderPage'))
 afterEach(() => vi.useRealTimers())
 
 describe('WorkflowPage', () => {
@@ -70,7 +72,8 @@ describe('WorkflowPage', () => {
 
     await userEvent.setup().click(screen.getByRole('link', { name: 'Edit' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Workflow builder' })).toBeInTheDocument()
-    expect(screen.getByText('Building and editing a workflow is not available yet.')).toBeInTheDocument()
+    // The builder opens on this workflow, not on an empty draft.
+    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Issue to mail')
   })
 
   it('names the node a run failed at, and once opened, why and with what', async () => {

@@ -10,8 +10,7 @@
       "title": "Page not found"
     },
     "builder": {
-      "title": "Workflow builder",
-      "unavailable": "Building and editing a workflow is not available yet."
+      "title": "Workflow builder"
     }
   },
   "errors": {
@@ -201,7 +200,8 @@
     },
     "when": "When: {{trigger}}",
     "edit": "Edit",
-    "notFound": "Workflow not found"
+    "notFound": "Workflow not found",
+    "new": "New workflow"
   },
   "runs": {
     "title": "Runs",
@@ -235,5 +235,62 @@
       "notRun": "Not executed: the run stopped before it"
     },
     "params": "Parameters received"
+  },
+  "builder": {
+    "back": "Workflows",
+    "name": "Name",
+    "save": "Save",
+    "saving": "Saving…",
+    "needsTrigger": "Choose a trigger first.",
+    "canvas": "Steps of the workflow",
+    "chooseTrigger": "Choose a trigger",
+    "addStep": "Add a step",
+    "addReaction": "Add a reaction",
+    "insertHere": "Add a step here",
+    "condition": {
+      "name": "Condition",
+      "onlyOne": "A workflow holds one condition at most.",
+      "atEnd": "The condition comes after the last reaction."
+    },
+    "kind": {
+      "action": "Trigger",
+      "reaction": "Reaction",
+      "condition": "Condition"
+    },
+    "then": "If true",
+    "else": "Otherwise",
+    "remove": "Remove {{name}}",
+    "removeStep": "Remove this step",
+    "unknownNode": "The server no longer offers this node: remove it.",
+    "panel": "Settings of the step",
+    "nothingSelected": "Choose a step to fill in its settings.",
+    "required": "required",
+    "optional": "optional",
+    "choose": "Choose…",
+    "insertValue": "Insert a value",
+    "insertValueOf": "Insert a value in {{name}}",
+    "noValue": "No step before this one publishes a value.",
+    "notConnected": "{{name}} is not connected. The workflow can be saved, but it will not run until {{name}} is connected.",
+    "keptDraft": "Your draft is kept while you connect.",
+    "errors": {
+      "workflow": "The server refuses the workflow.",
+      "name": "The server refuses this name:",
+      "step": "The server refuses this step:",
+      "field": "The server refuses this parameter:",
+      "count_one": "{{count}} error",
+      "count_other": "{{count}} errors"
+    },
+    "flow": {
+      "nodeDescription": "Each step is a group of buttons: Tab moves from one to the next.",
+      "edgeDescription": "A link between two steps.",
+      "controls": "Canvas controls",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fitView": "Show the whole workflow",
+      "interactive": "Lock the canvas",
+      "minimap": "Overview of the canvas",
+      "handle": "Link point",
+      "moved": "Moved to x {{x}}, y {{y}}"
+    }
   }
 }

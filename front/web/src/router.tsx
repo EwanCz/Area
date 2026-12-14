@@ -4,7 +4,7 @@ import { ConfirmPage } from './auth/ConfirmPage'
 import { LoginPage } from './auth/LoginPage'
 import { SignUpDonePage } from './auth/SignUpDonePage'
 import { SignUpPage } from './auth/SignUpPage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
+import { NotFoundPage } from './pages/NotFoundPage'
 import { ServicesPage } from './services/ServicesPage'
 import { GuestOnly } from './session/GuestOnly'
 import { RequireSession } from './session/RequireSession'
@@ -46,16 +46,21 @@ export const routes: RouteObject[] = [
         path: '/workflows/:id',
         element: <WorkflowPage />,
       },
+      // The builder and its canvas library load apart: the other pages never need them.
       {
-        // The builder comes with its own screen; until then the link to it says so.
+        path: '/workflows/new',
+        lazy: async () => ({ Component: (await import('./workflows/builder/BuilderPage')).BuilderPage }),
+      },
+      {
+        // A key per workflow: going from one to another starts from its own draft.
         path: '/workflows/:id/edit',
-        element: <PlaceholderPage titleKey="pages.builder.title" bodyKey="pages.builder.unavailable" />,
+        lazy: async () => ({ Component: (await import('./workflows/builder/BuilderPage')).EditBuilderPage }),
       },
     ],
   },
   {
     path: '*',
-    element: <PlaceholderPage titleKey="pages.notFound.title" />,
+    element: <NotFoundPage />,
   },
 ]
 
