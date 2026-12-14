@@ -228,7 +228,26 @@ func (s *Store) WatchingKey(ctx context.Context, service, subscription string) (
 // not exist or belongs to another user is not an error: the user has no
 // such workflow afterwards either way.
 func (s *Store) Delete(ctx context.Context, userID, id uuid.UUID) error {
-	if err := s.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).Delete(&Workflow{}).Error; err != nil {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var watched []watchRow
+		err := tx.Table("workflow_watches").Joins("JOIN workflows w ON w.id = workflow_watches.workflow_id").
+			Where("w.id = ? AND w.user_id = ?", id, userID).Find(&watched).Error
+		if err != nil {
+			return fmt.Errorf("reading what a workflow watched: %w", err)
+		}
+		if err := tx.Where("id = ? AND user_id = ?", id, userID).Delete(&Workflow{}).Error; err != nil {
+			return err
+		}
+		// The watch went with the workflow (ON DELETE CASCADE), and with it
+		// the reason to poll its key.
+		for _, o := range watched {
+			if err := polls.Release(tx, polls.Args{Service: o.Service, Subscription: o.Subscription}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("deleting a workflow: %w", err)
 	}
 	return nil
