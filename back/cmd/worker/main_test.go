@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -8,7 +9,17 @@ import (
 	"github.com/EwanCz/Area/back/internal/maintest"
 )
 
-func TestMain(m *testing.M) { maintest.Run(m, main) }
+// The child process runs main, or the worker of the kill test when that test
+// names its folder of calls.
+func TestMain(m *testing.M) {
+	maintest.Run(m, func() {
+		if dir := os.Getenv(envCallsDir); dir != "" {
+			killableWorker(dir)
+			return
+		}
+		main()
+	})
+}
 
 func TestWorkerRefusesToStartWithARescueNotLongerThanTheJobTimeout(t *testing.T) {
 	// The default timeout is 5m: an equal rescue would take a job back from a
