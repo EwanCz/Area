@@ -37,7 +37,7 @@ The three were run on the same scenarios. The results are in [Job queue](../tech
 - **Enqueueing:** the API inserts the event and the job in one GORM transaction, with the `riverdatabasesql` driver. The worker consumes with `riverpgxv5`.
 - **Docker Compose:** the queue is the existing `db` service. It gets no service, volume or credential of its own.
 - **Tables:** River's SQL (`river migrate-get`, v0.51.2) is in `back/migrations/` and applied by the `migrate` service, as every other table (ADR 0004). River's own migrator is not run, so the schema keeps one history, and its version 001, which creates that migrator's table, is left out. The SQL is split in two files before River's version 005: PostgreSQL refuses to use the enum value `pending` in the transaction that added it, and Atlas runs each file in one.
-- **A killed job:** the worker must set `RescueStuckJobsAfter`, longer than the job timeout. Both values are not chosen yet.
+- **A killed job:** the worker sets the job timeout (`JobTimeout`) to 5 min and `RescueStuckJobsAfter` to 6 min, read from `WORKER_JOB_TIMEOUT` and `WORKER_RESCUE_AFTER`; it refuses to start when the second is not longer than the first, so a job is never taken back while its attempt can still run. 5 min bounds a whole run, each third-party call being bounded at 30 s; 6 min is the next round value. A run killed in the middle resumes after its recorded steps ([ADR 0003](0003-store-each-event-once-and-run-each-reaction-once.md)).
 
 ## Consequences
 
@@ -66,6 +66,8 @@ Still open:
 | `migrate` creates River's tables | `cp .env.example .env`, set `TOKEN_ENCRYPTION_KEY` in it, `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\dt river*'` | `river_job`, `river_leader`, `river_notification`, `river_queue` |
 | Run again, nothing is applied twice | `docker compose up migrate` | `No migration files to execute` |
 | A job whose consumer is killed during it is run again by the next consumer, on our migrations | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v ./internal/queue/` (a PostgreSQL user with the `CREATEDB` right) | `TestAJobWhoseConsumerWasKilledIsRunByTheNextOne` passes, in about 20 s |
+| The worker killed after the first reaction of a run: the run resumes and ends `succeeded`, the first reaction called once | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v -run Killed ./cmd/worker/` | `TestARunKilledAfterItsFirstReactionResumesWithoutCallingItAgain` passes, in about 20 s (short rescue values in the test) |
+| A rescue delay not longer than the job timeout is refused | `WORKER_RESCUE_AFTER=5m go run ./cmd/worker` (from `back/`) | exit status 1, `WORKER_RESCUE_AFTER (5m0s) must be longer than WORKER_JOB_TIMEOUT (5m0s)` |
 
 The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker takes the `run-workflow` jobs (`TestTheWorkerExecutesAQueuedRunUntilItSucceeds`, `back/cmd/worker/`) and leaves the kinds it does not handle `available` (`TestAProcessEventJobWaitsForItsWorker`).
 
@@ -74,3 +76,4 @@ The CI runs it against a PostgreSQL service. The API queues a `process-event` jo
 - 2026-12-07 – First version.
 - 2026-12-10 – A run and its job are written in one transaction: a queue that cannot be reached leaves no run behind, so nothing is queued again at start-up.
 - 2026-12-14 – The worker consumes with `riverpgxv5`, fetches only the kinds it handles (`FetchOnlyKnownKinds`) and gives the jobs in flight 10 s on stop (`SoftStopTimeout`). `RescueStuckJobsAfter` and the job timeout are still not chosen.
+- 2026-12-14 – Chosen: `JobTimeout` 5 min, `RescueStuckJobsAfter` 6 min, both from the environment. A job cut by the stop is left to River's retry instead of being recorded failed.
