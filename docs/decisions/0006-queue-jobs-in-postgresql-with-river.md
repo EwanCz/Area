@@ -67,9 +67,10 @@ Still open:
 | Run again, nothing is applied twice | `docker compose up migrate` | `No migration files to execute` |
 | A job whose consumer is killed during it is run again by the next consumer, on our migrations | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v ./internal/queue/` (a PostgreSQL user with the `CREATEDB` right) | `TestAJobWhoseConsumerWasKilledIsRunByTheNextOne` passes, in about 20 s |
 
-The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker does not take jobs yet.
+The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker takes the `run-workflow` jobs (`TestTheWorkerExecutesAQueuedRunUntilItSucceeds`, `back/cmd/worker/`) and leaves the kinds it does not handle `available` (`TestAProcessEventJobWaitsForItsWorker`).
 
 ## Revisions
 
 - 2026-12-07 – First version.
 - 2026-12-10 – A run and its job are written in one transaction: a queue that cannot be reached leaves no run behind, so nothing is queued again at start-up.
+- 2026-12-14 – The worker consumes with `riverpgxv5`, fetches only the kinds it handles (`FetchOnlyKnownKinds`) and gives the jobs in flight 10 s on stop (`SoftStopTimeout`). `RescueStuckJobsAfter` and the job timeout are still not chosen.
