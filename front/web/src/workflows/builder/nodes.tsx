@@ -6,6 +6,7 @@ import { Badge } from '../../components/ui/badge'
 import { cn } from '../../lib/utils'
 import { AddMenu, TriggerMenu } from './AddMenu'
 import { useBuilder } from './context'
+import type { Place } from './draft'
 import type { BuilderNode, StepNodeData } from './layout'
 
 type Props<T extends BuilderNode['type']> = NodeProps<Extract<BuilderNode, { type: T }>>
@@ -21,6 +22,12 @@ const Ends = () => (
 
 const kindOf = (spot: StepNodeData['spot']) =>
   spot.place === 'trigger' ? 'action' : spot.place === 'condition' ? 'condition' : 'reaction'
+
+/**
+ * The branch a list belongs to, as a translation context: the canvas shows it
+ * with lines, which a screen reader does not see, so the words say it too.
+ */
+const branchOf = (place: Place) => (place === 'chain' ? undefined : place)
 
 /** A step: its service and kind, its name, which opens its settings, and a button that removes it. */
 export function StepNode({ data: { step, spot } }: Props<'step'>) {
@@ -43,7 +50,7 @@ export function StepNode({ data: { step, spot } }: Props<'step'>) {
       <Ends />
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="truncate">
-          {service} · {t(`builder.kind.${kindOf(spot)}`)}
+          {service} · {t(`builder.kind.${kindOf(spot)}`, { context: 'index' in spot ? branchOf(spot.place) : undefined })}
         </span>
         <span className="flex items-center gap-1">
           {refused > 0 && <Badge variant="destructive">{t('builder.errors.count', { count: refused })}</Badge>}
@@ -80,7 +87,7 @@ export function InsertNode({ data: { place, index } }: Props<'insert'>) {
     <AddMenu place={place} index={index}>
       <button
         type="button"
-        aria-label={t('builder.insertHere')}
+        aria-label={t('builder.insertHere', { context: branchOf(place) })}
         className="nodrag flex size-7 items-center justify-center rounded-full border border-input bg-background hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <PlusIcon className="size-4" />
@@ -97,7 +104,8 @@ export function AppendNode({ data: { place, index } }: Props<'append'>) {
   const { t } = useTranslation()
   const { draft } = useBuilder()
   // At the end of the chain of a draft without condition, the step may be one.
-  const label = place === 'chain' && draft.condition === undefined ? t('builder.addStep') : t('builder.addReaction')
+  const label =
+    place === 'chain' && draft.condition === undefined ? t('builder.addStep') : t('builder.addReaction', { context: branchOf(place) })
   return (
     <>
       <Ends />

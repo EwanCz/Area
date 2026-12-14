@@ -77,13 +77,12 @@ async function buildMvp(user: UserEvent) {
   await user.selectOptions(screen.getByRole('combobox', { name: 'operator (required)' }), 'equals')
   await type(user, 'right (optional)', 'main')
 
-  // The first "Add a reaction" is the one of the "then" branch, on the left.
-  await press(user, 'Add a reaction', 0)
+  await press(user, 'Add a reaction if true')
   await choose(user, 'Send an email')
   await type(user, 'to (required)', 'me@example.com')
   await insert(user, 'subject', 'title')
 
-  await press(user, 'Add a reaction', 0)
+  await press(user, 'Add a reaction if true')
   await choose(user, 'Comment on a pull request')
   await insert(user, 'repository', 'repository')
   await insert(user, 'number', 'number')
@@ -155,7 +154,7 @@ describe('BuilderPage', () => {
     const steps = screen.getAllByRole('button', { name: /^Remove / }).length
 
     // In a branch, and on the chain, a second one is refused, and choosing it adds nothing.
-    for (const [name, index] of [['Add a reaction', 0], ['Add a reaction', 1], ['Add a step here', 1]] as const) {
+    for (const [name, index] of [['Add a reaction if true', 0], ['Add a reaction otherwise', 0], ['Add a step here', 1]] as const) {
       await press(user, name, index)
       const second = await screen.findByRole('menuitem', { name: /^Condition/ })
       expect(second).toHaveAttribute('aria-disabled', 'true')
@@ -164,6 +163,27 @@ describe('BuilderPage', () => {
       expect(screen.getByRole('menu')).toBeInTheDocument()
       await user.keyboard('{Escape}')
       expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(steps)
+    }
+  })
+
+  it('names the branch of each reaction, and of each button that adds one', async () => {
+    const user = userEvent.setup()
+    builder()
+    renderApp('/workflows/new')
+    await press(user, 'Choose a trigger')
+    await choose(user, 'A pull request is opened')
+    await press(user, 'Add a step')
+    await choose(user, 'Condition')
+    await press(user, 'Add a reaction if true')
+    await choose(user, 'Send an email')
+    await press(user, 'Add a reaction otherwise')
+    await choose(user, 'Comment on a pull request')
+
+    // A screen reader goes through the buttons one by one: each says its branch.
+    expect(screen.getByText('Gmail · Reaction if true')).toBeInTheDocument()
+    expect(screen.getByText('GitHub · Reaction otherwise')).toBeInTheDocument()
+    for (const name of ['Add a reaction if true', 'Add a reaction otherwise', 'Add a step here, if true', 'Add a step here, otherwise']) {
+      expect(screen.getAllByRole('button', { name })).toHaveLength(1)
     }
   })
 
@@ -419,7 +439,7 @@ describe('BuilderPage', () => {
     expect(screen.getByRole('textbox', { name: 'repository (requis)' })).toBeInTheDocument()
     await press(user, 'Ajouter une étape')
     await choose(user, 'Condition')
-    await press(user, 'Ajouter une réaction', 0)
+    await press(user, 'Ajouter une réaction si vrai')
     const condition = await screen.findByRole('menuitem', { name: /^Condition/ })
     expect(condition).toHaveTextContent('Un workflow a une condition au plus.')
     await user.keyboard('{Escape}')

@@ -246,7 +246,11 @@
     "chooseTrigger": "Choose a trigger",
     "addStep": "Add a step",
     "addReaction": "Add a reaction",
+    "addReaction_then": "Add a reaction if true",
+    "addReaction_else": "Add a reaction otherwise",
     "insertHere": "Add a step here",
+    "insertHere_then": "Add a step here, if true",
+    "insertHere_else": "Add a step here, otherwise",
     "condition": {
       "name": "Condition",
       "onlyOne": "A workflow holds one condition at most.",
@@ -255,6 +259,8 @@
     "kind": {
       "action": "Trigger",
       "reaction": "Reaction",
+      "reaction_then": "Reaction if true",
+      "reaction_else": "Reaction otherwise",
       "condition": "Condition"
     },
     "then": "If true",

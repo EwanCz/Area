@@ -246,7 +246,11 @@
     "chooseTrigger": "Choisir un déclencheur",
     "addStep": "Ajouter une étape",
     "addReaction": "Ajouter une réaction",
+    "addReaction_then": "Ajouter une réaction si vrai",
+    "addReaction_else": "Ajouter une réaction sinon",
     "insertHere": "Ajouter une étape ici",
+    "insertHere_then": "Ajouter une étape ici, si vrai",
+    "insertHere_else": "Ajouter une étape ici, sinon",
     "condition": {
       "name": "Condition",
       "onlyOne": "Un workflow a une condition au plus.",
@@ -255,6 +259,8 @@
     "kind": {
       "action": "Déclencheur",
       "reaction": "Réaction",
+      "reaction_then": "Réaction si vrai",
+      "reaction_else": "Réaction sinon",
       "condition": "Condition"
     },
     "then": "Si vrai",
