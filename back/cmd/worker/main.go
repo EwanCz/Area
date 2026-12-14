@@ -1,6 +1,6 @@
 // Command worker takes the jobs from the queue until it is stopped: it turns
-// each stored event into queued runs (process-event), and executes each run
-// with the engine (run-workflow).
+// each stored event into queued runs (process-event), polls the services that
+// send no webhook (poll), and executes each run with the engine (run-workflow).
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/polls"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -58,11 +59,19 @@ func main() {
 		slog.Error("events", "err", err)
 		os.Exit(1)
 	}
+	pollStore, err := polls.NewStore(db)
+	if err != nil {
+		slog.Error("polls", "err", err)
+		os.Exit(1)
+	}
 	workflowStore := workflows.NewStore(db)
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &processWorker{
 		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
+	})
+	river.AddWorker(workers, &pollWorker{
+		polls: pollStore, events: eventStore, workflows: workflowStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
 	})
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),

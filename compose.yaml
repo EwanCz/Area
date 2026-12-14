@@ -80,6 +80,13 @@ services:
   scheduler:
     <<: *back
     command: ["scheduler"]
+    environment:
+      <<: *database-env
+      # Empty: the scheduler's default, 60s (README, Setup).
+      POLL_PERIOD: ${POLL_PERIOD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     pull_policy: never
 
   # The web client, built into static files and served by nginx, which also sends

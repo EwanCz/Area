@@ -34,6 +34,7 @@ Then set in `.env`:
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
 | `WORKER_JOB_TIMEOUT`, `WORKER_RESCUE_AFTER` | `worker`, through Compose or started outside it | optional, Go durations (`5m`, `90s`): how long one attempt of a job may run before its run is recorded failed (default `5m`), and how long a job stays `running` before the queue takes it back from a worker that died (default `6m`). `WORKER_RESCUE_AFTER` must be longer than `WORKER_JOB_TIMEOUT`: otherwise, or with a value that is not a positive duration, the worker exits with status 1 and names the variable ([ENG-ASYNC](docs/catalog/eng-async.md)) |
+| `POLL_PERIOD` | `scheduler`, through Compose or started outside it | optional, a Go duration (`60s`, `2m`): how often the scheduler queues the poll of each watched Gmail search (default `60s`, **provisional**). A value that is not a positive duration makes the scheduler exit with status 1 and name the variable ([decision 0011](docs/decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md)) |
 | `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` | Compose, for `api` | where GitHub and Google send a user back (default `http://localhost:<API_PORT>/api/connections/github/callback`, and the same with `gmail`) |
 | `CONNECTIONS_RETURN_URL` | Compose, for `api` | the services screen of the web client, where a user ends up after connecting a service (default `http://localhost:<WEB_PORT>/services`, so `http://localhost:5173/services`) |
 
@@ -93,7 +94,7 @@ The addresses it results in:
 |---|---|---|
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
 | `worker` | Takes the queued runs from the queue and executes them | not exposed |
-| `scheduler` | Will queue the due jobs; for now it only starts and waits | not exposed |
+| `scheduler` | Queues the `poll` job of each watched Gmail search every `POLL_PERIOD`; one instance only | not exposed |
 | `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` to `api` | `http://localhost:5173`, see the addresses above |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
