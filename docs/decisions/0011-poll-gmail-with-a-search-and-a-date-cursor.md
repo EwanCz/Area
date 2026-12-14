@@ -55,7 +55,7 @@ A message can match two searches of one user. The events table is unique on (ser
 **Option 3A – One poll per user, Gmail account and normalised search.** The subscription and the resource of the event, and the row of the cursor, are all this key. Workflows of the same user with the same account and search share one poll and one event. The cursor lives in a new table `poll_cursors`, written in the transaction that stores the events.
 
 - Pros: one Gmail call serves every workflow with the same search; each email is one event per key; the poll uses the token of the user whose workflows it starts.
-- Cons: a table to add; reconnecting another Gmail account leaves the recorded key stale (see *Still open*).
+- Cons: a table to add; reconnecting another Gmail account leaves the recorded key stale (see *Decided after the first draft*).
 
 **Option 3B – One poll per workflow, the cursor in `workflow_watches`.**
 
@@ -97,10 +97,13 @@ River stays the queue in both options.
 - The poll is a job like any other: it runs in the worker, so its timeout, its capacity and its resume after a stop are those of ENG-ASYNC.
 - Pages that still say otherwise, to correct with the code: the `historyId` cursor in ADR 0003, "Pub/Sub push" in [`eng-ext.md`](../catalog/eng-ext.md), "planned, not yet registered" for `gmail.send_email` and "Not built" for the scheduler in the architecture pages, and `429` alone for the sending quota in [`gmail-send-email.md`](../architecture/gmail-send-email.md).
 
+### Decided after the first draft
+
+- **The bound of 10 pages: the cursor stays.** When a poll reads 1,000 messages and a next page remains, it cannot tell which ones it has not seen (the order is not documented), so it does not move the cursor and logs a warning with the number of pages read. The next poll reads the same window, and the unique key of the events stores nothing twice. The team accepts the residual case on 2026-12-14: with more than 1,000 emails matching one search since the cursor, a poll never finishes and the workflow does not start for the emails past the bound. The product is a student project and a mailbox with that many matches is out of its scope; no client shows this state.
+- **A user who reconnects another Gmail account** while workflows are enabled: the key recorded at enabling names the old account. The poll compares the account of the token with the key; when they differ it stops, queues nothing for that key and the user must connect Gmail again with the account the workflow was enabled with (decided 2026-12-14). Still to settle with the code: how the clients show it. `blockedBy` follows the state of a connection, and a connection to another account is working, so the poll must record the stop in a way the workflow list can read.
+
 ### Still open
 
-- **The bound of 10 pages.** The results come in an order Google does not document, so when a poll reads 1,000 messages and there is still a next page, it cannot tell which ones it has not seen. Advancing the cursor loses emails; keeping it makes the next poll read the same window and, if more than 1,000 emails match, never finish. Neither is acceptable without the team's choice, and the numbers to decide with come from the trial.
-- **A user who reconnects another Gmail account** while workflows are enabled: the key recorded at enabling names the old account. The poll must compare the account of the token with the key and stop, visibly, when they differ; what the user then sees is not decided.
 - **The normalisation of the search** (surrounding spaces, runs of spaces). Two spellings of one search only poll twice, which is harmless; the exact rule is written with the code.
 
 ## How to observe it
@@ -118,3 +121,5 @@ Nothing in this record is built yet. What must be shown, and is planned with the
 **The trial that decides the open values** (to run before the code is written): on a real mailbox, with the token of a test user, send an email to it, then read `GET /gmail/v1/users/me/messages?q=<search> after:<seconds>` and `messages.get?format=metadata` for the same message; write down what `after:` compares (send an email dated in the past), whether the metadata format returns `from`, `subject`, `date` and the snippet, and the order of the results.
 
 ## Revisions
+
+- 2026-12-14 – Both open cases decided with the team: the cursor stays when the bound of pages is reached, and a poll stops when the account of the token is not the one recorded.
