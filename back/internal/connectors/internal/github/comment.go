@@ -45,15 +45,19 @@ type CommentPullRequest struct {
 func (CommentPullRequest) Definition() node.Definition { return commentDefinition }
 
 // Validate refuses a literal repository that is not owner/name, a literal
-// number that is not a pull request number, and a text that is not text or
-// holds only spaces. A value holding a {{ }} reference is checked by Execute,
-// once resolved; workflows.Validate checks the reference itself.
+// number that is not a pull request number, and a text that holds only spaces.
+// A value holding a {{ }} reference is checked by Execute, once resolved;
+// workflows.Validate checks the reference itself.
 func (CommentPullRequest) Validate(params node.Values) []node.FieldError {
 	errs := node.CheckParams(commentDefinition, params)
+	refused := make(map[string]bool, len(errs))
+	for _, e := range errs {
+		refused[e.Param] = true
+	}
 	for _, c := range commentChecks {
 		v := params[c.param]
-		if s, isText := v.(string); node.Missing(params, c.param) || isText && node.HasReference(s) {
-			continue // CheckParams reports a missing required one
+		if s, isText := v.(string); refused[c.param] || isText && node.HasReference(s) {
+			continue // CheckParams already refused it: missing, or of the wrong type
 		}
 		if err := c.check(v); err != nil {
 			errs = append(errs, node.FieldError{Param: c.param, Message: err.Error()})

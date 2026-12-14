@@ -62,14 +62,15 @@ func NewSendEmail() SendEmail {
 
 func (SendEmail) Definition() node.Definition { return sendDefinition }
 
-// Validate refuses a value that is not text, a literal recipient that is not
-// one email address and a subject that holds a line break. A recipient holding
+// Validate refuses a literal recipient that is not one email address and a
+// subject that holds a line break; node.CheckParams refuses a value that is
+// not text. A recipient holding
 // a {{ }} reference is checked only by Execute, once resolved. A valid address
 // may still not exist (a@localhost passes): Gmail then delivers a bounce to
 // the user's inbox.
 func (SendEmail) Validate(params node.Values) []node.FieldError {
-	texts, errs := texts(params)
-	errs = append(node.CheckParams(sendDefinition, params), errs...)
+	errs := node.CheckParams(sendDefinition, params)
+	texts, _ := texts(params) // CheckParams already refused what is not text
 	if to, ok := texts[paramTo]; ok && !node.HasReference(to) {
 		if _, err := mail.ParseAddress(to); err != nil {
 			errs = append(errs, node.FieldError{Param: paramTo, Message: "is not one email address"})

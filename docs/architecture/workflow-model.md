@@ -16,7 +16,7 @@ The other rules are checked:
 | Every step's type is a node of the registry | a step of type `github.removed` after that node was taken out |
 | Each place holds a node of its kind: the trigger an action, the condition a condition, every other step a reaction | a condition inside a branch (nesting), a trigger in the chain |
 | No parameter holds the character U+0000, which PostgreSQL refuses in `jsonb` | a recipient `"a\u0000b"` |
-| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one | a Gmail reaction without its recipient |
+| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one, and a value that cannot be a `{{ }}` reference (a number, a boolean, a list or an object) of the declared type; a string fits every type | a Gmail reaction without its recipient; `42` for a text parameter |
 | The workflow holds at least one reaction, in the chain or in a branch | a trigger alone |
 | One branch of the condition may be empty, not both | a condition with nothing in `then` nor in `else` |
 
@@ -64,7 +64,7 @@ The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with
 | `greater_than`, `less_than`, `greater_or_equal`, `less_or_equal` | two numbers | required |
 | `is_empty` | a string | ignored |
 
-It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator and a missing `right`, but does not check types, because a value may still be a reference.
+It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator, a missing `right`, and an operand that is a list or an object; it does not compare the types of the two operands, because either may still be a reference.
 
 ### Observe it (running)
 
