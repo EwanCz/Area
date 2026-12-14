@@ -112,7 +112,8 @@ describe('BuilderPage', () => {
     const requests = requestsOf(server)
     expect(requests.filter((r) => r === 'POST /api/workflows')).toHaveLength(1)
     expect(bodyOf(server, requests.indexOf('POST /api/workflows'))).toEqual({ name: 'PR to main', definition: mvpDefinition })
-  })
+    // Several hundred Tab presses: about 2 s alone, more on a loaded machine.
+  }, 15_000)
 
   it('refuses a second condition with the reason, wherever the menu offers one', async () => {
     const user = userEvent.setup()
