@@ -126,6 +126,17 @@ func (s *Store) Create(ctx context.Context, w workflows.Workflow, eventID *uuid.
 	return r, true, nil
 }
 
+// StartedBy returns the ids of the workflows the event eventID already
+// started a run of, whoever owns them: none for an event that started
+// nothing.
+func (s *Store) StartedBy(ctx context.Context, eventID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	if err := s.db.WithContext(ctx).Model(&Run{}).Where("event_id = ?", eventID).Pluck("workflow_id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("listing the workflows an event started: %w", err)
+	}
+	return ids, nil
+}
+
 // Get returns the run id of the user userID with its steps, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, userID, id uuid.UUID) (Run, error) {
 	r, err := take(s.db.WithContext(ctx), "id = ? AND user_id = ?", id, userID)
