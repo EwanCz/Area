@@ -15,12 +15,10 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/database"
-	"github.com/EwanCz/Area/back/internal/engine"
 	"github.com/EwanCz/Area/back/internal/maintest"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
 	"github.com/EwanCz/Area/back/internal/runs"
-	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
 // envCallsDir names the folder where the reactions of the kill test append a
@@ -61,19 +59,7 @@ func (l logged) Execute(context.Context, node.Input) (node.Values, error) {
 // client, with two reactions that log their calls in dir; the second hangs
 // when hang is set.
 func killWorker(db *gorm.DB, dir string, hang bool, logger *slog.Logger) (*executeWorker, error) {
-	trig := nodetest.Reaction("trig")
-	trig.Def.Kind, trig.Def.Detection, trig.Def.Params = node.KindAction, node.DetectionPolling, nil
-	reg, err := node.NewRegistry([]node.Service{{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone}}, []node.Node{
-		trig, logged{Fake: nodetest.Reaction("ok"), dir: dir}, logged{Fake: nodetest.Reaction("stopping"), dir: dir, hang: hang},
-	})
-	if err != nil {
-		return nil, err
-	}
-	store, err := runs.NewStore(db)
-	if err != nil {
-		return nil, err
-	}
-	return &executeWorker{runs: store, workflows: workflows.NewStore(db), engine: &engine.Engine{Registry: reg}, logger: logger}, nil
+	return newWorker(db, logger, logged{Fake: nodetest.Reaction("ok"), dir: dir}, logged{Fake: nodetest.Reaction("stopping"), dir: dir, hang: hang})
 }
 
 // killableWorker is the child process: it works the queue with the worker's
@@ -91,7 +77,7 @@ func killableWorker(dir string) {
 	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, w)
-	client, _, err := newQueue(ctx, url, workers, defaultTimeouts)
+	client, _, err := newQueue(ctx, url, workers, defaultTimeouts, defaultConcurrency)
 	if err != nil {
 		panic(err)
 	}
@@ -138,7 +124,7 @@ func TestARunKilledAfterItsFirstReactionResumesWithoutCallingItAgain(t *testing.
 	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, w)
-	client, pool, err := newQueue(t.Context(), f.url, workers, timeouts{job: time.Second, rescueAfter: 2 * time.Second})
+	client, pool, err := newQueue(t.Context(), f.url, workers, timeouts{job: time.Second, rescueAfter: 2 * time.Second}, defaultConcurrency)
 	if err != nil {
 		t.Fatal(err)
 	}
