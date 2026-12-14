@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -157,6 +158,25 @@ func TestCreateStartsEveryWorkflowOfAnEvent(t *testing.T) {
 
 	if n := f.runJobs(t); n != 2 {
 		t.Errorf("run-workflow jobs = %d, want 2", n)
+	}
+}
+
+func TestStartedByListsTheWorkflowsAnEventStarted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob", "eve")
+	event, other := f.newEvent(t, "a"), f.newEvent(t, "b")
+	if got, err := f.store.StartedBy(t.Context(), event); err != nil || len(got) != 0 {
+		t.Fatalf("StartedBy of an event that started nothing = %v, %v, want none", got, err)
+	}
+	f.create(t, f.workflows["bob"], &event)
+	f.create(t, f.workflows["eve"], &event)
+	f.create(t, f.newWorkflow(t, f.workflows["bob"].UserID), &other)
+	f.create(t, f.workflows["bob"], nil)
+
+	got, err := f.store.StartedBy(t.Context(), event)
+	bob, eve := f.workflows["bob"].ID, f.workflows["eve"].ID
+	if err != nil || len(got) != 2 || !slices.Contains(got, bob) || !slices.Contains(got, eve) {
+		t.Fatalf("StartedBy = %v, %v, want the workflows of bob and eve, %v and %v", got, err, bob, eve)
 	}
 }
 

@@ -4,6 +4,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -61,4 +62,22 @@ func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
 		return false, fmt.Errorf("saving an event: %w", err)
 	}
 	return created, nil
+}
+
+// ErrNotFound is returned for an event that is not stored, such as one deleted
+// once kept long enough.
+var ErrNotFound = errors.New("event not found")
+
+// Get returns the stored event id, or ErrNotFound. An event belongs to no
+// user: the caller decides whose workflows it starts.
+func (s *Store) Get(ctx context.Context, id uuid.UUID) (Event, error) {
+	var e Event
+	err := s.db.WithContext(ctx).Where("id = ?", id).Take(&e).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Event{}, ErrNotFound
+	}
+	if err != nil {
+		return Event{}, fmt.Errorf("reading an event: %w", err)
+	}
+	return e, nil
 }

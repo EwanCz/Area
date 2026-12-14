@@ -71,5 +71,4 @@ Without them it prints `--- SKIP: TestSendEmailToARealInbox` with `GMAIL_LIVE_AC
 
 ## What is not done yet
 
-- The parameters reach the node as stored: `{{ trigger.title }}` is sent as is until the engine substitutes references ([workflow model](workflow-model.md)).
 - One recipient only: no list, no `Cc` or `Bcc`.

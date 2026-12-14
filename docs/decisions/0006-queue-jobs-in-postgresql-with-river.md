@@ -69,7 +69,7 @@ Still open:
 | The worker killed after the first reaction of a run: the run resumes and ends `succeeded`, the first reaction called once | from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 -v -run Killed ./cmd/worker/` | `TestARunKilledAfterItsFirstReactionResumesWithoutCallingItAgain` passes, in about 20 s (short rescue values in the test) |
 | A rescue delay not longer than the job timeout is refused | `WORKER_RESCUE_AFTER=5m go run ./cmd/worker` (from `back/`) | exit status 1, `WORKER_RESCUE_AFTER (5m0s) must be longer than WORKER_JOB_TIMEOUT (5m0s)` |
 
-The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker takes the `run-workflow` jobs (`TestTheWorkerExecutesAQueuedRunUntilItSucceeds`, `back/cmd/worker/`) and leaves the kinds it does not handle `available` (`TestAProcessEventJobWaitsForItsWorker`).
+The CI runs it against a PostgreSQL service. The API queues a `process-event` job for each new event (`TestSaveStoresTheEventAndQueuesItsJob`); the worker takes the `process-event` jobs (`TestTheWorkerTurnsAStoredEventIntoASucceededRun`) and the `run-workflow` jobs (`TestTheWorkerExecutesAQueuedRunUntilItSucceeds`, `back/cmd/worker/`), and leaves the kinds it does not handle `available` (`TestAJobOfAnotherKindWaitsForItsWorker`).
 
 ## Revisions
 

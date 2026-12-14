@@ -15,6 +15,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"gorm.io/gorm"
 
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/database"
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/engine"
@@ -22,6 +23,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/maintest"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/node/nodetest"
+	"github.com/EwanCz/Area/back/internal/queue"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -57,10 +59,13 @@ type fixture struct {
 	url      string
 	db       *gorm.DB
 	worker   *executeWorker
+	process  *processWorker
 	logs     *maintest.SyncBuffer
 	ok       *counting
 	broken   *counting
 	stopping *counting
+	guarded  *guarded
+	tokens   map[uuid.UUID]string // the token of each user connected to vault
 	user     uuid.UUID
 }
 
@@ -81,16 +86,36 @@ func newFixture(t *testing.T) fixture {
 	stopping := &counting{Fake: nodetest.Reaction("stopping")}
 	trig := nodetest.Reaction("trig")
 	trig.Def.Kind, trig.Def.Detection, trig.Def.Params = node.KindAction, node.DetectionPolling, nil
-	reg, err := node.NewRegistry([]node.Service{{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone}}, []node.Node{trig, ok, broken, stopping})
+	picky := labelled{trig}
+	picky.Def.Type, picky.Def.Params = "fake.picky", []node.Param{{Name: "label", Type: node.TypeString}}
+	guard := &guarded{Fake: trig, answers: map[string]error{}}
+	guard.Def.Type = "vault.trig"
+	reg, err := node.NewRegistry([]node.Service{
+		{ID: "fake", Name: "Fake", Description: "d", Auth: node.AuthNone},
+		{ID: "vault", Name: "Vault", Description: "d", Auth: node.AuthOAuth2},
+	}, []node.Node{trig, picky, guard, ok, broken, stopping})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventStore, err := events.NewStore(db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := &maintest.SyncBuffer{}
+	logger := slog.New(slog.NewTextHandler(out, nil))
+	wfs := workflows.NewStore(db)
+	tokens := map[uuid.UUID]string{}
+	tokenOf := func(_ context.Context, user uuid.UUID, service string) (string, error) {
+		if token, ok := tokens[user]; ok && service == "vault" {
+			return token, nil
+		}
+		return "", fmt.Errorf("%s: %w", service, connections.ErrBlocked) // as connections.Tokens answers
+	}
 	return fixture{
-		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping,
-		user: dbtest.User(t, db, "bob"),
-		worker: &executeWorker{runs: store, workflows: workflows.NewStore(db),
-			engine: &engine.Engine{Registry: reg}, logger: slog.New(slog.NewTextHandler(out, nil))},
+		url: url, db: db, logs: out, ok: ok, broken: broken, stopping: stopping, guarded: guard, tokens: tokens,
+		user:    dbtest.User(t, db, "bob"),
+		worker:  &executeWorker{runs: store, workflows: wfs, engine: &engine.Engine{Registry: reg}, logger: logger},
+		process: &processWorker{events: eventStore, workflows: wfs, runs: store, registry: reg, tokens: tokenOf, logger: logger},
 	}
 }
 
@@ -98,22 +123,37 @@ func newFixture(t *testing.T) fixture {
 // node_1 first.
 func (f fixture) queue(t *testing.T, types ...string) uuid.UUID {
 	t.Helper()
-	reactions := make([]workflows.Step, len(types))
-	for i, typ := range types {
-		reactions[i] = workflows.Step{ID: fmt.Sprintf("node_%d", i+1), Type: typ, Params: map[string]any{"to": "a"}}
-	}
-	w := workflows.Workflow{UserID: f.user, Name: "w", Enabled: true, Definition: workflows.Definition{
-		Trigger:   workflows.Step{ID: "trigger", Type: "fake.trig"},
-		Reactions: reactions,
-	}}
-	if err := f.worker.workflows.Create(t.Context(), &w); err != nil {
-		t.Fatal(err)
-	}
+	w := f.workflow(t, f.user, "fake.trig", nil, types...)
 	r, _, err := f.worker.runs.Create(t.Context(), w, nil, node.Values{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r.ID
+}
+
+// workflow creates an enabled workflow of user whose trigger has the type
+// trigger and params, followed by a reaction of each of types, node_1 first,
+// and returns it as stored.
+func (f fixture) workflow(t *testing.T, user uuid.UUID, trigger string, params map[string]any, types ...string) workflows.Workflow {
+	t.Helper()
+	reactions := make([]workflows.Step, len(types))
+	for i, typ := range types {
+		reactions[i] = workflows.Step{ID: fmt.Sprintf("node_%d", i+1), Type: typ, Params: map[string]any{"to": "a"}}
+	}
+	w := workflows.Workflow{UserID: user, Name: "w", Enabled: true, Definition: workflows.Definition{
+		Trigger:   workflows.Step{ID: "trigger", Type: trigger, Params: params},
+		Reactions: reactions,
+	}}
+	if err := f.worker.workflows.Create(t.Context(), &w); err != nil {
+		t.Fatal(err)
+	}
+	// As stored: Enable compares updated_at, which the database keeps in
+	// microseconds and Create filled in nanoseconds.
+	stored, err := f.worker.workflows.Get(t.Context(), user, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
 }
 
 // start runs a River client with the worker until the end of the test and
@@ -122,6 +162,7 @@ func (f fixture) start(t *testing.T) <-chan *river.Event {
 	t.Helper()
 	workers := river.NewWorkers()
 	river.AddWorker(workers, f.worker)
+	river.AddWorker(workers, f.process)
 	client, pool, err := newQueue(t.Context(), f.url, workers, defaultTimeouts)
 	if err != nil {
 		t.Fatal(err)
@@ -151,9 +192,9 @@ func waitFor(t *testing.T, ended <-chan *river.Event, n int) []*river.Event {
 	return got
 }
 
-// job is a run-workflow job of the run id, as River hands it to Work.
-func job(id uuid.UUID) *river.Job[runs.ExecuteArgs] {
-	return &river.Job[runs.ExecuteArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: runs.ExecuteArgs{RunID: id}}
+// job is the first attempt of a job of args, as River hands it to Work.
+func job[T river.JobArgs](args T) *river.Job[T] {
+	return &river.Job[T]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: args}
 }
 
 func (f fixture) run(t *testing.T, id uuid.UUID) runs.Run {
@@ -224,27 +265,34 @@ func TestAFailingNodeFailsItsRunAndTheNextJobStillRuns(t *testing.T) {
 func TestAJobOfAnEndedOrUnknownRunDoesNothing(t *testing.T) {
 	f := newFixture(t)
 	id := f.queue(t, "fake.ok")
-	if err := f.worker.Work(t.Context(), job(id)); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.worker.Work(t.Context(), job(id)); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatalf("second job of an ended run: %v", err)
 	}
 	if f.ok.calls.Load() != 1 {
 		t.Fatalf("reaction called %d times, want 1", f.ok.calls.Load())
 	}
-	if err := f.worker.Work(t.Context(), job(uuid.New())); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: uuid.New()})); err != nil {
 		t.Fatalf("job of an unknown run: %v", err)
 	}
 }
 
-func TestAProcessEventJobWaitsForItsWorker(t *testing.T) {
+// laterKind is a job no worker of this version handles.
+type laterKind struct{}
+
+func (laterKind) Kind() string { return "a-later-kind" }
+
+// A job of a kind this worker has no worker for stays for the version that
+// will: River would otherwise fail it as unknown.
+func TestAJobOfAnotherKindWaitsForItsWorker(t *testing.T) {
 	f := newFixture(t)
-	store, err := events.NewStore(f.db)
+	inserter, err := queue.NewInserter(f.db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Save(t.Context(), &events.Event{Service: "github", Subscription: "1", ProviderID: "d1", Type: "github.x", Data: node.Values{}}); err != nil {
+	if err := f.db.Transaction(func(tx *gorm.DB) error { return inserter.InsertTx(t.Context(), tx, laterKind{}) }); err != nil {
 		t.Fatal(err)
 	}
 	id := f.queue(t, "fake.ok")
@@ -253,7 +301,7 @@ func TestAProcessEventJobWaitsForItsWorker(t *testing.T) {
 	if f.run(t, id).Status != runs.StatusSucceeded {
 		t.Fatal("run not executed")
 	}
-	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'process-event' AND state = 'available' AND attempt = 0"); n != 1 {
-		t.Fatalf("%d process-event jobs left untouched, want 1", n)
+	if n := dbtest.Count(t, f.db, "SELECT count(*) FROM river_job WHERE kind = 'a-later-kind' AND state = 'available' AND attempt = 0"); n != 1 {
+		t.Fatalf("%d jobs of the later kind left untouched, want 1", n)
 	}
 }

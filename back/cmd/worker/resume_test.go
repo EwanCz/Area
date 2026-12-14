@@ -25,7 +25,7 @@ func TestARunCutByTheStopIsLeftForTheNextAttemptWhichResumesIt(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	f.stopping.during = cancel // the soft stop ends while node_1 runs; node_1 still ends
 
-	err := f.worker.Work(ctx, job(id))
+	err := f.worker.Work(ctx, job(runs.ExecuteArgs{RunID: id}))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Work = %v, want the cancel: the job must come back", err)
 	}
@@ -38,7 +38,7 @@ func TestARunCutByTheStopIsLeftForTheNextAttemptWhichResumesIt(t *testing.T) {
 	}
 
 	// The next attempt, after the restart.
-	if err := f.worker.Work(t.Context(), job(id)); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatal(err)
 	}
 	r = f.run(t, id)
@@ -56,7 +56,7 @@ func TestANodeCutByTheStopIsNotRecordedFailedAndRunsAgain(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	f.stopping.during, f.stopping.cut = cancel, true // node_1's call is cut by the stop
 
-	if err := f.worker.Work(ctx, job(id)); !errors.Is(err, context.Canceled) {
+	if err := f.worker.Work(ctx, job(runs.ExecuteArgs{RunID: id})); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Work = %v, want the cancel", err)
 	}
 	r := f.run(t, id)
@@ -64,7 +64,7 @@ func TestANodeCutByTheStopIsNotRecordedFailedAndRunsAgain(t *testing.T) {
 		t.Fatalf("run %s with steps %d; want running with the trigger alone: node_1 was cut, not failed", r.Status, len(r.Steps))
 	}
 
-	if err := f.worker.Work(t.Context(), job(id)); err != nil {
+	if err := f.worker.Work(t.Context(), job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatal(err)
 	}
 	// node_1 runs again: it may have acted before the cut (ADR 0003's open case).
@@ -81,7 +81,7 @@ func TestARunPastTheJobTimeoutIsRecordedFailed(t *testing.T) {
 	defer cancel()
 	f.stopping.during = func() { <-ctx.Done() }
 
-	if err := f.worker.Work(ctx, job(id)); err != nil {
+	if err := f.worker.Work(ctx, job(runs.ExecuteArgs{RunID: id})); err != nil {
 		t.Fatalf("Work = %v, want the run recorded and its job completed", err)
 	}
 	if r := f.run(t, id); r.Status != runs.StatusFailed || r.Error == nil || *r.Error != `before step "node_2": context deadline exceeded` {

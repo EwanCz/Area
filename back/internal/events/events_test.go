@@ -1,11 +1,13 @@
 package events_test
 
 import (
+	"errors"
 	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/dbtest"
@@ -120,5 +122,34 @@ func TestSaveKeepsNoEventWhenItsJobCannotBeQueued(t *testing.T) {
 	}
 	if rows := dbtest.Count(t, db, "SELECT count(*) FROM events"); rows != 0 {
 		t.Fatalf("events = %d, want 0: an event without its job is never processed", rows)
+	}
+}
+
+func TestGetReadsTheStoredEvent(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	e := delivery("42", "a")
+	e.Resource = "1296269"
+	if _, err := store.Save(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.Get(t.Context(), e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := *e
+	want.ReceivedAt = got.ReceivedAt
+	if !reflect.DeepEqual(got, want) || got.ReceivedAt.IsZero() {
+		t.Fatalf("Get = %+v, want the event saved: %+v and a reception time", got, want)
+	}
+}
+
+func TestGetAnswersErrNotFoundForAnEventNotStored(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	if _, err := store.Get(t.Context(), uuid.New()); !errors.Is(err, events.ErrNotFound) {
+		t.Fatalf("Get of an event not stored = %v, want ErrNotFound", err)
 	}
 }

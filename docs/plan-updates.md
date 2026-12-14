@@ -23,7 +23,7 @@ All 21 issues not done are past their due date. Five of the issues done were fin
 
 | MVP deliverable (subject) | State | Issues |
 |---|---|---|
-| A reproducibly deployable product | the back end, the worker, the scheduler and the database start with `docker compose up --build`; the web client is not in the stack yet | ARE-122, 123 |
+| A reproducibly deployable product | the back end, the worker, the scheduler, the database and the web client start with `docker compose up --build`; the web client answers at `http://localhost:5173` | ARE-122, 123 |
 | A workflow running end to end: a trigger, two reactions, one condition | **not yet.** The nodes exist (the condition on `main`; the trigger "a pull request is opened", "send an email" and "comment on a pull request" in review). Still missing: the worker handlers that turn an event into runs and execute a run, the substitution of `{{ }}` references, and the builder in the web client | ARE-15, 16, 92, 94, 111; 132, 133, 135 in review |
 | A first technical documentation of the core architecture | `docs/architecture/` (overview, workflow model, persistence model, connecting a service, GitHub webhooks) | ARE-125, 126 |
 | An updated plan and an analysis of meaningful changes | this page | — |
@@ -53,6 +53,6 @@ Until the MVP review (2026-12-15), the team works only on what the MVP needs, in
 1. **The end-to-end workflow**: merge the nodes in review (ARE-132, 133, 135), write the worker handlers that turn an event into runs and execute a run (ARE-15, 16), then the substitution of references (ARE-92), and run the MVP workflow (ARE-94).
 2. **The OpenAPI description served** (ARE-99, in review) and the core architecture documentation (ARE-125, 126).
 
-The other late issues (the builder ARE-111, the web client in Compose ARE-122 and 123, the deduplication of occurrences ARE-97, the timeouts ARE-18, the restart guarantees ARE-17, the user journey ARE-151) get their new due date and owner at the MVP retrospective, which is recorded here. The FINAL milestone (2027-01-17) keeps its scope until then.
+The other late issues (the builder ARE-111, the deduplication of occurrences ARE-97, the timeouts ARE-18, the restart guarantees ARE-17, the user journey ARE-151) get their new due date and owner at the MVP retrospective, which is recorded here. The FINAL milestone (2027-01-17) keeps its scope until then.
 
 The lessons for the planning of FINAL, from the causes above: start the issues that depend on nothing as soon as possible (ARE-92 did not need to wait), and plan the base with the margin it actually took.

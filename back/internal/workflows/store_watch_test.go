@@ -71,6 +71,20 @@ func TestEnableRecordsWhatTheWorkflowWatchesAndDisableRemovesIt(t *testing.T) {
 	}
 }
 
+// An empty resource, compared without the subscription, would match the
+// watches of every subscription of the service.
+func TestWatchingAnEmptyResourceFindsNone(t *testing.T) {
+	t.Parallel()
+	store, _, ids := storeAndDB(t, "bob")
+	// Two empty watches in two subscriptions, as a faulty connector could record.
+	enable(t, store, create(t, store, ids[0], "inst-1"), &workflows.Source{Service: "fake", Watch: node.Watch{Subscription: "inst-1"}})
+	enable(t, store, create(t, store, ids[0], "inst-2"), &workflows.Source{Service: "fake", Watch: node.Watch{Subscription: "inst-2"}})
+
+	if got := watching(t, store, "fake", ""); len(got) != 0 {
+		t.Errorf("Watching(fake, \"\") = %v, want none", got)
+	}
+}
+
 func TestWatchingFindsEveryWorkflowOfTheResourceAndNoOther(t *testing.T) {
 	t.Parallel()
 	store, db, ids := storeAndDB(t, "bob", "eve")

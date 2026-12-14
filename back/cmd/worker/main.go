@@ -1,5 +1,6 @@
-// Command worker takes the run-workflow jobs from the queue and executes their
-// runs with the engine, until it is stopped.
+// Command worker takes the jobs from the queue until it is stopped: it turns
+// each stored event into queued runs (process-event), and executes each run
+// with the engine (run-workflow).
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
+	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
@@ -51,10 +53,19 @@ func main() {
 		slog.Error("runs", "err", err)
 		os.Exit(1)
 	}
+	eventStore, err := events.NewStore(db)
+	if err != nil {
+		slog.Error("events", "err", err)
+		os.Exit(1)
+	}
+	workflowStore := workflows.NewStore(db)
 
 	workers := river.NewWorkers()
+	river.AddWorker(workers, &processWorker{
+		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
+	})
 	river.AddWorker(workers, &executeWorker{
-		runs: runStore, workflows: workflows.NewStore(db), engine: eng, logger: slog.Default(),
+		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
 	})
 	client, pool, err := newQueue(ctx, dbURL, workers, timeouts)
 	if err != nil {
