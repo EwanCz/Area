@@ -16,7 +16,7 @@ description: Branches and pushes — a branch per unit of work made from origin/
    ```
    `git checkout -b` alone starts from HEAD and carries its commits.
 3. **A branch whose PR is merged is dead**: a commit put on it is orphaned.
-4. **Repairing misplaced commits**: never rebase or force-push the user's working tree. `git worktree add --detach <tmp> origin/main`, cherry-pick there, push, remove the worktree. Never delete the misused branch before its commits are pushed elsewhere.
+4. **Repairing misplaced commits**: never rebase or force-push the user's working tree. Create a temporary worktree on a named temporary branch (`git worktree add -b tmp/<slug> <tmp> origin/main`), cherry-pick there, push, remove the worktree, and delete the temporary branch (`git branch -D tmp/<slug>`). Never delete the misused branch before its commits are pushed elsewhere.
 
 ## Every command that rewrites history checks the branch in the same call
 
@@ -24,7 +24,7 @@ description: Branches and pushes — a branch per unit of work made from origin/
    ```sh
    [ "$(git branch --show-current)" = "feat/job-queue" ] || { echo "WRONG BRANCH"; exit 1; }
    ```
-   An empty output is a detached HEAD: do not commit, reattach first (`git reflog show HEAD -5`).
+   An empty output is a detached HEAD: do not commit, reattach first (`git reflog show HEAD -5`). Temporary repair and base-validation worktrees use a named temporary branch (`tmp/<slug>`) so this guard passes in them too.
 2. Never put a mutating git command behind a fallible command on another line of a script: run the fallible step, read its exit code, then run git in the next call. Prefer `git -C <dir>` to `cd`.
 3. Never `--amend` with nothing staged. When `git log` surprises you, read `git reflog` first.
 

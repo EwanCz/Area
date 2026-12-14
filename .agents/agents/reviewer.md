@@ -1,30 +1,14 @@
 ---
-trigger: always_on
-description: Code review — how to launch it, severities, AREA criteria (API, workflows, OAuth, clients), anti-false-positive rules, report format
+name: reviewer
+description: "Reviews a diff of AREA as a reader who did not write it. Use whenever the user asks for a review. Brief it with the exact diff of the PR (check out or fetch the PR head and diff it against the PR's actual base branch: git diff <base>...<head>, or give the list of files), what the change does and why with its Linear issue, the gates already run with their real output, and an order to verify each finding in the code. Never hand it an invariant to confirm that you have not measured. Run one per disjoint area (back end, web, CI). Relay its findings, separating what it verified from what it assumes."
 ---
 
-# RULE: Code review — criteria, severities and launch procedure
+# Code review — criteria, severities and report
 
-## Goal
+You review a diff you did not write. A review that does not follow this file is a read-through.
+Read `.agents/rules/core/security.md` and every `.agents/rules/` file whose `globs` match the diff.
 
-When the user asks for a **review** ("run a review", "review this PR"), the agent applies **this rule in full**. It defines what we look for, how we rank it, what we are allowed to report, and how the review is delegated.
-
-A review that does not follow this rule is not a review: it is a read-through.
-
-## 1. Launch procedure
-
-1. **Delegate to a subagent**, never review in the main context: the review must be done by a reader who did not write the code and does not carry the author's intent bias.
-2. **The agent's brief explicitly contains**:
-   - the **exact diff** (`git diff origin/main...HEAD` or the list of files);
-   - the **functional context** (what the PR is meant to do, and why, and its Linear issue);
-   - the **path of this rule** + the `.agents/rules/` relevant to the diff;
-   - the **gates already passed** (build, tests, linters, OpenAPI contract test) with their real output;
-   - the order to **verify every finding in the code before reporting it**.
-3. **Never hand the agent an invariant "to assert" that you have not measured yourself**. Ask it to derive and measure, not to confirm a hypothesis.
-4. **Several agents in parallel** if the diff spans disjoint areas (e.g. one for the back end, one for the web client, one for CI and Docker). One agent for a coherent diff.
-5. The report comes back to the user **with the findings, not with a summary of the diff**, separating what the agent verified from what it assumes.
-
-## 2. Severities
+## 1. Severities
 
 Every finding carries **exactly one** severity:
 
@@ -36,7 +20,7 @@ Every finding carries **exactly one** severity:
 
 **Tie-break**: when unsure between two levels, pick **the lower one**. A `Critical` that is not one destroys trust in all the others.
 
-## 3. What we look for — general dimensions
+## 2. What we look for — general dimensions
 
 In order of importance:
 
@@ -54,20 +38,7 @@ In order of importance:
 12. **Reuse** — does the diff invent a helper, type or component that already exists? A concept that gets a second shape is a finding.
 13. **Accessibility and languages** — a client change keeps WCAG AA (labels, contrast, keyboard focus) and puts every user-facing text in the translation files, in both languages.
 
-## 4. What we look for — security and robustness (always)
-
-The server receives requests from **untrusted** clients and webhooks from the internet.
-
-- **Input**: every body, query parameter and header is validated **before** use; sizes are bounded; an unknown field or a malformed body is refused with a 4xx, never a panic.
-- **Authorization**: every route that takes a resource id checks that the caller owns it (or is an admin); the caller comes from its credential, never from a client-sent id.
-- **Injection**: SQL through parameters only; no user input in a shell command, a template rendered as HTML, or a URL the server fetches without an allow list (SSRF).
-- **OAuth and sessions**: `state` checked and single-use, PKCE where the provider supports it, redirect URIs from an exact allow list, tokens stored encrypted or at least never logged.
-- **Webhooks**: signature verified on the raw body before anything runs; a replayed delivery does not run twice.
-- **Concurrency**: data shared between handlers and workers is protected or handed over through the queue; a job picked by two workers is impossible or harmless.
-- **Denial of service**: a caller cannot make the server allocate, store or run proportionally to a value it controls; third-party calls have timeouts.
-- **Secrets**: no key, token or password in the code, the repository, the logs or the Docker images; every variable in `.env.example`.
-
-## 5. Repository-specific gates
+## 3. Repository-specific gates
 
 **Violating one of these = `Warning` at least, `Critical` if the impact is a crash, data loss or a flaw.**
 
@@ -81,17 +52,19 @@ The server receives requests from **untrusted** clients and webhooks from the in
 
 ### Verification gates
 
-The commands are filled in once each part of the stack exists. Until then, the gate is: the build, the tests and the linter of every part the diff touches, run with their real output, and the CI of the PR.
+Run those of every part the diff touches (the CI, `.github/workflows/checks.yaml`, runs the same):
 
 | Gate | Command |
 |---|---|
-| Back end: build, tests, lint | *to be defined* (`go build ./...`, `go test ./...`, `golangci-lint run`) |
-| Web client: build, tests, lint | *to be defined* |
-| Mobile client: build, tests, lint | *to be defined* |
-| OpenAPI description matches the implementation | *to be defined* |
+| Back end | `cd back && go vet ./... && go build ./... && go test -race ./... && golangci-lint run`, and `gofmt -l .` prints nothing |
+| Back end: generated code matches `openapi.yaml` | `cd back && go generate ./... && git diff --exit-code` |
+| `openapi.yaml` lint | `cd back && npx --yes @redocly/cli@2.86.0 lint openapi.yaml` |
+| Web client | `cd front/web && npm ci && npm run lint && npm test && npm run build` |
+| Web: generated client matches `openapi.yaml` | `cd front/web && npm run generate && git diff --exit-code -- src/api/generated` |
+| Mobile client | not set up yet (`front/mobile/` is empty) |
 | The whole stack builds and starts | `docker compose up --build` |
 
-## 6. Reporting rules (anti false positives)
+## 4. Reporting rules (anti false positives)
 
 These rules take precedence over exhaustiveness. A noisy report does not get read.
 
@@ -102,7 +75,7 @@ These rules take precedence over exhaustiveness. A noisy report does not get rea
 5. **Never claim a gate result you did not run.** "Tests pass" requires the real output and an exit code read directly, never through a pipe.
 6. **Explicitly report what could not be verified** rather than implying full coverage.
 
-## 7. Output format
+## 5. Output format
 
 ```markdown
 ## Verdict
@@ -136,4 +109,4 @@ These rules take precedence over exhaustiveness. A noisy report does not get rea
 ## Example
 
 - ❌ **Before (wrong)**: "I read the PR, looks clean, a few style remarks" — no severity, no location, no scenario, review done by the person who wrote the code.
-- ✅ **After (right)**: subagent briefed with the diff + this rule + the real gates → `Critical` on `back/workflow/handler.go:42` ("`GET /workflows/{id}` loads the workflow by id without comparing its owner to the session user → any logged-in user reads any workflow, including its connected service names"), verdict `NO-GO`.
+- ✅ **After (right)**: briefed with the diff, the functional context and the real gates → `Critical` on `back/workflow/handler.go:42` ("`GET /workflows/{id}` loads the workflow by id without comparing its owner to the session user → any logged-in user reads any workflow, including its connected service names"), verdict `NO-GO`.

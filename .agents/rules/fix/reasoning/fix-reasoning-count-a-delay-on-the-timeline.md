@@ -26,4 +26,4 @@ Before writing a delay in retries, polling intervals, backoff steps, round trips
 - ❌ **Before (wrong)**: "with 3 retries and a 1 s backoff doubling each time, a failed reaction gives up after 3 s".
 - ✅ **After (right)**: timeline written: attempt at t=0, retry 1 at t=1 s, retry 2 at t=3 s, retry 3 at t=7 s, given up after its failure → "about 7 s plus the time of the four attempts".
 - ❌ **Before (wrong)**: "a trigger polled every 60 s starts its workflow within 60 s".
-- ✅ **After (right)**: the next poll is scheduled after the previous call returns, and that call can take up to its 10 s timeout → "within 70 s at worst".
+- ✅ **After (right)**: an event arriving just after a poll starts can miss that poll (up to its 10 s timeout), wait the 60 s interval scheduled after it returns, and take up to 10 s for the next poll to observe it → "nearly 80 s at worst".

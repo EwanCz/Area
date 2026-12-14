@@ -17,4 +17,4 @@ Why: a producer pushes to A then to B, and the consumer drains A then B: both pu
 ## Example
 
 - ❌ **Before (wrong)**: a worker reads the "cancel run" queue, then the "start run" queue; a user starts a run then cancels it, both messages arrive between the two reads, and the worker starts the run it should have cancelled.
-- ✅ **After (right)**: the worker reads the "start run" queue first, then the "cancel run" queue, applies the cancellations, then starts what is left.
+- ✅ **After (right)**: the worker reads the "start run" queue first, then the "cancel run" queue, applies the cancellations (retaining any unmatched cancellations for later passes so a run whose start arrived after the first read cannot start on the next pass), then starts what is left.

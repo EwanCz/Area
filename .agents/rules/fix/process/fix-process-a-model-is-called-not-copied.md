@@ -8,7 +8,7 @@ description: Code written on the model of an existing function calls the shared 
 ## Rule
 
 1. **When a plan says "as X does" or "on the model of X"** for steps of code (refreshing an OAuth token, paging through a third-party API, a retry loop), the change extracts those steps into one function that both call. The second copy is where the duplication starts.
-2. **Search the neighbouring folders before writing a helper**: the reuse dimension of `core/code-review.md` applies while writing, not only at review.
+2. **Search the neighbouring folders before writing a helper**: the reuse dimension of the reviewer subagent (`.agents/agents/reviewer.md`) applies while writing, not only at review.
 3. **The extracted function goes in a package every caller may import** without creating an import cycle. A caller that would create a cycle keeps its own code, and the report says why.
 
 ### A comment that names the model is the symptom

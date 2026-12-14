@@ -22,7 +22,7 @@ description: "Every HTTP route of the application server is RESTful: resources a
 
 4. **The caller is named by its credential, never by its id in the path**: `/users/me` for the account of the session. A path that takes the caller's own id lets one credential reach another's resource (IDOR); every route that takes a resource id checks that the caller owns it, or is an admin.
 5. **No envelope**: the status says success or failure, never `{"success": true}`. An error is a problem document of RFC 9457 whose `detail` says what was refused.
-6. **The route is written in `back/openapi.yaml` before the handler**: method, path, request, every response including errors. The subject makes this file the contract between clients and server, and a test fails when the two disagree.
+6. **The route is written in `back/openapi.yaml` before the handler**: method, path, request, every response including errors. The subject makes this file the contract between clients and server, and `TestContract` fails when documented responses and the server disagree (`TestContract` walks `openapi.yaml` and `documentedCases`, so it does not catch an undocumented route registered directly on the mux).
 7. **Before writing a route, write its line**: method, path, who calls it, answer and errors, and check it against points 1 to 6. A plan that adds a route shows that table.
 8. **Fixed paths imposed by the subject keep their shape** (`/about.json`), and are the only exceptions.
 
