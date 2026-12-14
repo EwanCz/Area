@@ -329,7 +329,7 @@ Only the linter (§16) was measured, on a throwaway benchmark; every other cell 
 - React leaves many choices to the team (routing, data, forms), so the client is a set of libraries to keep consistent rather than one framework.
 - With `useReducer` + Context, persisting the builder's draft across the OAuth redirect is code the team writes and tests itself.
 - SWR has fewer mutation and invalidation tools than TanStack Query, so refreshing the lists after enabling or deleting a workflow is done with its `mutate` function, by hand.
-- React Flow is one more dependency, with its own store (Zustand) and stylesheet (`@xyflow/react/dist/style.css`). The builder page is loaded on demand, so the other pages do not pay for it: `npm run build` gives a `BuilderPage` chunk of 317.24 kB (108.42 kB gzipped) and 16.03 kB of CSS, apart from the main bundle (579.94 kB, 185.38 kB gzipped).
+- React Flow is one more dependency, with its own store (Zustand) and stylesheet (`@xyflow/react/dist/style.css`). The builder page is loaded on demand, so the other pages do not pay for it: `npm run build` gives a `BuilderPage` chunk of 317.29 kB (108.44 kB gzipped) and 16.03 kB of CSS, apart from the main bundle (580.26 kB, 185.40 kB gzipped).
 - Its tests need two browser APIs jsdom lacks, `ResizeObserver` and `DOMMatrixReadOnly`, stubbed in `front/web/src/test/setup.ts`; whether the canvas fits on screen is only seen in a real browser.
 - The canvas features the builder turns off (dragging, drawing edges) are paid for in the bundle without being used.
 - Oxlint has fewer plugins than ESLint: a rule found only in an ESLint plugin is loaded through `jsPlugins`, or goes without.
