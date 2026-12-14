@@ -64,6 +64,7 @@ Then set in `.env`:
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
 | `WORKER_JOB_TIMEOUT`, `WORKER_RESCUE_AFTER` | `worker`, through Compose or started outside it | optional, Go durations (`5m`, `90s`): how long one attempt of a job may run before its run is recorded failed (default `5m`), and how long a job stays `running` before the queue takes it back from a worker that died (default `6m`). `WORKER_RESCUE_AFTER` must be longer than `WORKER_JOB_TIMEOUT`: otherwise, or with a value that is not a positive duration, the worker exits with status 1 and names the variable ([ENG-ASYNC](docs/catalog/eng-async.md)) |
+| `WORKER_CONCURRENCY` | `worker`, through Compose or started outside it | optional, an integer from 1 to 32: how many jobs one worker runs at the same time (default `4`). Another value (`0`, a negative number, text, `33`) makes the worker exit with status 1 and name the variable. Several workers add up: see [Capacity of the workers](#capacity-of-the-workers) |
 | `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` | Compose, for `api` | where GitHub and Google send a user back (default `http://localhost:<API_PORT>/api/connections/github/callback`, and the same with `gmail`) |
 | `CONNECTIONS_RETURN_URL` | Compose, for `api` | the services screen of the web client, where a user ends up after connecting a service (default `http://localhost:<WEB_PORT>/services`, so `http://localhost:5173/services`) |
 
@@ -123,12 +124,21 @@ The addresses it results in:
 |---|---|---|
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
 | `worker` | Takes the queued runs from the queue and executes them | not exposed |
-| `scheduler` | Will queue the due jobs; for now it only starts and waits | not exposed |
+| `scheduler` | Will queue the due jobs; for now it only starts and waits. Run one only: do not scale it | not exposed |
 | `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` and `/docs` to `api` | `http://localhost:5173`, see the addresses above |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
 
 `api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile); `web` has its own, built from [front/web/Dockerfile](front/web/Dockerfile). `docker compose up -d --scale worker=3` runs three workers (`docker compose ps` then lists `area-worker-1` to `area-worker-3`).
+
+### Capacity of the workers
+
+Two levers, neither needs a code change:
+
+- **Jobs per worker:** `WORKER_CONCURRENCY` in `.env` (an integer from 1 to 32, default 4). Apply it with `docker compose up -d --wait worker`, which recreates the workers; their log says `worker started concurrency=<n>`.
+- **Number of workers:** `docker compose up -d --scale worker=3`. Each queued run is taken by one of them, and none publishes a port. Scale `worker` only: `scheduler` must stay at one container.
+
+The capacity is the number of workers times `WORKER_CONCURRENCY`, as long as PostgreSQL has the connections: a worker opens up to `max(WORKER_CONCURRENCY, 10) + 11` of them, 21 by default, against 100 for a stock PostgreSQL shared with the API ([the numbers](docs/architecture/workflow-model.md#in-the-worker)). [scripts/demo-worker-capacity.sh](scripts/demo-worker-capacity.sh) shows the runs held at once and which container ran each ([ENG-ASYNC](docs/catalog/eng-async.md#scaling-the-worker)).
 
 ### The database
 
