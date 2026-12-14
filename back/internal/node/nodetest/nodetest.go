@@ -5,14 +5,19 @@ package nodetest
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
 // Conformance fails t unless n passes node.Check and its Validate refuses
-// every required parameter left out.
+// every required parameter left out, an undeclared parameter, and a value of
+// the wrong type for each parameter: the rules of node.CheckParams, which a
+// node that skips it would break.
 func Conformance(t *testing.T, n node.Node) {
 	t.Helper()
 	d := n.Definition()
@@ -28,6 +33,38 @@ func Conformance(t *testing.T, n node.Node) {
 			t.Errorf("%s: Validate accepts a workflow without the required parameter %q", d.Type, p.Name)
 		}
 	}
+	const undeclared = "not_a_parameter"
+	if !refuses(n, node.Values{undeclared: "x"}, undeclared) {
+		t.Errorf("%s: Validate accepts the undeclared parameter %q", d.Type, undeclared)
+	}
+	for _, p := range d.Params {
+		if v := misfit(p.Type); !refuses(n, node.Values{p.Name: v}, p.Name) {
+			t.Errorf("%s: Validate accepts %#v for the %s parameter %q", d.Type, v, p.Type, p.Name)
+		}
+	}
+}
+
+// refuses reports whether n's Validate refuses param in params.
+func refuses(n node.Node, params node.Values, param string) bool {
+	for _, e := range n.Validate(params) {
+		if e.Param == param {
+			return true
+		}
+	}
+	return false
+}
+
+// misfit returns a value no parameter of type t accepts.
+func misfit(t node.ParamType) any {
+	switch t {
+	case node.TypeString:
+		return 1.0
+	case node.TypeNumber:
+		return true
+	case node.TypeBoolean:
+		return 1.0
+	}
+	return []any{} // TypeAny accepts every value but a list or an object
 }
 
 // Fake is a node type for tests: it validates with node.CheckParams and its
@@ -99,4 +136,60 @@ func OAuth2Registry(t testing.TB) *node.Registry {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// Watcher is a trigger whose parameter source says what Watch answers:
+// "repo-<id>" is watched as the resource <id> of the subscription "inst",
+// "hidden" may not be watched, "slow" answers once its context is done, and
+// anything else fails as a service that answers 503. It refuses any token but
+// Token, and counts in Calls the calls that reach the service, after a token
+// was given.
+type Watcher struct {
+	Fake
+	Token string
+	Calls *atomic.Int32
+}
+
+func (w Watcher) Watch(ctx context.Context, in node.Input) (node.Watch, error) {
+	if in.Token == nil {
+		return node.Watch{}, errors.New("no token")
+	}
+	token, err := in.Token(ctx)
+	if err != nil {
+		return node.Watch{}, err // as a connector does: the service is not called
+	}
+	w.Calls.Add(1)
+	if token != w.Token {
+		return node.Watch{}, errors.New("the service refused the token")
+	}
+	source, _ := in.Params["source"].(string)
+	switch {
+	case strings.HasPrefix(source, "repo-"):
+		return node.Watch{Subscription: "inst", Resource: strings.TrimPrefix(source, "repo-")}, nil
+	case source == "hidden":
+		return node.Watch{}, fmt.Errorf("%w: %w", node.ErrNotWatchable, node.FieldError{Param: "source", Message: "not visible"})
+	case source == "slow":
+		<-ctx.Done()
+		return node.Watch{}, ctx.Err()
+	}
+	return node.Watch{}, errors.New("the service answered 503")
+}
+
+// WatchRegistry is OAuth2Registry with the trigger secure.watched (required
+// parameter source, key author), a Watcher that accepts token. It returns the
+// calls of that Watcher too.
+func WatchRegistry(t testing.TB, token string) (*node.Registry, *atomic.Int32) {
+	t.Helper()
+	calls := new(atomic.Int32)
+	trigger := Watcher{Token: token, Calls: calls, Fake: Fake{Def: node.Definition{
+		Type: "secure.watched", Kind: node.KindAction, Name: "watched", Description: "A trigger that exists only in tests.",
+		Params: []node.Param{{Name: "source", Type: node.TypeString, Required: true}}, Keys: []string{"author"},
+		Detection: node.DetectionWebhook,
+	}}}
+	base := OAuth2Registry(t)
+	r, err := node.NewRegistry(base.Services(), append(base.Nodes(), trigger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, calls
 }

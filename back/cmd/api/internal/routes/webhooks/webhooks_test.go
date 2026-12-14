@@ -23,12 +23,14 @@ import (
 	"github.com/EwanCz/Area/back/internal/dbtest"
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/webhook"
 )
 
 const (
 	secret = "test secret"
-	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"id":6001,"full_name":"EwanCz/Area"},` +
+		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"https://github.com/EwanCz/Area/pull/7","draft":false,` +
+		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
 	// 5 MiB, the limit openapi.yaml states.
 	limit = 5242880
 )
@@ -80,8 +82,11 @@ func TestAValidDeliveryIsStored(t *testing.T) {
 		t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body)
 	}
 	want := []events.Event{{
-		Service: "github", Subscription: "42", ProviderID: "1001", Type: "github.pull_request_opened",
-		Data: node.Values{"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main"},
+		Service: "github", Subscription: "42", Resource: "6001", ProviderID: "1001", Type: "github.pull_request_opened",
+		Data: node.Values{
+			"repository": "EwanCz/Area", "number": 7.0, "title": "Add hooks", "author": "octocat", "base_branch": "main",
+			"url": "https://github.com/EwanCz/Area/pull/7", "draft": false,
+		},
 	}}
 	if !reflect.DeepEqual(store.saved, want) {
 		t.Fatalf("saved %#v, want %#v", store.saved, want)
@@ -176,10 +181,33 @@ func TestADeliveryReceivedTwiceIsStoredAndQueuedOnce(t *testing.T) {
 		}
 	}
 	var rows, jobs int
-	if err := db.Raw("SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM river_job)").Row().Scan(&rows, &jobs); err != nil {
+	var resource string
+	if err := db.Raw("SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM river_job), (SELECT max(resource) FROM events)").Row().Scan(&rows, &jobs, &resource); err != nil {
 		t.Fatal(err)
 	}
 	if rows != 1 || jobs != 1 {
 		t.Fatalf("events = %d, jobs = %d, want 1 and 1", rows, jobs)
+	}
+	if resource != "6001" { // repository.id of opened, what an enabled workflow watches
+		t.Errorf("events.resource = %q, want 6001", resource)
+	}
+}
+
+// nulReceiver accepts every webhook and reports an occurrence whose resource
+// holds U+0000, which no column of PostgreSQL stores.
+type nulReceiver struct{}
+
+func (nulReceiver) Verify(http.Header, []byte) error { return nil }
+
+func (nulReceiver) Parse(http.Header, []byte) (webhook.Delivery, error) {
+	return webhook.Delivery{Subscription: "s", Resource: "a\x00b", ID: "1", Type: "fake.opened"}, nil
+}
+
+func TestAResourceHoldingUPlus0000IsRefusedBeforeTheStore(t *testing.T) {
+	store := &fakeStore{}
+	h := server.NewHandler(&server.Server{Receivers: map[string]webhook.Receiver{"fake": nulReceiver{}}, Events: store})
+	rec := deliver(h, "fake", "any", "", strings.NewReader(`{}`))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "U+0000") || len(store.saved) != 0 {
+		t.Fatalf("status = %d (%s), %d saved; want 400 naming U+0000, nothing saved", rec.Code, rec.Body, len(store.saved))
 	}
 }

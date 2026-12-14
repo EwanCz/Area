@@ -48,10 +48,15 @@
       },
       "workflow": {
         "not_found": "Ce workflow n'existe pas ou ne vous appartient pas.",
-        "invalid": "Le workflow ne respecte pas une règle. Vérifiez ses étapes."
+        "invalid": "Le workflow ne respecte pas une règle. Vérifiez ses étapes.",
+        "source_unreachable": "Vous ne pouvez pas surveiller ce que nomme le déclencheur : l'application de son service n'y est pas installée, ou vous ne pouvez pas le voir. Vérifiez le déclencheur."
       },
       "connection": {
-        "service_unknown": "Ce service ne peut pas être connecté sur ce serveur."
+        "service_unknown": "Ce service ne peut pas être connecté sur ce serveur.",
+        "required": "Connectez d'abord le service du déclencheur : activer le workflow vérifie avec cette connexion ce qu'il surveille."
+      },
+      "service": {
+        "unavailable": "Le service n'a pas répondu. Réessayez plus tard."
       },
       "run": {
         "not_found": "Cette exécution n'existe pas ou ne vous appartient pas."

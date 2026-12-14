@@ -76,6 +76,12 @@ var documentedCases = []contractCase{
 		wantStatus: http.StatusOK,
 	},
 	{
+		name:       "the description of the API this binary was built from",
+		method:     http.MethodGet,
+		path:       routes.BasePath + "/openapi.yaml",
+		wantStatus: http.StatusOK,
+	},
+	{
 		name:       "the catalogue of services this build registers",
 		method:     http.MethodGet,
 		path:       routes.BasePath + "/about.json",
@@ -248,12 +254,26 @@ var documentedCases = []contractCase{
 	sessionCase("a replacement of a workflow the user does not have", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, apitest.AsBob, http.StatusNotFound),
 	sessionCase("a replacement of an unknown node type", http.MethodPut, storedWorkflow, unknownNodeWorkflow, apitest.BobWithAWorkflow, http.StatusUnprocessableEntity),
 	sessionCase("a replacement while the database fails", http.MethodPut, storedWorkflow, apitest.ValidWorkflow, failingDatabase, http.StatusInternalServerError),
+	sessionCase("a replacement of an enabled workflow once its connection broke", http.MethodPut, storedWorkflow,
+		apitest.WatchedWorkflow("w", "repo-8"), bobWatching("repo-7", enabledThenBroken), http.StatusConflict),
+	sessionCase("a replacement of an enabled workflow while the service fails", http.MethodPut, storedWorkflow,
+		apitest.WatchedWorkflow("w", "down"), bobWatching("repo-7", enabled), http.StatusBadGateway),
+	sessionCase("a replacement of an enabled workflow by a source it may not watch", http.MethodPut, storedWorkflow,
+		apitest.WatchedWorkflow("w", "hidden"), bobWatching("repo-7", enabled), http.StatusUnprocessableEntity),
 
 	sessionCase("enabling a workflow", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.BobWithAWorkflow, http.StatusOK),
 	refusedCase("enabling a workflow id that is not a UUID", http.MethodPatch, notAWorkflowID, `{"enabled":true}`, apitest.NoDatabase),
 	sessionCase("enabling without a session", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("enabling a workflow the user does not have", http.MethodPatch, storedWorkflow, `{"enabled":true}`, apitest.AsBob, http.StatusNotFound),
 	sessionCase("enabling while the database fails", http.MethodPatch, storedWorkflow, `{"enabled":true}`, failingDatabase, http.StatusInternalServerError),
+	sessionCase("enabling without the connection its trigger checks with", http.MethodPatch, storedWorkflow, `{"enabled":true}`,
+		bobWatching("repo-7", none), http.StatusConflict),
+	sessionCase("enabling a workflow whose trigger may not watch its source", http.MethodPatch, storedWorkflow, `{"enabled":true}`,
+		bobWatching("hidden", connected), http.StatusUnprocessableEntity),
+	sessionCase("enabling while the service of the trigger fails", http.MethodPatch, storedWorkflow, `{"enabled":true}`,
+		bobWatching("down", connected), http.StatusBadGateway),
+	sessionCase("enabling a workflow that watches a source", http.MethodPatch, storedWorkflow, `{"enabled":true}`,
+		bobWatching("repo-7", connected), http.StatusOK),
 
 	sessionCase("deleting a workflow", http.MethodDelete, storedWorkflow, "", apitest.BobWithAWorkflow, http.StatusNoContent),
 	refusedCase("deleting a workflow id that is not a UUID", http.MethodDelete, notAWorkflowID, "", apitest.NoDatabase),
@@ -295,6 +315,35 @@ var documentedCases = []contractCase{
 	sessionCase("a run without a session", http.MethodGet, storedRun, "", apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("a run the user does not have", http.MethodGet, storedRun, "", apitest.BobWithAWorkflow, http.StatusNotFound),
 	sessionCase("a run while the database fails", http.MethodGet, storedRun, "", failingDatabase, http.StatusInternalServerError),
+}
+
+// What bob did before a case of bobWatching.
+const (
+	none              = iota // nothing: secure is not connected
+	connected                // connected secure
+	enabled                  // connected secure and enabled the workflow
+	enabledThenBroken        // enabled the workflow, then the connection broke
+)
+
+// bobWatching serves bob, logged in, owning the workflow StoredWorkflowID
+// whose trigger watches source, after he did state.
+func bobWatching(source string, state int) func(*testing.T) http.Handler {
+	return func(t *testing.T) http.Handler {
+		s, _ := apitest.ServeWatching(t)
+		bob, _ := s.BobWith(apitest.WatchedWorkflow("w", source))
+		if state != none {
+			s.Connect("bob", "secure")
+		}
+		if state >= enabled {
+			if rec := apitest.Send(t, bob, http.MethodPatch, storedWorkflow, `{"enabled":true}`, nil); rec.Code != http.StatusOK {
+				t.Fatalf("enable: status = %d; body %s", rec.Code, rec.Body)
+			}
+		}
+		if state == enabledThenBroken {
+			s.Break("bob", "provider.refused")
+		}
+		return bob
+	}
 }
 
 // bobWithAFailedRun serves bob, logged in, whose run StoredRunID failed at
@@ -362,8 +411,9 @@ func refusedCase(name, method, path, body string, handler func(*testing.T) http.
 
 const (
 	contractSecret    = "contract secret"
-	pullRequestOpened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"full_name":"EwanCz/Area"},` +
-		`"pull_request":{"id":1001,"title":"Add hooks","user":{"login":"octocat"},"base":{"ref":"main"}}}`
+	pullRequestOpened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"id":6001,"full_name":"EwanCz/Area"},` +
+		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"https://github.com/EwanCz/Area/pull/7","draft":false,` +
+		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
 )
 
 // signature is X-Hub-Signature-256 for body, signed with contractSecret.

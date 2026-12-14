@@ -4,7 +4,7 @@ AREA is an automation platform in the spirit of IFTTT and Zapier. A user connect
 
 ## Requirements
 
-Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations and the database all come from images Compose builds. The commands below were last run with Docker 29.9.3 and Docker Compose 5.6.1.
+Running the stack needs **Docker with Compose**, and nothing else: the back end, the migrations, the database and the web client all come from images Compose builds. The commands below were last run with Docker 29.10.2 and Docker Compose 5.8.1.
 
 Working on the code outside Docker needs Go 1.26 or later, Node and npm (the web client was last built with Node 26.15.0 and npm 12.2.3, and its CI runs Node 26), Make and pre-commit: see [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md#setting-up-your-environment).
 
@@ -26,6 +26,7 @@ Then set in `.env`:
 | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` | Compose, for `db` and for the `DATABASE_URL` it builds for `migrate`, `api` and `worker` | the database, created the first time the volume is made |
 | `TOKEN_ENCRYPTION_KEY` | Compose, for `api` and `worker`, and both started outside Compose | required: the key that encrypts the tokens of the connected services in the database ([ADR 0010](docs/decisions/0010-encrypt-the-tokens-of-the-connected-services.md)), 32 bytes in base64. Losing or changing it makes every user connect their services again |
 | `API_PORT` | Compose, for `api` | the port the API answers on, on this machine (default `8080`) |
+| `WEB_PORT` | Compose, for `web` | the port the web client answers on, on this machine (default `5173`) |
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
 | `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true`: an unconfirmed account cannot log in (`403`). `false` or unset (default): it can, until confirmation emails exist. Any other value stops the API at start-up; its log says `account confirmation required=false` or `required=true` |
@@ -33,7 +34,7 @@ Then set in `.env`:
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
 | `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` | Compose, for `api` | where GitHub and Google send a user back (default `http://localhost:<API_PORT>/api/connections/github/callback`, and the same with `gmail`) |
-| `CONNECTIONS_RETURN_URL` | Compose, for `api` | the services screen of the web client, where a user ends up after connecting a service (default `http://localhost:5173/services`) |
+| `CONNECTIONS_RETURN_URL` | Compose, for `api` | the services screen of the web client, where a user ends up after connecting a service (default `http://localhost:<WEB_PORT>/services`, so `http://localhost:5173/services`) |
 
 ### Services and their OAuth apps
 
@@ -51,8 +52,9 @@ The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira),
 From the root of the repository:
 
 ```bash
-docker compose up --build -d --wait     # exits 0 once db and api are healthy
+docker compose up --build -d --wait     # exits 0 once db, api and web are healthy
 curl http://localhost:8080/api/health   # {"status":"pass"}
+curl http://localhost:5173/api/health   # {"status":"pass"}, the same answer through the web client
 curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/json' \
   -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'
                                   # 201 Created, the account with "confirmed":false
@@ -80,20 +82,22 @@ The addresses it results in:
 | What | Where |
 |---|---|
 | The HTTP API | `http://localhost:8080`, every route under `/api`: `http://localhost:8080/api/health`. From this machine only (Compose binds `127.0.0.1`); `API_PORT` in `.env` changes the port |
-| The web client | **not a service of the stack yet** — run it next to the stack, at `http://localhost:5173`: see [The web client](#the-web-client) |
-| The browsable API interface | **not served yet** — build it from the contract: see [The public API](#the-public-api) |
+| The web client | `http://localhost:5173`, from this machine only; `WEB_PORT` in `.env` changes the port: see [The web client](#the-web-client) |
+| The browsable API interface | `http://localhost:5173/docs/` (Swagger UI, proxied to the API; also at `http://localhost:8080/docs/`). See [The public API](#the-public-api) |
+| The API description | `http://localhost:8080/api/openapi.yaml` |
 
 ### What the stack runs
 
 | Service | What it is | Reachable at |
 |---|---|---|
 | `api` | The HTTP API described in [back/openapi.yaml](back/openapi.yaml) | see the addresses above |
-| `worker` | Will run the workflows; for now it connects to the database, then waits | not exposed |
+| `worker` | Takes the queued runs from the queue and executes them | not exposed |
 | `scheduler` | Will queue the due jobs; for now it only starts and waits | not exposed |
+| `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` to `api` | `http://localhost:5173`, see the addresses above |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
 
-`api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile). `docker compose up -d --scale worker=3` runs three workers (`docker compose ps` then lists `area-worker-1` to `area-worker-3`).
+`api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile); `web` has its own, built from [front/web/Dockerfile](front/web/Dockerfile). `docker compose up -d --scale worker=3` runs three workers (`docker compose ps` then lists `area-worker-1` to `area-worker-3`).
 
 ### The database
 
@@ -116,21 +120,27 @@ Why it works this way, and how to observe each case: [docs/decisions/0004-apply-
 
 ## The web client
 
-The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is **not a service of the Compose stack yet**, so it runs next to it:
+The web client is a Vite, React and TypeScript application in `front/web/`, and the only place a workflow is built. It is the `web` service of the Compose stack: [front/web/Dockerfile](front/web/Dockerfile) builds the static files, and nginx serves them on `http://localhost:5173`. [front/web/nginx.conf](front/web/nginx.conf) sends every request under `/api` to the `api` service, so the browser talks to one address and the session cookie needs no CORS. Any other path answers the client's page, whose router shows the screen.
 
 ```bash
+docker compose up --build -d --wait     # exits 0 once web answers too
+curl http://localhost:5173/api/health   # {"status":"pass"}, answered by the API through nginx
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:5173/services   # 200 text/html
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:5173/assets/missing.js          # 404: a missing file is not the client's page
+```
+
+To work on the client with hot reload, stop the container, since both want port 5173, then start the development server:
+
+```bash
+docker compose stop web
 cd front/web
 npm ci                # once per clone
 npm run dev           # ➜  Local:   http://localhost:5173/
 ```
 
-Its development server proxies `/api` to `http://localhost:8080` (`front/web/vite.config.ts`), so the stack must be up for the client to reach the API:
+Its development server proxies `/api` to `http://localhost:8080` (`front/web/vite.config.ts`), so the rest of the stack must be up. Once the development server is stopped, `docker compose up -d` starts `web` again.
 
-```bash
-curl http://localhost:5173/api/health   # {"status":"pass"}
-```
-
-`make web` type-checks the project and builds the production bundle; no server of the repository serves the result yet:
+`make web` type-checks the project and builds the production bundle, the one the image of `web` serves:
 
 ```bash
 make web
@@ -139,7 +149,7 @@ ls front/web/dist     # assets  favicon.svg  index.html
 
 ### Signing up, logging in and out from the browser
 
-With the stack and `npm run dev` running, open `http://localhost:5173`:
+With the stack running, open `http://localhost:5173`:
 
 1. A page that needs a session (`/workflows`, or `/`) sends you to **Log in**. Follow **Sign up**.
 2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Account created** says you can log in with it now.
@@ -153,7 +163,7 @@ The tests of these screens run with `cd front/web && npm test` (`src/router.test
 
 ### Connecting and disconnecting a service
 
-With the stack and `npm run dev` running, and `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in `.env` (any value shows everything except the consent itself, which needs [a registered app](#services-and-their-oauth-apps)):
+With the stack running, and `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in `.env` (any value shows everything except the consent itself, which needs [a registered app](#services-and-their-oauth-apps)):
 
 1. Log in, then open `http://localhost:5173/services`. There is one card per service of `GET /api/about.json` that needs an account: **GitHub** and **Gmail**.
 2. **Connect** on GitHub sends the browser to GitHub's consent page. The provider sends it back to this screen, which says whether the service is connected, and if not, why.
@@ -194,6 +204,7 @@ The Android client must list, enable, disable and monitor workflows; it never bu
 
 | Route | Does |
 |---|---|
+| `GET /api/openapi.yaml` | `200`, `application/yaml`: this description, embedded in the binary when it is built. Swagger UI, at `/docs/`, reads it; `/docs/` is a page for people, outside `/api` and outside the description |
 | `GET /api/health` | `200` with `{"status":"pass"}`, as soon as the API process serves requests. It checks no dependency yet; the per-dependency checks come with SYS-HEALTH |
 | `POST /api/users`, `GET /api/users/me` | sign up; read the account of the session |
 | `POST /api/sessions`, `DELETE /api/sessions/current` | log in, which sets the `area_session` cookie; log out |
@@ -211,18 +222,20 @@ cd back && go test -run TestContract ./cmd/api/internal/
 # ok  github.com/EwanCz/Area/back/cmd/api/internal  0.019s
 ```
 
-**The API serves no browsable interface yet**: the stack exposes no documentation page, and which renderer to serve is still open ([docs/technology/ci.md](docs/technology/ci.md) keeps Redoc as a candidate). Until it does, build the page from the contract and open the file it writes:
+The running API serves this description and a browsable interface to it, Swagger UI ([why Swagger UI](docs/technology/backend.md#browsable-interface-swagger-ui)):
 
 ```bash
-npx --yes @redocly/cli@2.86.0 build-docs back/openapi.yaml -o /tmp/area-api.html
-# 🎉 bundled successfully in: /tmp/area-api.html (289 KiB)
+curl -s http://localhost:8080/api/openapi.yaml | head -1   # openapi: 3.0.3
+curl -sI http://localhost:8080/docs/ | head -1             # HTTP/1.1 200 OK
 ```
+
+Open `http://localhost:8080/docs/` in a browser: every route is listed by tag, and **Try it out**, then **Execute**, calls it from the page. The page is served by the API itself, on the same address, so the session cookie set by `POST /sessions` is sent with the next calls: log in from the page with an existing account, and `GET /users/me` answers `200` with that account instead of `401`. Tests: `TestTheDescriptionIsTheCommittedFile`, `TestDocsServeSwaggerUIReadingTheDescription`, `TestDocsAnswerOnlyWhatTheyServe` (`back/cmd/api/internal/docs_test.go`).
 
 ## Receiving webhooks on this machine
 
-The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. **No trigger receives one yet**, so the stack exposes no webhook route and binds the API to `127.0.0.1` only; nothing has to be reachable from the internet to run the commands on this page.
+The Actions of GitHub, Linear and Jira arrive as signed webhooks ([docs/catalog/eng-ext.md](docs/catalog/eng-ext.md)), which a third party can only deliver to a public address. The stack binds the API to `127.0.0.1` only, so nothing has to be reachable from the internet to run the commands on this page.
 
-The first webhook trigger will change that: a developer must then give their local API a public URL through a tunnel, and register that URL in the Service's own application. The tool is not chosen yet, and this section must give its command once it is. Whichever it is, the server must verify a delivery's signature on the raw body before anything runs, so that a forged request sent to a public tunnel triggers no workflow.
+To receive GitHub's deliveries, give your local API a public URL through an ngrok tunnel and register it in your GitHub App, as [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) describes. The server verifies a delivery's signature on the raw body before anything runs, so a forged request sent to the tunnel is answered `401` and triggers nothing: `cd back && go test -run 'TestWebhookAnswers/wrong_signature' ./cmd/api/internal/routes/webhooks/` answers `ok`.
 
 ## Contributing
 
@@ -240,6 +253,7 @@ Everything else — the toolchains, the branch, commit and pull request conventi
 |---|---|
 | [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md) | setting up the toolchains, the conventions, the tests and checks, and how to extend the product |
 | [docs/project-management.md](docs/project-management.md) | how the team plans and tracks its work: Scrumban, Linear, the weekly sync |
+| [docs/plan-updates.md](docs/plan-updates.md) | how far the plan got at each milestone, what changed in it and why, and what it became |
 | [docs/catalog/](docs/catalog/README.md) | the seven additional features selected, their owners, and how to observe each acceptance criterion |
 | [docs/decisions/](docs/decisions/) | the architecture decision records; [docs/architecture/questions.md](docs/architecture/questions.md) lists the question each member answers with one |
 | [docs/technology/](docs/technology/) | the comparisons behind the back end, front end, persistence and CI choices |

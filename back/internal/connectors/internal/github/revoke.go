@@ -19,7 +19,7 @@ type Revoker struct {
 
 // NewRevoker returns the Revoker of the app clientID.
 func NewRevoker(clientID, clientSecret string) *Revoker {
-	return &Revoker{clientID: clientID, clientSecret: clientSecret, baseURL: "https://api.github.com"}
+	return &Revoker{clientID: clientID, clientSecret: clientSecret, baseURL: defaultAPI}
 }
 
 // Revoke deletes the access token of c. It does not delete the grant, which

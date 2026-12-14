@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/EwanCz/Area/back/internal/node"
 )
 
 // ErrNotFound is returned for a workflow that does not exist or belongs to
@@ -60,31 +63,125 @@ func (s *Store) List(ctx context.Context, userID uuid.UUID, limit, offset int) (
 	return page, total, nil
 }
 
-// Replace sets the name and the definition of the workflow id of the user
-// userID, and returns it as stored, or ErrNotFound.
-func (s *Store) Replace(ctx context.Context, userID, id uuid.UUID, name string, d Definition) (Workflow, error) {
-	return s.update(ctx, userID, id, Workflow{Name: name, Definition: d}, "Name", "Definition")
+// ErrChanged is returned by a write that depends on what a check read, when
+// the workflow was written since it was read: nothing is written, and the
+// caller checks again.
+var ErrChanged = errors.New("the workflow changed since it was checked")
+
+// Source is what an enabled workflow watches: the service of its trigger and
+// the node.Watch its connector returned. It names no service of its own.
+type Source struct {
+	Service string
+	node.Watch
 }
 
-// SetEnabled enables or disables the workflow id of the user userID, and
-// returns it as stored, or ErrNotFound.
-func (s *Store) SetEnabled(ctx context.Context, userID, id uuid.UUID, enabled bool) (Workflow, error) {
-	return s.update(ctx, userID, id, Workflow{Enabled: enabled}, "Enabled")
+// watchRow is the row of workflow_watches of one enabled workflow.
+type watchRow struct {
+	WorkflowID   uuid.UUID `gorm:"type:uuid"`
+	Service      string
+	Subscription string
+	Resource     string
 }
 
-// update writes the fields of w named by fields, and updated_at, to the
-// workflow id of the user userID, in one statement that returns the row.
-func (s *Store) update(ctx context.Context, userID, id uuid.UUID, w Workflow, fields ...string) (Workflow, error) {
-	var got Workflow
-	res := s.db.WithContext(ctx).Model(&got).Clauses(clause.Returning{}).
-		Where("id = ? AND user_id = ?", id, userID).Select(fields).Updates(w)
-	if res.Error != nil {
-		return Workflow{}, fmt.Errorf("updating a workflow: %w", res.Error)
+func (watchRow) TableName() string { return "workflow_watches" }
+
+// Replace sets the name and the definition of w, the workflow of w.UserID as
+// the caller read it, records src, what the new trigger watches (nil when it
+// watches nothing or w is disabled), and returns it as stored, or ErrNotFound.
+// A workflow written since it was read answers ErrChanged.
+func (s *Store) Replace(ctx context.Context, w Workflow, name string, d Definition, src *Source) (Workflow, error) {
+	return s.change(ctx, w.UserID, w.ID, w.UpdatedAt, func(tx *gorm.DB, row *Workflow) error {
+		row.Name, row.Definition = name, d
+		return setWatch(tx, row.ID, src)
+	})
+}
+
+// Enable enables w, the workflow of w.UserID as the caller read it, and
+// records src, what its trigger watches (nil for a trigger that watches
+// nothing), in one transaction. A workflow written since it was read answers
+// ErrChanged: src may no longer be what its trigger watches.
+func (s *Store) Enable(ctx context.Context, w Workflow, src *Source) (Workflow, error) {
+	return s.change(ctx, w.UserID, w.ID, w.UpdatedAt, func(tx *gorm.DB, row *Workflow) error {
+		row.Enabled = true
+		return setWatch(tx, row.ID, src)
+	})
+}
+
+// Disable disables the workflow id of the user userID and deletes what it
+// watched, in one transaction.
+func (s *Store) Disable(ctx context.Context, userID, id uuid.UUID) (Workflow, error) {
+	return s.change(ctx, userID, id, time.Time{}, func(tx *gorm.DB, row *Workflow) error {
+		row.Enabled = false
+		return setWatch(tx, row.ID, nil)
+	})
+}
+
+// change reads and locks the workflow id of the user userID, lets apply
+// change it, then writes its name, definition and enabled state, in one
+// transaction. A read whose updated_at is not read (zero for none) answers
+// ErrChanged. It returns ErrNotFound, ErrChanged or the error of apply, and
+// then writes nothing.
+func (s *Store) change(ctx context.Context, userID, id uuid.UUID, read time.Time, apply func(tx *gorm.DB, w *Workflow) error) (Workflow, error) {
+	var w Workflow
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ?", id, userID).Take(&w).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("reading a workflow: %w", err)
+		}
+		if !read.IsZero() && !w.UpdatedAt.Equal(read) {
+			return ErrChanged
+		}
+		if err := apply(tx, &w); err != nil {
+			return err
+		}
+		if err := tx.Model(&w).Clauses(clause.Returning{}).Select("Name", "Definition", "Enabled").Updates(&w).Error; err != nil {
+			return fmt.Errorf("updating a workflow: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Workflow{}, err
 	}
-	if res.RowsAffected == 0 {
-		return Workflow{}, ErrNotFound
+	return w, nil
+}
+
+// setWatch records src as what the workflow id watches, or deletes what it
+// watched when src is nil.
+func setWatch(tx *gorm.DB, id uuid.UUID, src *Source) error {
+	if err := tx.Where("workflow_id = ?", id).Delete(&watchRow{}).Error; err != nil {
+		return fmt.Errorf("deleting what a workflow watched: %w", err)
 	}
-	return got, nil
+	if src == nil {
+		return nil
+	}
+	row := watchRow{WorkflowID: id, Service: src.Service, Subscription: src.Subscription, Resource: src.Resource}
+	if err := tx.Create(&row).Error; err != nil {
+		return fmt.Errorf("recording what a workflow watches: %w", err)
+	}
+	return nil
+}
+
+// Watching returns the enabled workflows whose trigger has the type
+// triggerType and that watch resource of service, for the process-event job.
+// The subscription is not compared: an App reinstalled keeps its resources.
+// An empty resource returns none: compared without its subscription, it would
+// match the watches of every subscription of the service.
+func (s *Store) Watching(ctx context.Context, service, resource, triggerType string) ([]Workflow, error) {
+	if resource == "" {
+		return nil, nil
+	}
+	var list []Workflow
+	err := s.db.WithContext(ctx).
+		Joins("JOIN workflow_watches s ON s.workflow_id = workflows.id").
+		Where("workflows.enabled AND s.service = ? AND s.resource = ? AND workflows.definition->'trigger'->>'type' = ?", service, resource, triggerType).
+		Order("workflows.created_at, workflows.id").Find(&list).Error
+	if err != nil {
+		return nil, fmt.Errorf("listing the workflows that watch a resource: %w", err)
+	}
+	return list, nil
 }
 
 // Delete deletes the workflow id of the user userID. A workflow that does

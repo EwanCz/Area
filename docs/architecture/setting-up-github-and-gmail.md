@@ -29,10 +29,12 @@ AREA uses a GitHub App, the same one whose webhook delivers the GitHub events ([
    - *Expire user authorization tokens*: keep it ticked. GitHub then gives a refresh token, and the worker renews an access token that expired.
    - *Request user authorization (OAuth) during installation*: leave it unticked.
    - *Webhook*: untick *Active*, unless you set up the webhook now with [GitHub webhooks](github-webhooks.md).
-   - *Permissions*: none is needed to connect. The GitHub nodes will need repository permissions, and their change must name them here.
+   - *Permissions*: none is needed to connect. The GitHub nodes need the repository permission *Pull requests: Read and write*: the trigger "a pull request is opened" reads pull requests, and the reaction "comment on a pull request" writes the comment. Under *Subscribe to events*, tick *Pull request*: GitHub offers the event only once the permission is set, and without them it sends no delivery. On an App made earlier with *Read-only*, change it here, then the account that installed the App accepts the new permission (GitHub emails it, and shows it under *Settings* → *Applications* → *Installed GitHub Apps*); until then GitHub keeps the old one, and the reaction answers 403. Enabling a workflow lists the installations and repositories the user can see ([what an enabled workflow watches](github-webhooks.md#what-an-enabled-workflow-watches)), which GitHub documents under *Metadata: read*, a permission every GitHub App has: no other permission should be needed, to try on a real App.
    - *Where can this GitHub App be installed?*: *Only on this account*.
 3. *Create GitHub App*.
 4. On the *General* page of the App, copy the *Client ID*, then under *Client secrets* click *Generate a new client secret* and copy it at once: GitHub never shows it again. A lost secret is replaced by generating a new one and deleting the old one.
+
+5. *Install App* (left menu of the App) → your account → *Only select repositories* → the repositories your workflows act on → *Install*. A user's token reaches only the repositories the App is installed on: on any other one, the reaction answers 404, and enabling a workflow whose trigger names it answers `422` (`workflow.source_unreachable`).
 
 The *App ID*, the *private key* (`.pem` file) and the *webhook secret* are other values: AREA does not use the first two, and the third goes in `GITHUB_WEBHOOK_SECRET`.
 
@@ -87,9 +89,8 @@ Keep `TOKEN_ENCRYPTION_KEY`: with another key, the stored tokens cannot be read,
 From the root of the repository:
 
 ```bash
-docker compose up --build -d --wait     # exits 0 once db and api are healthy
+docker compose up --build -d --wait     # exits 0 once db, api and web are healthy
 curl http://localhost:8080/api/health   # {"status":"pass"}
-cd front/web && npm ci && npm run dev   # ➜  Local:   http://localhost:5173/
 ```
 
 After changing `.env` later, `docker compose up -d` restarts `api` and `worker` with the new values; the web client needs no restart.
@@ -150,6 +151,8 @@ On `http://localhost:5173/services`:
 | Google: `Error 401: invalid_client`, or a 404 page at GitHub | the client id is wrong, or was put in `.env.example` instead of `.env` | copy it again from the console into `.env` |
 | Google: `Error 403: access_denied` | the account is not a test user | step 2.4 |
 | Back on the screen with `error=connection.state_invalid` in the address | the web client was opened at `127.0.0.1`, or the connection was started more than 10 minutes ago | open `http://localhost:5173`, then **Connect** again |
+| A run of "comment on a pull request" fails with `not found, or the GitHub App is not installed on the repository` | the App is not installed on that repository, or the repository or the number is wrong | step 1.5 |
+| A run of "comment on a pull request" fails with `the GitHub App lacks a permission on the repository` | the App has *Pull requests: Read-only*, or the account that installed it has not accepted *Read and write* yet | step 1.2, *Permissions* |
 | Gmail shows **Not working** a week later | the refresh token of an app in *Testing* lasts 7 days | **Reconnect** |
 
 `docker compose logs api --tail 50` shows what the API answered.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -76,6 +77,9 @@ func (s *WorkflowsServer) Exec(sql string, values ...any) {
 	}
 }
 
+// AccessToken is the access token of every connection Connect stores.
+const AccessToken = "access-secret"
+
 // Connect connects the user named name to service, without its provider.
 func (s *WorkflowsServer) Connect(name, service string) {
 	s.t.Helper()
@@ -84,10 +88,23 @@ func (s *WorkflowsServer) Connect(name, service string) {
 		s.t.Fatal(err)
 	}
 	refresh := "refresh-secret"
-	c := connections.Connection{UserID: user.ID, Service: service, AccessToken: "access-secret", RefreshToken: &refresh}
+	c := connections.Connection{UserID: user.ID, Service: service, AccessToken: AccessToken, RefreshToken: &refresh}
 	if err := dbtest.Connections(s.t, s.db).Save(s.t.Context(), c); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// Watches returns what the enabled workflows of the database watch, one
+// "<workflow name>: <service> <subscription> <resource>" per row, sorted.
+func (s *WorkflowsServer) Watches() []string {
+	s.t.Helper()
+	var rows []string
+	err := s.db.Raw(`SELECT w.name || ': ' || s.service || ' ' || s.subscription || ' ' || s.resource
+		FROM workflow_watches s JOIN workflows w ON w.id = s.workflow_id ORDER BY 1`).Scan(&rows).Error
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return rows
 }
 
 // Break marks every connection of the user named name as broken by reason.
@@ -115,10 +132,39 @@ func (s *WorkflowsServer) As(name string) http.Handler {
 	return WithSessionCookie(s.h, SessionCookie(s.t, rec).Value)
 }
 
+// WatchedWorkflow is a valid workflow named name whose trigger, of
+// nodetest.WatchRegistry, watches source.
+func WatchedWorkflow(name, source string) string {
+	return fmt.Sprintf(`{"name":%q,"definition":{"trigger":{"id":"trigger","type":"secure.watched","params":{"source":%q}},`+
+		`"reactions":[{"id":"node_1","type":"fake.send","params":{"to":"x"}}]}}`, name, source)
+}
+
+// ServeWatching returns a WorkflowsServer of the nodes of
+// nodetest.WatchRegistry, which accepts the token of Connect, and the calls
+// of its trigger secure.watched.
+func ServeWatching(t *testing.T) (*WorkflowsServer, *atomic.Int32) {
+	t.Helper()
+	nodes, calls := nodetest.WatchRegistry(t, AccessToken)
+	return ServeWorkflows(t, server.Server{Nodes: nodes}), calls
+}
+
+// CreateWatched posts WatchedWorkflow(name, source) as h's user and returns
+// the path of the workflow.
+func CreateWatched(t *testing.T, h http.Handler, name, source string) string {
+	t.Helper()
+	return create(t, h, WatchedWorkflow(name, source)).Header().Get("Location")
+}
+
 // CreateWorkflow posts ValidWorkflow as h's user and returns the answer.
 func CreateWorkflow(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 	t.Helper()
-	rec := Send(t, h, http.MethodPost, WorkflowsPath, ValidWorkflow, nil)
+	return create(t, h, ValidWorkflow)
+}
+
+// create posts the workflow body as h's user and returns the answer.
+func create(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := Send(t, h, http.MethodPost, WorkflowsPath, body, nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create: status = %d; body %s", rec.Code, rec.Body)
 	}
@@ -134,16 +180,16 @@ func AsBob(t *testing.T) http.Handler {
 // BobWithAWorkflow serves bob, logged in, owning the workflow StoredWorkflowID.
 func BobWithAWorkflow(t *testing.T) http.Handler {
 	t.Helper()
-	h, _ := NewWorkflowsServer(t).bobWithAWorkflow()
+	h, _ := NewWorkflowsServer(t).BobWith(ValidWorkflow)
 	return h
 }
 
-// bobWithAWorkflow logs bob in, stores the workflow StoredWorkflowID for him,
+// BobWith logs bob in, stores the workflow body for him as StoredWorkflowID,
 // and returns his handler and that workflow.
-func (s *WorkflowsServer) bobWithAWorkflow() (http.Handler, workflows.Workflow) {
+func (s *WorkflowsServer) BobWith(body string) (http.Handler, workflows.Workflow) {
 	s.t.Helper()
 	h := s.As("bob")
-	CreateWorkflow(s.t, h)
+	create(s.t, h, body)
 	s.Exec("UPDATE workflows SET id = ?", StoredWorkflowID)
 	var w workflows.Workflow
 	if err := s.db.Take(&w, "id = ?", StoredWorkflowID).Error; err != nil {
@@ -169,7 +215,7 @@ func BobWithARun(t *testing.T) http.Handler {
 // in to the same server.
 func (s *WorkflowsServer) BobWithARun() http.Handler {
 	s.t.Helper()
-	h, w := s.bobWithAWorkflow()
+	h, w := s.BobWith(ValidWorkflow)
 	r, _, err := s.runs.Create(s.t.Context(), w, nil, RunTriggerData)
 	if err != nil {
 		s.t.Fatal(err)

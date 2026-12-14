@@ -196,11 +196,12 @@ Every pull request and every push to `main` run the `Checks` workflow (`.github/
 | web client | an Oxlint finding, a failing Vitest test, a TypeScript or Vite build error | in `front/web/`: `npm run lint`, `npm test`, `npm run build` |
 | web client: generated client | generated files under `front/web/src/api/generated/` that differ from `back/openapi.yaml` | in `front/web/`: `npm run generate && git diff --exit-code -- src/api/generated` |
 | web client: dependencies | a dependency with a `high` or `critical` advisory | in `front/web/`: `npm audit --audit-level=high` |
-| docker stack: Dockerfiles | a hadolint finding | `docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint back/Dockerfile` |
-| docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `sed 's/=$/=placeholder/' .env.example > /tmp/stack.env && docker compose --env-file /tmp/stack.env build` |
+| docker stack: Dockerfiles | a hadolint finding | `git ls-files -z -- '*Dockerfile' \| xargs -0 docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.16.1 hadolint` |
+| docker stack: build | an image of `compose.yaml` that does not build, or a variable `compose.yaml` requires missing from `.env.example` | `sed -e '/_URL=$/b' -e 's/=$/=placeholder/' -e "s#^TOKEN_ENCRYPTION_KEY=.*#TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)#" .env.example > /tmp/stack.env && docker compose --env-file /tmp/stack.env build` |
+| docker stack: start | a stack that does not become healthy, or a web client that does not reach the API | with the same `/tmp/stack.env`: `docker compose --env-file /tmp/stack.env up -d --wait`, then `curl -fsS http://127.0.0.1:5173/api/health` (`{"status":"pass"}`); `docker compose --env-file /tmp/stack.env down -v` stops it |
 | no secret committed | a key, token or password in the commits | `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo` |
 
-The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
+The back-end checks run only when `back/` or the workflow changed, the web checks only when `front/web/`, `back/openapi.yaml` or the workflow changed, and the docker stack checks only when `compose.yaml`, `.env.example`, a Dockerfile, `front/web/nginx.conf`, the Go module files, the migrations or the workflow changed; on `main` they always run, and every Monday too. Why each tool was chosen: [`docs/technology/ci.md`](docs/technology/ci.md).
 
 ## Opening a pull request
 
@@ -258,7 +259,7 @@ During the defense, a trivial node type must be added by following this page. Th
 
 A workflow node is a trigger, a REAction or a condition. Every node type implements the interface `node.Node` of `back/internal/node` ([ADR 0005](docs/decisions/0005-declare-node-parameters-and-keys-in-go.md)): the engine and the save-time validation only use that interface, so a new node changes nothing in them.
 
-1. **Implement `node.Node`** in the package of its service. `Definition` describes it: its type id `<service>.<name>` (the service is the part before the dot), its kind, its parameters and the keys it publishes. `Validate` checks the parameters when a workflow is saved, with no side effect and no network call; it starts with `node.CheckParams`. `Execute` does the work with only what `node.Input` gives it (the resolved parameters, the shared HTTP client, the user's token, a logger) and returns the values of its keys.
+1. **Implement `node.Node`** in the package of its service. `Definition` describes it: its type id `<service>.<name>` (the service is the part before the dot), its kind, its parameters and the keys it publishes. `Validate` checks the parameters when a workflow is saved, with no side effect and no network call; it starts with `node.CheckParams`, which refuses a missing or undeclared parameter and a value of the wrong type (a string is accepted for every type, since it may be a `{{ … }}` reference). `Execute` does the work with only what `node.Input` gives it (the resolved parameters, the shared HTTP client, the user's token, a logger) and returns the values of its keys.
    ```go
    type sendEmail struct{}
 
@@ -267,11 +268,11 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
    		Type:        "gmail.send_email",
    		Kind:        node.KindReaction,
    		Name:        "Send an email",
-   		Description: "Sends an email from the user's Gmail account.",
+   		Description: "Sends an email from your Gmail account.",
    		Params: []node.Param{
-   			{Name: "to", Type: node.TypeString, Required: true, Description: "Recipient address"},
-   			{Name: "subject", Type: node.TypeString, Required: true},
-   			{Name: "body", Type: node.TypeString},
+   			{Name: "to", Type: node.TypeString, Required: true, Description: "One email address."},
+   			{Name: "subject", Type: node.TypeString, Required: true, Description: "One line."},
+   			{Name: "body", Type: node.TypeString, Description: "Plain text."},
    		},
    		Keys: []string{"message_id"},
    	}
@@ -291,7 +292,7 @@ A workflow node is a trigger, a REAction or a condition. Every node type impleme
    	return node.Values{"message_id": "…"}, nil
    }
    ```
-   A trigger sets `Kind: node.KindAction` and `Detection` (`node.DetectionWebhook` or `node.DetectionPolling`); a condition sets `Kind: node.KindCondition` and publishes `node.ResultKey`, `true` for the `then` branch. A parameter that takes a string, a number or a boolean uses `node.TypeAny`. A required parameter is missing when `node.Missing(params, name)` says so (absent, null or an empty string): call it instead of rewriting that rule. `core.condition` (`back/internal/connectors/core/condition.go`) is a complete example of a condition.
+   A trigger sets `Kind: node.KindAction` and `Detection` (`node.DetectionWebhook` or `node.DetectionPolling`). The engine takes a trigger's keys from its event and never calls its `Execute`, which returns an error; a trigger whose parameters narrow the events that start it (a label) also implements `node.Matcher`, `Matches(params, data)`. A trigger whose events come from a place its user must be allowed to see (a repository) implements `node.Watcher`: `Watch(ctx, in)` checks it with the user's token when the workflow is enabled and returns a `node.Watch`, whose `Resource` must be what the service's `Parse` puts in `webhook.Delivery.Resource` for the same place; it refuses with an error wrapping `node.ErrNotWatchable` and a `node.FieldError`, the same for "absent" and "not visible". When the service can tell, by what `Watch` returned rather than by the parameters, whether the user still sees it, the trigger also implements `node.Rechecker`: `Recheck(ctx, in, watch)` gets the event's `Subscription` and `Resource`, and answers nil, an error wrapping `node.ErrNotWatchable` (the workflow gets no run for this event), or any other error (the worker tries again later); a `Watcher` without it is started on what `Watch` recorded. `github.pull_request_opened` (`back/internal/connectors/internal/github/pull_request_opened.go`) is a complete example of a trigger. A condition sets `Kind: node.KindCondition` and publishes `node.ResultKey`, `true` for the `then` branch. A parameter that takes a string, a number or a boolean uses `node.TypeAny`. A required parameter is missing when `node.Missing(params, name)` says so (absent, null or an empty string): call it instead of rewriting that rule. `core.condition` (`back/internal/connectors/core/condition.go`) is a complete example of a condition, and `gmail.send_email` (`back/internal/connectors/internal/gmail/send.go`, [how it works](docs/architecture/gmail-send-email.md)) of a REAction that calls a third-party API. A `Validate` that checks a value written as is skips a value holding a reference, `node.HasReference(text)`, which is known only when the run starts.
 2. **Test it with `nodetest.Conformance(t, sendEmail{})`** (`back/internal/node/nodetest`): it fails when the definition breaks a rule of `node.Check` or when `Validate` accepts a missing required parameter. Then test what `Execute` sends against a fake of the service's API.
 3. **Register it**: add it to `nodes` in `back/internal/connectors/connectors.go`, and its service to `services` the first time (`node.Service` with its id, name, description and `node.AuthOAuth2` or `node.AuthNone`). Nothing else lists node types. `TestEveryRegisteredNodeKeepsTheContract` then runs the conformance test on it, and `back/bin/api` and `back/bin/worker` refuse to start, logging `node registry`, when two nodes share a type id, a node breaks a rule of `node.Check`, or its service is not registered.
 

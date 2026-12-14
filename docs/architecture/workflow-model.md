@@ -16,7 +16,7 @@ The other rules are checked:
 | Every step's type is a node of the registry | a step of type `github.removed` after that node was taken out |
 | Each place holds a node of its kind: the trigger an action, the condition a condition, every other step a reaction | a condition inside a branch (nesting), a trigger in the chain |
 | No parameter holds the character U+0000, which PostgreSQL refuses in `jsonb` | a recipient `"a\u0000b"` |
-| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one | a Gmail reaction without its recipient |
+| Every step's parameters pass its node's own check: required ones present and not empty, no undeclared one, and a value that cannot be a `{{ }}` reference (a number, a boolean, a list or an object) of the declared type; a string fits every type | a Gmail reaction without its recipient; `42` for a text parameter |
 | The workflow holds at least one reaction, in the chain or in a branch | a trigger alone |
 | One branch of the condition may be empty, not both | a condition with nothing in `then` nor in `else` |
 
@@ -34,13 +34,13 @@ A parameter passes data from an earlier step with `{{ <step id>.<key> }}`, for e
 | The step comes before on the same path: the chain, then the condition, then the reactions before it in its own branch | a reaction reading a later one, a branch reading the other branch, the condition reading itself |
 | The step's node declares the key (`Keys` of its definition; a condition publishes `result`) | `{{ trigger.body }}` when the trigger publishes `author` and `subject` |
 
-A problem names the step, the parameter and the reference. Text with single braces or a `{{` never closed is plain text. A reference to a step whose type is unknown is not reported again: the unknown type already is. Replacing a reference with its value is the engine's job when the workflow runs, not written yet; it must substitute data only and never evaluate code.
+A problem names the step, the parameter and the reference. Text with single braces or a `{{` never closed is plain text. A reference to a step whose type is unknown is not reported again: the unknown type already is. When the workflow runs, the engine replaces each reference with its value before calling the node, substituting data only and never evaluating code (see [Running a workflow](#running-a-workflow)).
 
 `POST /api/workflows` and `PUT /api/workflows/{id}` run these checks before anything is stored, and check the name of the workflow too: 1 to 100 characters (`workflows.MaxNameLength`), without the character U+0000. A workflow that breaks a rule answers `422` with the code `workflow.invalid` and one entry of `errors` per problem: `step` names the step and `field` its parameter, or `field` is `name`; both are absent for a rule about the whole workflow. `TestAnInvalidWorkflowIsRefusedWithEachRuleItBreaks` (`back/internal/api/workflows_test.go`) sends an empty name and a reaction without its required parameter, to both routes, and reads the two entries.
 
 ## Running a workflow
 
-`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing itself: `runs.Store.Finish` records a `Result` in [`runs`](persistence-model.md#runs) and [`run_steps`](persistence-model.md#run_steps). A run is recorded with its `run-workflow` job, but the worker that takes that job, calls `engine.Run` and then `Finish` is not written yet.
+`engine.Run` (`back/internal/engine/engine.go`) walks a workflow once its trigger published its data. It returns a `Result` and stores nothing itself: `runs.Store.Finish` records a `Result` in [`runs`](persistence-model.md#runs) and [`run_steps`](persistence-model.md#run_steps). A run is recorded with its `run-workflow` job, which the worker takes to execute it ([in the worker](#in-the-worker)).
 
 Before the first node, `Engine.Ready` checks that the user has a working connection to every OAuth2 service the workflow names (`Definition.OAuth2Services`: the trigger, the reactions, the condition and both branches). When one is missing or broken, the run ends `failed` with an error that wraps `connections.ErrBlocked` and names it, `workflow blocked: secure: connection.missing`, and no node runs, not even one before the node that needs the service. Nothing is stored and `enabled` does not change, so the workflow runs again once the user reconnects the service. The engine of the worker (`newEngine`, `back/cmd/worker/engine.go`) sets `Ready` to `connections.Store.Ready`: with a nil `Ready`, nothing is checked.
 
@@ -51,7 +51,28 @@ Every route that answers a workflow says so in `blockedBy`: one entry per servic
 3. At the condition, the engine runs the node and reads the boolean it publishes under `result`: `true` runs `then`, `false` runs `else`, and that branch ends the run. `Result.Branch` says which was taken, even when it is empty, which succeeds.
 4. A node that fails, an unknown node type, a condition that publishes no boolean, a node that publishes a value JSON cannot hold (`ErrKeysNotJSON`: a `NaN`, a channel; `TestANodeThatPublishesAValueJSONCannotHoldFails`) or a cancelled context ends the run with the status `failed`. The step that failed appears in `Result.Steps` with its error, its parameters and no keys, even if its node returned some; the steps after it are absent, so they never ran.
 
-The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with a value is the next piece of work and goes in `(*run).resolve`; the job queue is ENG-ASYNC.
+Before a node runs, `(*run).resolve` (`back/internal/engine/resolve.go`) substitutes every `{{ <step id>.<key> }}` in its parameters (nested lists and objects included) from the keys earlier steps published, walking parameter names in sorted order so the first error is deterministic. A standalone reference (`{{ trigger.number }}`, with no text around it) keeps the published value's native type (`string`, `float64`, `bool`, defensively copied list or object), except on parameters declared `string`, which always receive text so text-only nodes accept numbers and booleans. An embedded reference (`PR #{{ trigger.number }}: {{ trigger.title }}`) is written into text: strings verbatim, every other JSON value as compact JSON without HTML escaping. Substitution makes one left-to-right pass over the stored parameter text, so a value holding `{{ … }}` or code is never re-scanned or evaluated. If a referenced step or key was not published in this run (or is `null`), or if a `{{ … }}` is malformed, the step fails (`ErrMissingValue` or `ErrInvalidReference`, naming the parameter and reference) before the node is called, and never substitutes an empty string; `""`, `0` and `false` are real values and succeed. The job queue is ENG-ASYNC.
+
+### In the worker
+
+The `worker` service first takes each `process-event` job (`processWorker`, `back/cmd/worker/process.go`), queued by the webhook with its event. It reads the event, then finds with `workflows.Store.Watching` the enabled workflows whose trigger has the event's type and that watch the event's `resource`, as recorded when each was enabled after checking its user may see it ([what an enabled workflow watches](github-webhooks.md#what-an-enabled-workflow-watches)). A trigger that implements `node.Matcher` narrows them further by its parameters; none does today. When the trigger implements `node.Rechecker`, its `Recheck` then asks the service, with the owner's token, whether the owner still sees what the event concerns ([GitHub](github-webhooks.md#on-each-event)); a trigger without it starts on what was recorded at enabling. For each workflow left, `runs.Store.Create` records a `queued` run with the event's data and its `run-workflow` job.
+
+- One run per watching workflow, of any user, none for another resource, trigger type, a disabled workflow or one that watches nothing (`TestAnEventQueuesARunForEveryWorkflowThatWatchesIt`, `TestAnEventStartsNoWorkflowThatDoesNotWatchIt`).
+- `Recheck` gets the owner's token and the event's subscription and resource (`TestEachOwnerIsCheckedAgainWithTheirTokenOnWhatTheEventConcerns`), once per owner and event however many of their workflows watch it (`TestAnOwnerOfSeveralWorkflowsIsCheckedOncePerEvent`). An owner the service refuses gets no run, logged `workflow skipped`, and the other workflows of the event get theirs; the job succeeds (`TestAnOwnerWhoLostAccessGetsNoRunAndTheOthersDo`).
+- A check the service could not answer, an owner without a working connection, or a run that could not be recorded does not stop the other workflows: once every workflow was tried, the job fails and River runs it again, and the workflows the event already started are left out then, neither checked nor recorded twice (`TestACheckThatCouldNotBeDoneRunsTheJobAgainForThatWorkflowOnly`, `TestAJobThatCouldNotRecordEveryRunRecordsTheRestWhenRunAgain`). River's defaults apply (`MaxAttemptsDefault`, 25 attempts, the n-th retried about n⁴ s after it failed, with some jitter): a workflow whose owner does not reconnect within about 20 days gets no run for this event.
+- A job run again records no second run (`TestAnEventProcessedTwiceQueuesOneRunPerWorkflow`).
+- An event deleted before its job, of a type no node has (logged with its `type`), or without a `resource` completes its job with no run (`TestAnEventDeletedBeforeItsJobQueuesNothing`, `TestAnEventOfATypeNoNodeHasQueuesNothingAndSaysSo`, `TestWatchingAnEmptyResourceFindsNone`).
+- The event's data is never logged: `docker compose logs worker` shows `run queued event_id=… workflow_id=… run_id=…` and `event processed … watching=<n> queued=<n> failed=<n>` (`TestAnEventQueuesOneRunOfTheWorkflowThatWatchesIt`).
+
+Then it takes each `run-workflow` job (`executeWorker`, `back/cmd/worker/jobs.go`): `runs.Store.Start` marks the run `running`, `engine.Run` walks its workflow, and `Finish` records how it ended. It is its own process, sharing only the database, which holds the queue ([ADR 0006](../decisions/0006-queue-jobs-in-postgresql-with-river.md)).
+
+- A run that ends `failed` completes its job: the queue never retries it, so its reactions are not called again (`TestAFailingNodeFailsItsRunAndTheNextJobStillRuns`). The job fails, and River runs it again, only when the start or the end of the run could not be recorded.
+- A job whose run already ended or no longer exists does nothing (`TestAJobOfAnEndedOrUnknownRunDoesNothing`).
+- Every log line of a run, a node's own included, carries `run_id` (`TestEveryLogLineOfARunCarriesItsID`): `docker compose logs worker` shows `run started run_id=…` and `run ended run_id=… status=…`.
+- One worker runs `maxWorkers` (4) jobs at once, **provisional** until the worker capacity is read from the configuration.
+- On `SIGTERM` the worker stops taking jobs and gives the runs in flight `softStop` (10 s); then their context is cancelled, the engine stops before its next step, and the run is recorded `failed` with `before step "node_2": context canceled`, never run again (`TestARunCutByTheStopIsRecordedFailed`). Compose gives the worker a `stop_grace_period` of 15 s. **Provisional**: such a run must later be left for redelivery instead.
+
+The tests are in `back/cmd/worker/process_test.go` and `jobs_test.go`; from `back/`, `TEST_DATABASE_URL=postgres://… go test -count=1 ./cmd/worker/` answers `ok`. Stopping one process does not stop the other: after `docker compose stop api`, `docker compose ps` still lists `worker` running; after `docker compose stop worker`, `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/health` prints `200`.
 
 ### The condition
 
@@ -64,7 +85,7 @@ The parameters reach the nodes as stored. Replacing `{{ <step id>.<key> }}` with
 | `greater_than`, `less_than`, `greater_or_equal`, `less_or_equal` | two numbers | required |
 | `is_empty` | a string | ignored |
 
-It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator and a missing `right`, but does not check types, because a value may still be a reference.
+It fails when an operand is absent or null, when the types do not fit the operator (`contains needs strings, got number and string`), when an operand has another Go type than string, number or boolean, and when the operator is unknown. At save time `Validate` refuses an unknown operator, a missing `right`, and an operand that is a list or an object; it does not compare the types of the two operands, because either may still be a reference.
 
 ### Observe it (running)
 
@@ -87,6 +108,13 @@ go test -count=1 -v -run 'TestExecute|TestValidate' ./internal/connectors/core/
 
 Expected: `TestExecuteComparesAccordingToTheOperator`, `TestExecuteRefusesTypesTheOperatorDoesNotAccept`, `TestExecuteFailsWhenAnOperandIsAbsent` and `TestValidate` all `--- PASS`, then `ok`.
 
+```bash
+go test -count=1 -v -run 'TestResolve' ./internal/engine/
+go test -count=1 -v -run 'TestConditionComparesResolvedTriggerValues' ./internal/connectors/
+```
+
+Expected: `TestResolveSubstitutesPublishedValues`, `TestResolvePreservesTypesAndFormatsTextParams`, `TestResolveNeverRescansOrEvaluatesValues`, `TestResolveNestedValuesAndDefensiveCopies`, `TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference`, `TestResolveMissingErrorIsDeterministicAcrossParameters` and `TestConditionComparesResolvedTriggerValues` all `--- PASS`, then `ok`.
+
 The engine asks the registry only: `git grep -n "internal/connectors" -- back/internal/engine` finds nothing (exit code 1).
 
 ### Observe it (save-time rules)
@@ -96,3 +124,22 @@ cd back && go test -run Validate -v ./internal/workflows/
 ```
 
 `TestValidateAcceptsEveryValidShape` passes six valid shapes, among them a single reaction without a condition and a condition with an empty branch. `TestValidateRefusesEachBrokenRule` passes fifteen broken workflows, each refused with exactly one problem, which names its step when the rule is about one. `TestValidateReferences` accepts eight workflows with valid references and refuses eleven: ten with one problem naming the step, the parameter and the reference, and a reference to a step of unknown type with the unknown type alone.
+
+## When something happens twice, or a value is missing
+
+[ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) decides what happens when an occurrence arrives twice or a job runs twice. Part of it is built: the database refuses a second copy, and the worker turns an event into runs once each. Not repeating a reaction of a run executed again is not built yet.
+
+| Case | What happens | Built |
+|---|---|---|
+| A service sends the same occurrence twice (a retried webhook, a new delivery id for the same body) | stored once: an event is unique on its service, its subscription and the provider's occurrence id (`UNIQUE (service, subscription, provider_id)`) | yes. `TestSaveIgnoresTheSameOccurrence`, and `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` on the webhook route |
+| The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | yes. `TestCreateStartsAWorkflowOncePerEvent`, and `TestAnEventProcessedTwiceQueuesOneRunPerWorkflow` on the job |
+| The job that executes a run runs twice | must not repeat a reaction: a reaction runs only if its step is not marked done, and its connector passes the provider's idempotency key when one exists | not yet |
+| A step references a key the run does not have at run time | fails the run before the node is called (`ErrMissingValue`, naming the parameter and reference), never sends an empty value; values are substituted verbatim in one pass and never evaluated | yes. `TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference`, `TestResolveMissingErrorIsDeterministicAcrossParameters`, `TestResolveNeverRescansOrEvaluatesValues` (`back/internal/engine/resolve_test.go`); save-time checks also refuse references to undeclared keys (see [References between steps](#references-between-steps)) |
+
+Observe what is built, from `back/`, with a database:
+
+```bash
+TEST_DATABASE_URL=… go test -count=1 -v -run 'TestSaveIgnoresTheSameOccurrence|TestCreateStartsAWorkflowOncePerEvent|TestCreateWithoutEventIsNeverADuplicate' ./internal/events/ ./internal/runs/
+```
+
+Expected: three `--- PASS` lines, then `ok` for each package. `TestCreateWithoutEventIsNeverADuplicate` checks the other side: runs started without an event (by hand) are never refused as copies of one another.

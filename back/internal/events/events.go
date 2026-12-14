@@ -4,6 +4,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,6 +22,7 @@ type Event struct {
 	ID           uuid.UUID `gorm:"type:uuid;default:gen_random_uuid()"`
 	Service      string
 	Subscription string      // where the service reports from, e.g. a GitHub App installation
+	Resource     string      // what inside Subscription it concerns, e.g. a repository id; not part of its identity
 	ProviderID   string      // the id the service gives this occurrence
 	Type         string      // the type id of the trigger it fires
 	Data         node.Values `gorm:"serializer:json"` // the values of the trigger's keys
@@ -60,4 +62,22 @@ func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
 		return false, fmt.Errorf("saving an event: %w", err)
 	}
 	return created, nil
+}
+
+// ErrNotFound is returned for an event that is not stored, such as one deleted
+// once kept long enough.
+var ErrNotFound = errors.New("event not found")
+
+// Get returns the stored event id, or ErrNotFound. An event belongs to no
+// user: the caller decides whose workflows it starts.
+func (s *Store) Get(ctx context.Context, id uuid.UUID) (Event, error) {
+	var e Event
+	err := s.db.WithContext(ctx).Where("id = ?", id).Take(&e).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Event{}, ErrNotFound
+	}
+	if err != nil {
+		return Event{}, fmt.Errorf("reading an event: %w", err)
+	}
+	return e, nil
 }

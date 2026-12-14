@@ -54,6 +54,12 @@ var (
 	// hold (a NaN, a channel): node.Values holds JSON values only, and a run
 	// is stored and shown as JSON.
 	ErrKeysNotJSON = errors.New("node published a value JSON cannot hold")
+	// ErrMissingValue fails a step when a {{ <step id>.<key> }} reference names
+	// a step or key not published in this run, or published as nil.
+	ErrMissingValue = errors.New("missing value")
+	// ErrInvalidReference fails a step when a {{ … }} reaches run time without
+	// the <step id>.<key> form save-time validation requires.
+	ErrInvalidReference = errors.New("invalid reference")
 )
 
 // TokenSource returns a valid access token of the user userID for the OAuth2
@@ -195,16 +201,22 @@ func (r *run) steps(ctx context.Context, list []workflows.Step) bool {
 	return true
 }
 
-// step runs one node and appends its StepResult. On failure it sets
-// r.res.Err and returns false; the values a failing node returned are
-// dropped, never published.
+// step resolves s's references, runs its node and appends its StepResult. On
+// failure it sets r.res.Err and returns false; when resolution fails the node
+// is never called, and the values a failing node returned are dropped.
 func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
 	if err := ctx.Err(); err != nil {
 		r.res.Err = fmt.Errorf("before step %q: %w", s.ID, err)
 		return nil, false
 	}
-	params := r.resolve(s.Params)
-	keys, err := r.execute(ctx, s.Type, params)
+	n, err := r.e.Registry.Node(s.Type)
+	var params, keys node.Values
+	if err == nil {
+		params, err = r.resolve(s.Params, n.Definition())
+	}
+	if err == nil {
+		keys, err = r.execute(ctx, n, params)
+	}
 	if err == nil {
 		if _, jsonErr := json.Marshal(keys); jsonErr != nil {
 			err = fmt.Errorf("%w: %v", ErrKeysNotJSON, jsonErr)
@@ -222,36 +234,18 @@ func (r *run) step(ctx context.Context, s workflows.Step) (node.Values, bool) {
 	return keys, true
 }
 
-func (r *run) execute(ctx context.Context, nodeType string, params node.Values) (node.Values, error) {
-	n, err := r.e.Registry.Node(nodeType)
+func (r *run) execute(ctx context.Context, n node.Node, params node.Values) (node.Values, error) {
+	in, err := r.e.Registry.Input(n, params, r.http, r.logger, r.token)
 	if err != nil {
 		return nil, err
-	}
-	in := node.Input{Params: params, HTTP: r.http, Logger: r.logger}
-	service := n.Definition().Service()
-	svc, ok := r.e.Registry.Service(service)
-	if !ok {
-		return nil, fmt.Errorf("service %q is not registered", service)
-	}
-	if svc.Auth == node.AuthOAuth2 {
-		in.Token = r.tokenFor(service)
 	}
 	return n.Execute(ctx, in)
 }
 
-// tokenFor binds the service name, which the node does not know it needs.
-func (r *run) tokenFor(service string) func(ctx context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		if r.e.Tokens == nil {
-			return "", fmt.Errorf("service %q: %w", service, ErrNoCredentialSource)
-		}
-		return r.e.Tokens(ctx, r.userID, service)
+// token returns a token of the user of the run for service.
+func (r *run) token(ctx context.Context, service string) (string, error) {
+	if r.e.Tokens == nil {
+		return "", fmt.Errorf("service %q: %w", service, ErrNoCredentialSource)
 	}
-}
-
-// resolve returns the parameters a node receives. It hands them over as
-// stored; replacing the {{ <step>.<key> }} references from r.published goes
-// here.
-func (r *run) resolve(params map[string]any) node.Values {
-	return node.Values(params)
+	return r.e.Tokens(ctx, r.userID, service)
 }

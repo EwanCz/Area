@@ -12,7 +12,8 @@ import type {
 } from 'swr';
 
 import type {
-  About
+  About,
+  GetDescription200
 } from '../areaApi.schemas';
 
 import { apiFetch } from '../../fetcher';
@@ -64,6 +65,55 @@ export const useGetAbout = <TError = unknown>(
   const isEnabled = swrOptions?.enabled !== false
   const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getGetAboutKey() : null);
   const swrFn = () => getAbout(requestOptions)
+
+  const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+export const getGetDescriptionUrl = () => {
+
+
+
+
+  return `/api/openapi.yaml`
+}
+
+/**
+ * Answers back/openapi.yaml as it is committed, embedded in the binary when it is built: the contract both clients are generated from. Swagger UI, served by the same process at /docs/, reads it from here.
+ * @summary This description of the API
+ */
+export const getDescription = async ( options?: Parameters<typeof apiFetch>[1]): Promise<GetDescription200> => {
+
+  return apiFetch<GetDescription200>(getGetDescriptionUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getGetDescriptionKey = () => [`/api/openapi.yaml`] as const;
+
+export type GetDescriptionQueryResult = NonNullable<Awaited<ReturnType<typeof getDescription>>>
+
+/**
+ * @summary This description of the API
+ */
+export const useGetDescription = <TError = unknown>(
+   options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof getDescription>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof apiFetch> }
+) => {
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const isEnabled = swrOptions?.enabled !== false
+  const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getGetDescriptionKey() : null);
+  const swrFn = () => getDescription(requestOptions)
 
   const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
 

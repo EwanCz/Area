@@ -114,13 +114,13 @@ func startUntil(t testing.TB, ready string, env []string) *child {
 
 type child struct {
 	cmd  *exec.Cmd
-	out  *syncBuffer
+	out  *SyncBuffer
 	done chan error
 }
 
 func start(t testing.TB, env []string) *child {
 	t.Helper()
-	c := &child{out: &syncBuffer{}, done: make(chan error, 1)}
+	c := &child{out: &SyncBuffer{}, done: make(chan error, 1)}
 	c.cmd = exec.Command(os.Args[0])
 	// The variables of the developer's shell must not leak into a test that
 	// checks what happens without them.
@@ -166,19 +166,20 @@ func without(env []string, keys ...string) []string {
 	return kept
 }
 
-// syncBuffer lets the test read the output while the child still writes it.
-type syncBuffer struct {
+// SyncBuffer is an output a test can read while another goroutine or a child
+// process still writes it.
+type SyncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
 }
 
-func (s *syncBuffer) Write(p []byte) (int, error) {
+func (s *SyncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.Write(p)
 }
 
-func (s *syncBuffer) String() string {
+func (s *SyncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()

@@ -48,10 +48,15 @@
       },
       "workflow": {
         "not_found": "This workflow does not exist or is not yours.",
-        "invalid": "The workflow breaks a rule. Check its steps."
+        "invalid": "The workflow breaks a rule. Check its steps.",
+        "source_unreachable": "You cannot watch what the trigger names: the app of its service is not installed there, or you cannot see it. Check the trigger."
       },
       "connection": {
-        "service_unknown": "This service cannot be connected on this server."
+        "service_unknown": "This service cannot be connected on this server.",
+        "required": "Connect the service of the trigger first: enabling the workflow checks what it watches with that connection."
+      },
+      "service": {
+        "unavailable": "The service did not answer. Try again later."
       },
       "run": {
         "not_found": "This run does not exist or is not yours."

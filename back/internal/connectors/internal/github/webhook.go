@@ -52,12 +52,15 @@ type pullRequestEvent struct {
 		ID int64 `json:"id"`
 	} `json:"installation"`
 	Repository struct {
+		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 	} `json:"repository"`
 	PullRequest struct {
-		ID    int64  `json:"id"`
-		Title string `json:"title"`
-		User  struct {
+		ID      int64  `json:"id"`
+		Title   string `json:"title"`
+		HTMLURL string `json:"html_url"`
+		Draft   bool   `json:"draft"`
+		User    struct {
 			Login string `json:"login"`
 		} `json:"user"`
 		Base struct {
@@ -93,19 +96,22 @@ func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, err
 		return webhook.Delivery{}, webhook.ErrIgnored
 	}
 	pr := e.PullRequest
-	if pr.ID <= 0 || e.Installation.ID <= 0 || e.Number <= 0 || e.Repository.FullName == "" || pr.User.Login == "" || pr.Base.Ref == "" {
-		return webhook.Delivery{}, errors.New("the pull_request payload lacks pull_request.id, installation.id, number, repository.full_name, pull_request.user.login or pull_request.base.ref")
+	if pr.ID <= 0 || e.Installation.ID <= 0 || e.Number <= 0 || e.Repository.ID <= 0 || e.Repository.FullName == "" || pr.User.Login == "" || pr.Base.Ref == "" || pr.HTMLURL == "" {
+		return webhook.Delivery{}, errors.New("the pull_request payload lacks pull_request.id, installation.id, number, repository.id, repository.full_name, pull_request.user.login, pull_request.base.ref or pull_request.html_url")
 	}
 	return webhook.Delivery{
 		Subscription: strconv.FormatInt(e.Installation.ID, 10),
+		Resource:     strconv.FormatInt(e.Repository.ID, 10), // what Watch records: a renamed repository keeps it
 		ID:           strconv.FormatInt(pr.ID, 10),
-		Type:         "github.pull_request_opened",
+		Type:         PullRequestOpenedType,
 		Data: node.Values{
 			"repository":  e.Repository.FullName,
 			"number":      float64(e.Number),
 			"title":       pr.Title,
 			"author":      pr.User.Login,
 			"base_branch": pr.Base.Ref,
+			"url":         pr.HTMLURL,
+			"draft":       pr.Draft,
 		},
 	}, nil
 }

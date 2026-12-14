@@ -18,13 +18,7 @@ type Problem struct {
 	Message string
 }
 
-var (
-	stepIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	// referencePattern finds every {{ … }} of a text; what is inside must be
-	// <step id>.<key>, which referenceBody reads.
-	referencePattern = regexp.MustCompile(`\{\{(.*?)\}\}`)
-	referenceBody    = regexp.MustCompile(`^\s*([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\s*$`)
-)
+var stepIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // scope maps the id of every step a step may reference to the keys its node
 // publishes; nil keys for a step whose node is unknown, already reported.
@@ -170,18 +164,18 @@ func (v *validator) node(s Step, want node.Kind) map[string]bool {
 // references checks every {{ … }} of text, in the parameter param of the step
 // stepID, against the steps before it.
 func (v *validator) references(stepID, param, text string, before scope) {
-	for _, m := range referencePattern.FindAllStringSubmatch(text, -1) {
-		parts := referenceBody.FindStringSubmatch(m[1])
-		if parts == nil {
-			v.add(stepID, param, m[0]+" is not {{ <step id>.<key> }}")
+	for _, ref := range node.References(text) {
+		step, key, ok := node.ParseReference(ref.Body)
+		if !ok {
+			v.add(stepID, param, ref.Text+" is not {{ <step id>.<key> }}")
 			continue
 		}
-		keys, ok := before[parts[1]]
+		keys, exists := before[step]
 		switch {
-		case !ok:
-			v.add(stepID, param, fmt.Sprintf("%s: no step named %q comes before this one on its path", m[0], parts[1]))
-		case keys != nil && !keys[parts[2]]:
-			v.add(stepID, param, fmt.Sprintf("%s: step %q publishes no key %q", m[0], parts[1], parts[2]))
+		case !exists:
+			v.add(stepID, param, fmt.Sprintf("%s: no step named %q comes before this one on its path", ref.Text, step))
+		case keys != nil && !keys[key]:
+			v.add(stepID, param, fmt.Sprintf("%s: step %q publishes no key %q", ref.Text, step, key))
 		}
 	}
 }

@@ -12,6 +12,7 @@
  * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
  * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
  * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+ * `workflow.source_unreachable` 422, `connection.required` 409, `service.unavailable` 502,
  * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
  * `server.internal` 500. A new code is added to this list before a handler answers it.
  */
@@ -36,6 +37,9 @@ export const ProblemCode = {
   CodeWebhookUnavailable: 'webhook.unavailable',
   CodeWorkflowNotFound: 'workflow.not_found',
   CodeWorkflowInvalid: 'workflow.invalid',
+  CodeWorkflowSourceUnreachable: 'workflow.source_unreachable',
+  CodeConnectionRequired: 'connection.required',
+  CodeServiceUnavailable: 'service.unavailable',
   CodeConnectionServiceUnknown: 'connection.service_unknown',
   CodeRunNotFound: 'run.not_found',
   CodeServerInternal: 'server.internal',
@@ -75,6 +79,7 @@ export interface Problem {
      * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
      * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
      * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+     * `workflow.source_unreachable` 422, `connection.required` 409, `service.unavailable` 502,
      * `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
      * `server.internal` 500. A new code is added to this list before a handler answers it.
      */
@@ -201,7 +206,7 @@ export interface Workflow {
   name: string;
   /** False for a new workflow; a disabled workflow does not run when its trigger fires. */
   enabled: boolean;
-  /** The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them. */
+  /** The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them. A workflow whose trigger watches something (see `PATCH /workflows/{id}`) cannot be enabled while the service of its trigger is among them. */
   blockedBy: WorkflowBlock[];
   definition: WorkflowDefinition;
   lastRun?: LastRun;
@@ -470,9 +475,37 @@ export type WorkflowNotFoundResponse = Problem;
 export type WorkflowInvalidResponse = Problem;
 
 /**
+ * Enabling the workflow needs a working connection to the service of its trigger, to check what the trigger watches, and the session's user has none, or a broken one (`code` is `connection.required`). `detail` names the service; `blockedBy` of the workflow says the same. Nothing changed.
+ */
+export type ConnectionRequiredResponse = Problem;
+
+/**
+ * The session's user may not watch what the trigger names (`code` is `workflow.source_unreachable`): for GitHub, the App is not installed on the repository, or the user cannot see it, or it is not among the first 1,000 repositories the App lets the user see. The cases answer the same, so the existence of another user's private repository is not revealed. `errors` holds one entry, whose `step` is the trigger and `field` its parameter. Nothing changed.
+ */
+export type SourceUnreachableResponse = Problem;
+
+/**
+ * The service of the trigger did not answer the check in time, or failed, or refused the user's token (`code` is `service.unavailable`). Nothing changed; trying again later may succeed.
+ */
+export type ServiceUnavailableResponse = Problem;
+
+/**
  * The server failed (`code` is `server.internal`); `detail` gives no internal reason.
  */
 export type InternalErrorResponse = Problem;
+
+export type GetDescription200Info = { [key: string]: unknown };
+
+export type GetDescription200Paths = { [key: string]: unknown };
+
+/**
+ * An OpenAPI 3.0 document; its full schema is the OpenAPI specification.
+ */
+export type GetDescription200 = {
+  openapi: string;
+  info: GetDescription200Info;
+  paths: GetDescription200Paths;
+};
 
 export type ListWorkflowsParams = {
   /**

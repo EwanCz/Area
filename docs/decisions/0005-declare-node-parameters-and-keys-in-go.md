@@ -36,7 +36,7 @@ Option A. The MVP nodes (a pull request opened, an email sent, a comment posted)
 ## Consequences
 
 - A node type is described once, in Go, in `back/internal/node` terms; `about.json` must be generated from it, never written by hand (not written yet).
-- Parameter types are not checked at save time: a value may still be a `{{ … }}` reference, known only when the run starts.
+- At save time a string fits every parameter type, since it may still be a `{{ … }}` reference, known only when the run starts; a number, a boolean, a list or an object must fit the declared type (revision of 2026-12-12).
 - A richer parameter type is added to `node.ParamType` and to `node.Check`, and this record gets a revision.
 
 ## How to observe it
@@ -44,9 +44,10 @@ Option A. The MVP nodes (a pull request opened, an email sent, a comment posted)
 | Claim | Command | Expected |
 |---|---|---|
 | A broken declaration is refused | `cd back && go test -run TestCheckRefusesEachBrokenRule -v ./internal/node/` | one `PASS` per rule (eleven cases) |
-| A missing or undeclared parameter is refused | `cd back && go test -run TestCheckParams -v ./internal/node/` | `PASS` |
+| A missing or undeclared parameter, or a value of the wrong type, is refused | `cd back && go test -run TestCheckParams -v ./internal/node/` | four `PASS`: `TestCheckParams`, `TestCheckParamsTypes` (32 cases: each type against a string, a reference, two numbers, two booleans, a list and an object), `TestCheckParamsAcceptsAnOptionalParameterLeftOutOrNull`, `TestCheckParamsSaysWhichTypeItWants` |
 
 ## Revisions
 
 - 2026-12-09 – `node.ParamType` gets a fourth type, `any`, accepting a string, a number or a boolean, for the operands of the condition ([0009](0009-compare-strictly-typed-values-in-the-condition.md)). `go test -run TestCheckAcceptsEachParameterType -v ./internal/node/` (from `back/`) passes for `string`, `number`, `boolean` and `any`.
 - 2026-12-09 – Added why it deserved a record; no change to the decision.
+- 2026-12-12 – `node.CheckParams` checks the type of a value that cannot be a reference: a number, a boolean, a list or an object given to a parameter of another type is refused on save (`is a boolean, must be a number`), instead of failing when the run starts. A string still fits every type. A list or an object fits none, since no parameter type accepts one.

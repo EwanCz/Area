@@ -135,26 +135,29 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for ProblemCode.
 const (
-	CodeAuthAccountUnconfirmed   ProblemCode = "auth.account_unconfirmed"
-	CodeAuthInvalidCredentials   ProblemCode = "auth.invalid_credentials"
-	CodeAuthSessionRequired      ProblemCode = "auth.session_required"
-	CodeConnectionServiceUnknown ProblemCode = "connection.service_unknown"
-	CodeMethodNotAllowed         ProblemCode = "method.not_allowed"
-	CodeRequestInvalidParameter  ProblemCode = "request.invalid_parameter"
-	CodeRequestMalformed         ProblemCode = "request.malformed"
-	CodeRouteNotFound            ProblemCode = "route.not_found"
-	CodeRunNotFound              ProblemCode = "run.not_found"
-	CodeServerInternal           ProblemCode = "server.internal"
-	CodeUserEmailTaken           ProblemCode = "user.email_taken"
-	CodeUserInvalid              ProblemCode = "user.invalid"
-	CodeUserUsernameTaken        ProblemCode = "user.username_taken"
-	CodeWebhookBodyTooLarge      ProblemCode = "webhook.body_too_large"
-	CodeWebhookNotConfigured     ProblemCode = "webhook.not_configured"
-	CodeWebhookSignatureInvalid  ProblemCode = "webhook.signature_invalid"
-	CodeWebhookUnavailable       ProblemCode = "webhook.unavailable"
-	CodeWebhookUnreadable        ProblemCode = "webhook.unreadable"
-	CodeWorkflowInvalid          ProblemCode = "workflow.invalid"
-	CodeWorkflowNotFound         ProblemCode = "workflow.not_found"
+	CodeAuthAccountUnconfirmed    ProblemCode = "auth.account_unconfirmed"
+	CodeAuthInvalidCredentials    ProblemCode = "auth.invalid_credentials"
+	CodeAuthSessionRequired       ProblemCode = "auth.session_required"
+	CodeConnectionRequired        ProblemCode = "connection.required"
+	CodeConnectionServiceUnknown  ProblemCode = "connection.service_unknown"
+	CodeMethodNotAllowed          ProblemCode = "method.not_allowed"
+	CodeRequestInvalidParameter   ProblemCode = "request.invalid_parameter"
+	CodeRequestMalformed          ProblemCode = "request.malformed"
+	CodeRouteNotFound             ProblemCode = "route.not_found"
+	CodeRunNotFound               ProblemCode = "run.not_found"
+	CodeServerInternal            ProblemCode = "server.internal"
+	CodeServiceUnavailable        ProblemCode = "service.unavailable"
+	CodeUserEmailTaken            ProblemCode = "user.email_taken"
+	CodeUserInvalid               ProblemCode = "user.invalid"
+	CodeUserUsernameTaken         ProblemCode = "user.username_taken"
+	CodeWebhookBodyTooLarge       ProblemCode = "webhook.body_too_large"
+	CodeWebhookNotConfigured      ProblemCode = "webhook.not_configured"
+	CodeWebhookSignatureInvalid   ProblemCode = "webhook.signature_invalid"
+	CodeWebhookUnavailable        ProblemCode = "webhook.unavailable"
+	CodeWebhookUnreadable         ProblemCode = "webhook.unreadable"
+	CodeWorkflowInvalid           ProblemCode = "workflow.invalid"
+	CodeWorkflowNotFound          ProblemCode = "workflow.not_found"
+	CodeWorkflowSourceUnreachable ProblemCode = "workflow.source_unreachable"
 )
 
 // Valid indicates whether the value is a known member of the ProblemCode enum.
@@ -165,6 +168,8 @@ func (e ProblemCode) Valid() bool {
 	case CodeAuthInvalidCredentials:
 		return true
 	case CodeAuthSessionRequired:
+		return true
+	case CodeConnectionRequired:
 		return true
 	case CodeConnectionServiceUnknown:
 		return true
@@ -179,6 +184,8 @@ func (e ProblemCode) Valid() bool {
 	case CodeRunNotFound:
 		return true
 	case CodeServerInternal:
+		return true
+	case CodeServiceUnavailable:
 		return true
 	case CodeUserEmailTaken:
 		return true
@@ -199,6 +206,8 @@ func (e ProblemCode) Valid() bool {
 	case CodeWorkflowInvalid:
 		return true
 	case CodeWorkflowNotFound:
+		return true
+	case CodeWorkflowSourceUnreachable:
 		return true
 	default:
 		return false
@@ -435,6 +444,7 @@ type Problem struct {
 	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 	// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 	// `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+	// `workflow.source_unreachable` 422, `connection.required` 409, `service.unavailable` 502,
 	// `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
 	// `server.internal` 500. A new code is added to this list before a handler answers it.
 	//
@@ -472,6 +482,7 @@ type Problem struct {
 // `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 // `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 // `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
+// `workflow.source_unreachable` 422, `connection.required` 409, `service.unavailable` 502,
 // `connection.service_unknown` 422, or 404 when the path names the service, `run.not_found` 404,
 // `server.internal` 500. A new code is added to this list before a handler answers it.
 //
@@ -594,7 +605,7 @@ type User struct {
 
 // Workflow defines model for Workflow.
 type Workflow struct {
-	// BlockedBy The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them.
+	// BlockedBy The services that keep the workflow from running, even enabled; empty when none does. The workflow runs again once its user has connected each of them. A workflow whose trigger watches something (see `PATCH /workflows/{id}`) cannot be enabled while the service of its trigger is among them.
 	BlockedBy []WorkflowBlock `json:"blockedBy"`
 	CreatedAt time.Time       `json:"createdAt"`
 
@@ -683,6 +694,11 @@ type WorkflowStep struct {
 	Type string `json:"type"`
 }
 
+// ConnectionRequired Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type ConnectionRequired = Problem
+
 // InternalError Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
 // Clients choose what to show from `code`, never from `title` or `detail`.
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
@@ -697,6 +713,16 @@ type InvalidParameter = Problem
 // Clients choose what to show from `code`, never from `title` or `detail`.
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type MalformedRequest = Problem
+
+// ServiceUnavailable Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type ServiceUnavailable = Problem
+
+// SourceUnreachable Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
+// Clients choose what to show from `code`, never from `title` or `detail`.
+// An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
+type SourceUnreachable = Problem
 
 // Unauthenticated Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
 // Clients choose what to show from `code`, never from `title` or `detail`.
@@ -786,6 +812,9 @@ type ServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetDescription This description of the API
+	// (GET /openapi.yaml)
+	GetDescription(w http.ResponseWriter, r *http.Request)
 	// GetRun Read a run
 	// (GET /runs/{id})
 	GetRun(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -977,6 +1006,20 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDescription operation middleware
+func (siw *ServerInterfaceWrapper) GetDescription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDescription(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1456,6 +1499,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/about.json", wrapper.GetAbout)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/openapi.yaml", wrapper.GetDescription)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/sessions", wrapper.CreateSession)
@@ -1477,11 +1521,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
+type ConnectionRequiredApplicationProblemPlusJSONResponse Problem
+
 type InternalErrorApplicationProblemPlusJSONResponse Problem
 
 type InvalidParameterApplicationProblemPlusJSONResponse Problem
 
 type MalformedRequestApplicationProblemPlusJSONResponse Problem
+
+type ServiceUnavailableApplicationProblemPlusJSONResponse Problem
+
+type SourceUnreachableApplicationProblemPlusJSONResponse Problem
 
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
 
@@ -1788,6 +1838,33 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDescriptionRequestObject struct {
+}
+
+type GetDescriptionResponseObject interface {
+	VisitGetDescriptionResponse(w http.ResponseWriter) error
+}
+
+type GetDescription200ApplicationyamlResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetDescription200ApplicationyamlResponse) VisitGetDescriptionResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/yaml")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
 	return err
 }
 
@@ -2652,6 +2729,38 @@ func (response UpdateWorkflow404ApplicationProblemPlusJSONResponse) VisitUpdateW
 	return err
 }
 
+type UpdateWorkflow409ApplicationProblemPlusJSONResponse struct {
+	ConnectionRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateWorkflow409ApplicationProblemPlusJSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConnectionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflow422ApplicationProblemPlusJSONResponse struct {
+	SourceUnreachableApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateWorkflow422ApplicationProblemPlusJSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.SourceUnreachableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateWorkflow500ApplicationProblemPlusJSONResponse struct {
 	InternalErrorApplicationProblemPlusJSONResponse
 }
@@ -2664,6 +2773,22 @@ func (response UpdateWorkflow500ApplicationProblemPlusJSONResponse) VisitUpdateW
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflow502ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateWorkflow502ApplicationProblemPlusJSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2737,14 +2862,28 @@ func (response ReplaceWorkflow404ApplicationProblemPlusJSONResponse) VisitReplac
 	return err
 }
 
-type ReplaceWorkflow422ApplicationProblemPlusJSONResponse struct {
-	WorkflowInvalidApplicationProblemPlusJSONResponse
+type ReplaceWorkflow409ApplicationProblemPlusJSONResponse struct {
+	ConnectionRequiredApplicationProblemPlusJSONResponse
 }
+
+func (response ReplaceWorkflow409ApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConnectionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflow422ApplicationProblemPlusJSONResponse Problem
 
 func (response ReplaceWorkflow422ApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.WorkflowInvalidApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -2765,6 +2904,22 @@ func (response ReplaceWorkflow500ApplicationProblemPlusJSONResponse) VisitReplac
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflow502ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ReplaceWorkflow502ApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2876,6 +3031,9 @@ type StrictServerInterface interface {
 	// GetHealth Tell whether the API process is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// GetDescription This description of the API
+	// (GET /openapi.yaml)
+	GetDescription(ctx context.Context, request GetDescriptionRequestObject) (GetDescriptionResponseObject, error)
 	// GetRun Read a run
 	// (GET /runs/{id})
 	GetRun(ctx context.Context, request GetRunRequestObject) (GetRunResponseObject, error)
@@ -3108,6 +3266,30 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDescription operation middleware
+func (sh *strictHandler) GetDescription(w http.ResponseWriter, r *http.Request) {
+	var request GetDescriptionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDescription(ctx, request.(GetDescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDescription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDescriptionResponseObject); ok {
+		if err := validResponse.VisitGetDescriptionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

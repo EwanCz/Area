@@ -1,5 +1,6 @@
-// Command worker will take jobs from the queue and run the workflows. For now
-// it connects to the database, then waits to be stopped.
+// Command worker takes the jobs from the queue until it is stopped: it turns
+// each stored event into queued runs (process-event), and executes each run
+// with the engine (run-workflow).
 package main
 
 import (
@@ -9,15 +10,21 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/riverqueue/river"
+
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/database"
+	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/runs"
+	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := database.OpenMigrated(ctx, os.Getenv("DATABASE_URL"))
+	dbURL := os.Getenv("DATABASE_URL")
+	db, err := database.OpenMigrated(ctx, dbURL)
 	if err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
@@ -30,13 +37,44 @@ func main() {
 		os.Exit(1)
 	}
 
-	// The jobs of the queue will run this engine.
-	if _, err := newEngine(db, registry, os.Getenv); err != nil {
+	eng, err := newEngine(db, registry, os.Getenv)
+	if err != nil {
 		slog.Error("engine", "err", err)
 		os.Exit(1)
 	}
+	runStore, err := runs.NewStore(db)
+	if err != nil {
+		slog.Error("runs", "err", err)
+		os.Exit(1)
+	}
+	eventStore, err := events.NewStore(db)
+	if err != nil {
+		slog.Error("events", "err", err)
+		os.Exit(1)
+	}
+	workflowStore := workflows.NewStore(db)
 
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &processWorker{
+		events: eventStore, workflows: workflowStore, runs: runStore, registry: registry, tokens: eng.Tokens, logger: slog.Default(),
+	})
+	river.AddWorker(workers, &executeWorker{
+		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
+	})
+	client, pool, err := newQueue(ctx, dbURL, workers)
+	if err != nil {
+		slog.Error("queue", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	// Cancelling ctx (SIGTERM) stops the fetching, waits up to softStop for
+	// the jobs in flight, then cancels them.
+	if err := client.Start(ctx); err != nil {
+		slog.Error("queue", "err", err)
+		os.Exit(1)
+	}
 	slog.Info("worker started")
-	<-ctx.Done()
+	<-client.Stopped()
 	slog.Info("worker stopped")
 }
