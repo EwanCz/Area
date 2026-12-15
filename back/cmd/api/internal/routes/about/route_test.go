@@ -34,11 +34,13 @@ func TestGetAboutCatalogue(t *testing.T) {
 	// The accepted values come from back/openapi.yaml, so a failure says the
 	// document drifted from the contract, not that a constant was renamed.
 	var (
-		serviceID   = regexp.MustCompile(`^[a-z0-9_]+$`)
-		authModes   = []string{"none", "oauth2"}
-		nodeKinds   = []string{"action", "reaction", "condition"}
-		detections  = []string{"webhook", "polling"}
-		paramTypes  = []string{"string", "number", "boolean", "any"}
+		serviceID  = regexp.MustCompile(`^[a-z0-9_]+$`)
+		authModes  = []string{"none", "oauth2"}
+		nodeKinds  = []string{"action", "reaction", "condition"}
+		detections = []string{"webhook", "polling"}
+		paramTypes = []string{"string", "number", "boolean", "any"}
+		// "" is a parameter the builder offers nothing for.
+		pickers     = []string{"", "github.repositories"}
 		seenService = make(map[string]bool, len(doc.Services))
 		seenType    = make(map[string]bool)
 	)
@@ -111,6 +113,9 @@ func TestGetAboutCatalogue(t *testing.T) {
 						if !slices.Contains(paramTypes, param.Type) {
 							t.Errorf("parameter %q: type = %q, want one of %v", param.Name, param.Type, paramTypes)
 						}
+						if !slices.Contains(pickers, param.Picker) {
+							t.Errorf("parameter %q: picker = %q, want one of %v, or none", param.Name, param.Picker, pickers[1:])
+						}
 						if param.Description == "" {
 							t.Errorf("parameter %q: description is empty, want what the user puts in it", param.Name)
 						}
@@ -155,6 +160,7 @@ type aboutParam struct {
 	Required    bool   `json:"required"`
 	Secret      bool   `json:"secret"`
 	Description string `json:"description"`
+	Picker      string `json:"picker"`
 }
 
 // getAbout reads GET /api/about.json and returns the decoded document,

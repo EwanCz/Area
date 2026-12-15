@@ -73,6 +73,11 @@ type Param struct {
 	// Options lists the only values a string parameter accepts, offered as a
 	// choice in the builder; nil for free text. A reference is not one of them.
 	Options []string
+	// Picker names what the builder offers to fill a string parameter besides
+	// typing it, a value of the `picker` of back/openapi.yaml; empty for
+	// nothing. It is a help to the user only: Validate and CheckParams accept
+	// the same values with or without it.
+	Picker string
 }
 
 // Detection says how a trigger learns that its event happened.
