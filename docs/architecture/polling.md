@@ -14,7 +14,7 @@ The cursor moves only when the poll read everything it found, to the start of th
 
 Timeline of a new occurrence, at worst: it happens just after a poll read the service (t=0); the scheduler queues the next poll at `POLL_PERIOD` (60 s); the worker takes the job at once if it is free, then calls the service (up to 4 minutes for the whole reading, `pollBudget`; writing what it read is outside that budget); its `process-event` job then starts the runs. The detection delay is about `POLL_PERIOD` plus the time of the poll, plus the wait in the queue when the workers are busy.
 
-What a poll found is a third party's text and is never logged.
+What a poll found is a third party's text and is never logged. The events it stores are deleted once they are older than `EVENT_RETENTION` (720 h, **provisional**) by the `purge-events` job of the worker ([retention of events](workflow-model.md#retention-of-events)).
 
 ## Observe it
 
@@ -43,4 +43,3 @@ With a database, from `back/` (`TEST_DATABASE_URL=… go test -count=1 -v -run '
 - A poll that cannot complete never moves the cursor, so the window only grows; the way out is to disable the last workflow of the key and enable it again ([decision 0011](../decisions/0011-poll-with-a-scheduler-process-and-a-date-cursor.md#consequences)).
 - The cursor of a key can outlive its last workflow when a deletion races with a change of the same workflow (accepted, decision 0011).
 - `pollBudget` (4 minutes) is not derived from `WORKER_JOB_TIMEOUT` (5 minutes by default; under 4 minutes nothing is saved), and a quota answer is not waited out: the next poll is the next period.
-- The events a poll stores are not deleted yet (ADR 0003 plans 30 days; [persistence model](persistence-model.md#events)).
