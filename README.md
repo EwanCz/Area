@@ -72,12 +72,13 @@ Then set in `.env`:
 
 ### Services and their OAuth apps
 
-`back/internal/connectors/connectors.go` registers GitHub and Gmail, which a user connects with OAuth2, and `core`, which needs no account. **The stack starts without any third-party account, OAuth application or API key**: the GitHub and Gmail variables of `.env.example` may stay empty, and **Connect** then answers **This service cannot be connected on this server.** Users can connect GitHub and Gmail once each developer has registered their own app:
+`back/internal/connectors/connectors.go` registers GitHub, Gmail and Discord, which a user connects with OAuth2, and `core`, which needs no account. **The stack starts without any third-party account, OAuth application or API key**: the GitHub, Gmail and Discord variables of `.env.example` may stay empty, and **Connect** then answers **This service cannot be connected on this server.** Users can connect GitHub, Gmail and Discord once each developer has registered their own app:
 
 - **GitHub**: a GitHub App with the *Callback URL* `http://localhost:8080/api/connections/github/callback`; its client id and secret go in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 - **Gmail**: a Google Cloud project with the Gmail API enabled, your account among its test users, and an OAuth client of type *Web application* with the redirect URI `http://localhost:8080/api/connections/gmail/callback`; its id and secret go in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
+- **Discord**: an application of the [Developer Portal](https://discord.com/developers/applications), with no bot, and the redirect `http://localhost:8080/api/connections/discord/callback` in its *OAuth2* tab; its client id and secret go in `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`. A user who connects Discord picks one channel, and connects again to post in another. Registering this app and a real consent were not tried yet.
 
-The address registered must be the one of `GITHUB_REDIRECT_URL` or `GMAIL_REDIRECT_URL`, character for character. Every step, from registering the apps to a connection checked in the database: [docs/architecture/setting-up-github-and-gmail.md](docs/architecture/setting-up-github-and-gmail.md). How a service gets connected: [docs/architecture/connecting-a-service.md](docs/architecture/connecting-a-service.md).
+The address registered must be the one of `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` or `DISCORD_REDIRECT_URL`, character for character. Every step, from registering the apps to a connection checked in the database: [docs/architecture/setting-up-github-and-gmail.md](docs/architecture/setting-up-github-and-gmail.md). How a service gets connected: [docs/architecture/connecting-a-service.md](docs/architecture/connecting-a-service.md).
 
 The five Services the team decided on (GitHub, Gmail, Discord, Linear and Jira), their webhook systems and their planned Actions and REActions are listed in [docs/catalog/eng-ext.md](docs/catalog/eng-ext.md). Each one must come with its own registered OAuth application, and the change that implements it must add the variables holding its client id and secret to `.env.example` and a row to the table above.
 
@@ -208,7 +209,7 @@ The tests of these screens run with `cd front/web && npm test` (`src/router.test
 
 With the stack running, and `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set in `.env` (any value shows everything except the consent itself, which needs [a registered app](#services-and-their-oauth-apps)):
 
-1. Log in, then open `http://localhost:5173/services`. There is one card per service of `GET /api/about.json` that needs an account: **GitHub** and **Gmail**.
+1. Log in, then open `http://localhost:5173/services`. There is one card per service of `GET /api/about.json` that needs an account: **GitHub**, **Gmail** and **Discord**.
 2. **Connect** on GitHub sends the browser to GitHub's consent page. The provider sends it back to this screen, which says whether the service is connected, and if not, why.
 3. **Connect** on Gmail, without `GMAIL_CLIENT_ID`, answers **This service cannot be connected on this server.**
 4. **Disconnect**, on a connected service, asks for a confirmation first. A connection that stopped working is marked **Not working**, with the reason and a **Reconnect** button.

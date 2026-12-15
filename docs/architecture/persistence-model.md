@@ -52,16 +52,17 @@ Owned by `back/internal/connections`. One row per user and service, holding the 
 | `service` | `text` | the service id, e.g. `github`; the primary key is `(user_id, service)`, so a user has one connection per service |
 | `access_token` | `text` | the token, encrypted ([below](#how-the-tokens-are-encrypted)) |
 | `refresh_token` | `text` | encrypted too; `NULL` when the provider issued none |
+| `webhook` | `text` | the webhook the provider created with the consent, as JSON, encrypted too; `NULL` for a service that creates none. Discord's `webhook.incoming` is the only one ([connecting a service](connecting-a-service.md#discord-a-webhook-in-one-channel)) |
 | `expires_at` | `timestamptz` | when the access token expires, `NULL` when it does not |
 | `scopes` | `text` | what the user granted |
 | `broken_reason` | `text` | `NULL` while the connection works, otherwise a code clients translate |
 | `created_at`, `updated_at` | `timestamptz` | filled by GORM when a row is inserted; `updated_at` again when it is refreshed or breaks |
 
-The tokens never leave the back end: `Connection` leaves both out of its JSON.
+The tokens and the webhook never leave the back end: `Connection` leaves them out of its JSON, and `Store.List` does not read them.
 
 ### How the tokens are encrypted
 
-`connections.Cipher` encrypts both tokens with AES-256-GCM and a random nonce, under `TOKEN_ENCRYPTION_KEY`, so a copy of the database without that key gives no access to anyone's account ([ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)). The user, the service and the column are authenticated with each token, so one copied to the row of another user is refused. `api` and `worker` refuse to start without a valid key.
+`connections.Cipher` encrypts both tokens and the webhook with AES-256-GCM and a random nonce, under `TOKEN_ENCRYPTION_KEY`, so a copy of the database without that key gives no access to anyone's account ([ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)). The user, the service and the column are authenticated with each token, so one copied to the row of another user is refused. `api` and `worker` refuse to start without a valid key.
 
 With another key, a token cannot be read: the run fails with an error that names `TOKEN_ENCRYPTION_KEY`, the connection is not marked as broken, and everything works again once the right key is back. Disconnecting still deletes the row, but logs that the token was not revoked.
 
@@ -90,11 +91,11 @@ Any other failure of a refresh breaks nothing: a provider that is unavailable, a
 - **The caller gives up during a refresh:** the new tokens are saved all the same, since the old refresh token may already be dead. A back end killed between the provider's answer and the save loses them: the next refresh is refused and the user must connect the service again.
 - **A connection whose provider gives no expiry** is never refreshed. A user who revokes it at the provider is not noticed here.
 
-`Store.Delete` deletes a connection and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). Connecting a service again goes through `Store.Save`, which replaces the tokens and clears `broken_reason`.
+`Store.Delete` deletes a connection and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub, Google and Discord are the providers it can revoke at (`connectors.Revokers`); Discord's deletes the webhook and revokes the tokens. Connecting a service again goes through `Store.Save`, which replaces the tokens and the webhook, clears `broken_reason` and returns the connection it replaced, so that a provider that can ([`connections.Discarder`](connecting-a-service.md)) frees what the old one left.
 
 ### Observe it
 
-- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the nine columns, the primary key and the foreign key.
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the ten columns, the primary key and the foreign key.
 - `TEST_DATABASE_URL=… go test -v ./internal/connections/` (from `back/`): a user lists only their own connections (`TestListReturnsTheConnectionsOfItsUserSortedByService`), a delete returns the connection once (`TestDeleteReturnsTheConnectionItDeletedThenNothing`, `TestSimultaneousDeletesReturnTheConnectionOnce`) and never another user's (`TestDeleteLeavesTheConnectionOfAnotherUser`), and no token is encoded (`TestAConnectionIsEncodedWithoutItsTokens`).
 - The same command shows the refresh: an expired token is refreshed and saved (`TestTokenOfAnExpiredConnectionIsRefreshedAndSaved`), eight simultaneous refreshes ask the provider once (`TestSimultaneousRefreshesAskTheProviderOnce`), each cause breaks the connection (`TestAConnectionThatCannotBeRefreshedIsMarkedBroken`), a temporary failure does not and shows no token (`TestATemporaryFailureBreaksNothingAndShowsNoToken`), a deletion wins over a refresh (`TestAConnectionDeletedDuringItsRefreshStaysDeleted`), the caller may give up (`TestARefreshIsSavedEvenWhenItsCallerGivesUp`), and a failed save logs no token (`TestAFailedSaveLogsNoToken`). It shows the encryption too: the table holds no token in clear (`TestTheTableHoldsNoTokenInClear`), and a token opens only in its place and with its key (`TestATokenOpensOnlyInItsPlaceAndWithItsKey`).
 - `TEST_DATABASE_URL=… go test -v -run TestAReactionGetsARefreshedToken ./internal/engine/`: a reaction runs with a refreshed token, then fails with the reason once the user revoked the access.
