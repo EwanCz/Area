@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,16 +11,6 @@ import (
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
 )
-
-// defaultAPI is the address of Discord's HTTP API.
-const defaultAPI = "https://discord.com/api"
-
-// webhook is what the product keeps of the webhook Discord creates with the
-// consent: the two values that name it and authorize a call to it.
-type webhook struct {
-	ID    string `json:"id"`
-	Token string `json:"token"`
-}
 
 // Revoker ends what a user allowed at Discord: the webhook, then the tokens of
 // the authorization.
@@ -50,12 +39,11 @@ func (r *Revoker) Discard(ctx context.Context, c connections.Connection) error {
 	if c.Webhook == nil {
 		return nil // nothing was created
 	}
-	var w webhook
-	if err := json.Unmarshal([]byte(*c.Webhook), &w); err != nil || w.ID == "" || w.Token == "" {
-		return errors.New("the stored webhook cannot be read")
+	w, err := readWebhook(*c.Webhook)
+	if err != nil {
+		return err
 	}
-	endpoint := r.baseURL + "/webhooks/" + url.PathEscape(w.ID) + "/" + url.PathEscape(w.Token)
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, w.address(r.baseURL), nil)
 	if err != nil {
 		return errors.New("deleting the webhook: the request cannot be built")
 	}
