@@ -372,7 +372,7 @@ type AboutServiceAuth string
 type Connection struct {
 	ConnectedAt time.Time `json:"connectedAt"`
 
-	// Reason Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed.
+	// Reason Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. `connection.token_refused`: the provider refused an access token that had not expired, which the user revoked.
 	Reason *string `json:"reason,omitempty"`
 
 	// Service Id of the service, as the service discovery lists it.
@@ -406,6 +406,32 @@ type ConnectionStart struct {
 	//
 	// Example: https://github.com/login/oauth/authorize?client_id=…&state=…
 	AuthorizationUrl string `json:"authorizationUrl"`
+}
+
+// GithubRepository A repository the GitHub App is installed on and the session's user can see.
+type GithubRepository struct {
+	// FullName `owner/name`, as GitHub spells it: what a GitHub node takes as its `repository` parameter.
+	//
+	// Example: EwanCz/Area
+	FullName string `json:"fullName"`
+
+	// InstallationId The id of the installation of the GitHub App that gives access to the repository.
+	//
+	// Example: 42
+	InstallationId int64 `json:"installationId"`
+
+	// RepositoryId The id of the repository at GitHub, which an enabled workflow watches.
+	//
+	// Example: 186853002
+	RepositoryId int64 `json:"repositoryId"`
+}
+
+// GithubRepositoryPage defines model for GithubRepositoryPage.
+type GithubRepositoryPage struct {
+	Items []GithubRepository `json:"items"`
+
+	// Total How many repositories the first 100 installations give access to, on every page.
+	Total int `json:"total"`
 }
 
 // Health defines model for Health.
@@ -742,6 +768,15 @@ type WorkflowInvalid = Problem
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type WorkflowNotFound = Problem
 
+// ListGithubRepositoriesParams defines parameters for ListGithubRepositories.
+type ListGithubRepositoriesParams struct {
+	// Limit How many repositories the page holds, from 1 to 100; 20 when left out.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset How many repositories to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // FinishConnectionParams defines parameters for FinishConnection.
 type FinishConnectionParams struct {
 	// State The state `POST /connections` gave the provider.
@@ -806,6 +841,9 @@ type ServerInterface interface {
 	// StartConnection Start connecting a service
 	// (POST /connections)
 	StartConnection(w http.ResponseWriter, r *http.Request)
+	// ListGithubRepositories List the GitHub repositories the session's user reaches
+	// (GET /connections/github/repositories)
+	ListGithubRepositories(w http.ResponseWriter, r *http.Request, params ListGithubRepositoriesParams)
 	// DeleteConnection Disconnect a service
 	// (DELETE /connections/{service})
 	DeleteConnection(w http.ResponseWriter, r *http.Request, service string)
@@ -901,6 +939,52 @@ func (siw *ServerInterfaceWrapper) StartConnection(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartConnection(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGithubRepositories operation middleware
+func (siw *ServerInterfaceWrapper) ListGithubRepositories(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGithubRepositoriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGithubRepositories(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1517,6 +1601,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}", wrapper.GetRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections", wrapper.ListConnections)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/connections", wrapper.StartConnection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections/github/repositories", wrapper.ListGithubRepositories)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/connections/{service}", wrapper.DeleteConnection)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections/{service}/callback", wrapper.FinishConnection)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/webhooks/{service}", wrapper.ReceiveWebhook)
@@ -1696,6 +1781,108 @@ func (response StartConnection500ApplicationProblemPlusJSONResponse) VisitStartC
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGithubRepositoriesRequestObject struct {
+	Params ListGithubRepositoriesParams
+}
+
+type ListGithubRepositoriesResponseObject interface {
+	VisitListGithubRepositoriesResponse(w http.ResponseWriter) error
+}
+
+type ListGithubRepositories200JSONResponse GithubRepositoryPage
+
+func (response ListGithubRepositories200JSONResponse) VisitListGithubRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGithubRepositories400ApplicationProblemPlusJSONResponse struct {
+	InvalidParameterApplicationProblemPlusJSONResponse
+}
+
+func (response ListGithubRepositories400ApplicationProblemPlusJSONResponse) VisitListGithubRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InvalidParameterApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGithubRepositories401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListGithubRepositories401ApplicationProblemPlusJSONResponse) VisitListGithubRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGithubRepositories409ApplicationProblemPlusJSONResponse struct {
+	ConnectionRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response ListGithubRepositories409ApplicationProblemPlusJSONResponse) VisitListGithubRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConnectionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGithubRepositories500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListGithubRepositories500ApplicationProblemPlusJSONResponse) VisitListGithubRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGithubRepositories502ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListGithubRepositories502ApplicationProblemPlusJSONResponse) VisitListGithubRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3025,6 +3212,9 @@ type StrictServerInterface interface {
 	// StartConnection Start connecting a service
 	// (POST /connections)
 	StartConnection(ctx context.Context, request StartConnectionRequestObject) (StartConnectionResponseObject, error)
+	// ListGithubRepositories List the GitHub repositories the session's user reaches
+	// (GET /connections/github/repositories)
+	ListGithubRepositories(ctx context.Context, request ListGithubRepositoriesRequestObject) (ListGithubRepositoriesResponseObject, error)
 	// DeleteConnection Disconnect a service
 	// (DELETE /connections/{service})
 	DeleteConnection(ctx context.Context, request DeleteConnectionRequestObject) (DeleteConnectionResponseObject, error)
@@ -3192,6 +3382,32 @@ func (sh *strictHandler) StartConnection(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartConnectionResponseObject); ok {
 		if err := validResponse.VisitStartConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGithubRepositories operation middleware
+func (sh *strictHandler) ListGithubRepositories(w http.ResponseWriter, r *http.Request, params ListGithubRepositoriesParams) {
+	var request ListGithubRepositoriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGithubRepositories(ctx, request.(ListGithubRepositoriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGithubRepositories")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGithubRepositoriesResponseObject); ok {
+		if err := validResponse.VisitListGithubRepositoriesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

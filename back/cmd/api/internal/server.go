@@ -51,6 +51,9 @@ type Server struct {
 	// and ReturnURL the address of the services screen of the web client.
 	OAuth2    map[string]*oauth2.Config
 	ReturnURL string
+	// GitHubRepositories lists the repositories a user reaches at GitHub
+	// (connectors.GitHubRepositories).
+	GitHubRepositories connectionroutes.RepositoryLister
 	// HTTP is the shared client of every call to a third party
 	// (httpclient.New); nil gets httpclient.Default.
 	HTTP *http.Client
@@ -91,10 +94,14 @@ func NewHandler(s *Server) http.Handler {
 		client = httpclient.Default()
 	}
 	mux := http.NewServeMux()
+	// As the worker builds it: a refresh locks the row of its connection, so
+	// the two never refresh one token at once.
+	tokens := connections.NewTokens(s.Connections, s.OAuth2, client)
 	ops := operations{
 		connectionsHandler: connectionroutes.Handler{
 			Store: s.Connections, Revokers: s.Revokers,
 			Authorizer: connections.NewAuthorizer(s.Connections, s.OAuth2, client), ReturnURL: s.ReturnURL,
+			Tokens: tokens, Repositories: s.GitHubRepositories, HTTP: client,
 		},
 		runsHandler:     runroutes.Handler{Runs: s.Runs, Workflows: s.Workflows},
 		sessionsHandler: sessions.Handler{Store: s.Users},
@@ -102,9 +109,7 @@ func NewHandler(s *Server) http.Handler {
 		webhooksHandler: webhooks.Handler{Receivers: s.Receivers, Events: s.Events},
 		workflowsHandler: workflowroutes.Handler{
 			Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections, Runs: s.Runs,
-			// As the worker builds it: a refresh locks the row of its
-			// connection, so the two never refresh one token at once.
-			Tokens: connections.NewTokens(s.Connections, s.OAuth2, client).Token, HTTP: client,
+			Tokens: tokens.Token, HTTP: client,
 		},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{

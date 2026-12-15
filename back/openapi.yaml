@@ -570,6 +570,54 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "500":
           $ref: "#/components/responses/InternalError"
+  /connections/github/repositories:
+    get:
+      operationId: listGithubRepositories
+      summary: List the GitHub repositories the session's user reaches
+      description: >-
+        The repositories the session's user can pick for a GitHub node, one page at a time: those of the
+        installations of the GitHub App that the user reaches (`GET /user/installations` at GitHub), then the
+        repositories of each (`GET /user/installations/{id}/repositories`), read with the user's own connection.
+        The installations come in the order GitHub gives them, each with its repositories in GitHub's order, and
+        `total` counts them all. Only the first 100 installations are read. An account that installed the App
+        nowhere, or on no repository, gets an empty page. The call reads one page of the installations, then at
+        most one or two pages of each installation, and gives up after 20 seconds.
+        A connection to GitHub the user lacks, or that is broken, answers 409 without calling GitHub; a token
+        GitHub refuses marks the connection broken, so the client shows it as such, and answers 409 too.
+      tags: [connections]
+      parameters:
+        - name: limit
+          in: query
+          description: How many repositories the page holds, from 1 to 100; 20 when left out.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: How many repositories to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of the repositories of the session's user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GithubRepositoryPage"
+        "400":
+          $ref: "#/components/responses/InvalidParameter"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          $ref: "#/components/responses/ConnectionRequired"
+        "502":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /connections/{service}:
     delete:
       operationId: deleteConnection
@@ -767,9 +815,10 @@ components:
             $ref: "#/components/schemas/Problem"
     ConnectionRequired:
       description: >-
-        Enabling the workflow needs a working connection to the service of its trigger, to check what the
-        trigger watches, and the session's user has none, or a broken one (`code` is `connection.required`).
-        `detail` names the service; `blockedBy` of the workflow says the same. Nothing changed.
+        The operation needs a working connection to a service, and the session's user has none, or a broken one
+        (`code` is `connection.required`). `detail` names the service. Nothing changed. Enabling a workflow needs
+        one to the service of its trigger, to check what the trigger watches (`blockedBy` of the workflow says
+        the same); listing the repositories of GitHub needs one to GitHub.
       content:
         application/problem+json:
           schema:
@@ -787,8 +836,9 @@ components:
             $ref: "#/components/schemas/Problem"
     ServiceUnavailable:
       description: >-
-        The service of the trigger did not answer the check in time, or failed, or refused the user's token
-        (`code` is `service.unavailable`). Nothing changed; trying again later may succeed.
+        The service did not answer in time, or failed, or answered what the server could not use (`code` is
+        `service.unavailable`). For a workflow, it was checking what the trigger watches and nothing changed.
+        Trying again later may succeed.
       content:
         application/problem+json:
           schema:
@@ -1244,9 +1294,41 @@ components:
             `connection.refresh_refused`: the user revoked the access, or it ended at the provider.
             `connection.expired`: the access expired and the provider allows no renewal.
             `connection.scopes_reduced`: the provider now grants less than the user first allowed.
+            `connection.token_refused`: the provider refused an access token that had not expired, which the user
+            revoked.
         connectedAt:
           type: string
           format: date-time
+    GithubRepository:
+      type: object
+      description: A repository the GitHub App is installed on and the session's user can see.
+      required: [fullName, repositoryId, installationId]
+      properties:
+        fullName:
+          type: string
+          description: "`owner/name`, as GitHub spells it: what a GitHub node takes as its `repository` parameter."
+          example: EwanCz/Area
+        repositoryId:
+          type: integer
+          format: int64
+          description: The id of the repository at GitHub, which an enabled workflow watches.
+          example: 186853002
+        installationId:
+          type: integer
+          format: int64
+          description: The id of the installation of the GitHub App that gives access to the repository.
+          example: 42
+    GithubRepositoryPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GithubRepository"
+        total:
+          type: integer
+          description: How many repositories the first 100 installations give access to, on every page.
     Health:
       type: object
       required: [status]
