@@ -22,6 +22,7 @@ import (
 	"github.com/EwanCz/Area/back/cmd/api/internal/session"
 	"github.com/EwanCz/Area/back/internal/api"
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 	"github.com/EwanCz/Area/back/internal/runs"
 	"github.com/EwanCz/Area/back/internal/users"
@@ -50,6 +51,9 @@ type Server struct {
 	// and ReturnURL the address of the services screen of the web client.
 	OAuth2    map[string]*oauth2.Config
 	ReturnURL string
+	// HTTP is the shared client of every call to a third party
+	// (httpclient.New); nil gets httpclient.Default.
+	HTTP *http.Client
 }
 
 // The handlers of each group, named apart so that operations can embed them all.
@@ -82,11 +86,15 @@ type operations struct {
 // document: an unknown route or method, a body or a parameter it cannot read,
 // and the error a handler returns.
 func NewHandler(s *Server) http.Handler {
+	client := s.HTTP
+	if client == nil {
+		client = httpclient.Default()
+	}
 	mux := http.NewServeMux()
 	ops := operations{
 		connectionsHandler: connectionroutes.Handler{
 			Store: s.Connections, Revokers: s.Revokers,
-			Authorizer: connections.NewAuthorizer(s.Connections, s.OAuth2), ReturnURL: s.ReturnURL,
+			Authorizer: connections.NewAuthorizer(s.Connections, s.OAuth2, client), ReturnURL: s.ReturnURL,
 		},
 		runsHandler:     runroutes.Handler{Runs: s.Runs, Workflows: s.Workflows},
 		sessionsHandler: sessions.Handler{Store: s.Users},
@@ -96,7 +104,7 @@ func NewHandler(s *Server) http.Handler {
 			Store: s.Workflows, Nodes: s.Nodes, Connections: s.Connections, Runs: s.Runs,
 			// As the worker builds it: a refresh locks the row of its
 			// connection, so the two never refresh one token at once.
-			Tokens: connections.NewTokens(s.Connections, s.OAuth2).Token,
+			Tokens: connections.NewTokens(s.Connections, s.OAuth2, client).Token, HTTP: client,
 		},
 	}
 	strict := api.NewStrictHandlerWithOptions(ops, []api.StrictMiddlewareFunc{webhooks.WithHeader, session.Require(s.Users)}, api.StrictHTTPServerOptions{

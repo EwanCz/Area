@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +79,23 @@ func TestRegistryFindsAndListsTheNodes(t *testing.T) {
 	}
 	if got := r.ServiceNodes("nope"); len(got) != 0 {
 		t.Errorf("ServiceNodes(nope) = %v, want none", types(got))
+	}
+}
+
+// A node calls its service with the client of its input; without one it
+// would reach for http.DefaultClient, which has no limit.
+func TestRegistryRefusesAnInputWithoutTheSharedHTTPClient(t *testing.T) {
+	send := nodetest.Reaction("send")
+	r, err := node.NewRegistry([]node.Service{fakeService}, []node.Node{send})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Input(send, node.Values{}, nil, nil, nil); err == nil || !strings.Contains(err.Error(), `service "fake": no HTTP client`) {
+		t.Errorf("Input() without a client: error = %v, want one naming the service and the client", err)
+	}
+	client := &http.Client{}
+	if in, err := r.Input(send, node.Values{}, client, nil, nil); err != nil || in.HTTP != client {
+		t.Errorf("Input() with a client = %+v, %v; want the client handed to the node", in, err)
 	}
 }
 

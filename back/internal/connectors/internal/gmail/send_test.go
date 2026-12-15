@@ -288,22 +288,69 @@ func TestSendEmailKeepsABlockedConnectionVisible(t *testing.T) {
 	}
 }
 
-// The node sends through the client of its input, so the engine's timeout
-// bounds it.
-func TestSendEmailGivesUpAtTheTimeoutOfItsClient(t *testing.T) {
+// The node sends through the client of its input, so the limits of the process
+// bound it.
+func TestSendEmailGivesUpAtTheRequestLimitOfTheSharedClient(t *testing.T) {
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	defer slow.Close()
 	defer close(release)
 	in := input(node.Values{"to": "a@b.c", "subject": "Hi"})
-	in.HTTP = &http.Client{Timeout: 100 * time.Millisecond}
+	in.HTTP = nodetest.LimitedClient(100 * time.Millisecond)
 	// The context ends the test, not the node, if the node uses another client.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	start := time.Now()
 	_, err := SendEmail{endpoint: slow.URL}.Execute(ctx, in)
-	if err == nil || time.Since(start) > time.Second || strings.Contains(err.Error(), testToken) {
-		t.Errorf("Execute() = %v after %v; want an error without the token within the client's timeout", err, time.Since(start))
+	nodetest.WantNamedLimit(t, err, "gmail", 100*time.Millisecond, testToken)
+	if time.Since(start) > time.Second {
+		t.Errorf("gave up after %v, want about 100ms", time.Since(start))
+	}
+}
+
+func TestSendEmailGivesUpOnABodyThatNeverEnds(t *testing.T) {
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":`))
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer slow.Close()
+	defer close(release)
+	in := input(node.Values{"to": "a@b.c", "subject": "Hi"})
+	in.HTTP = nodetest.LimitedClient(100 * time.Millisecond)
+	_, err := SendEmail{endpoint: slow.URL}.Execute(t.Context(), in)
+	nodetest.WantNamedLimit(t, err, "gmail", 100*time.Millisecond, testToken)
+}
+
+// The limit is where an answer stops being accepted: one a quarter second
+// under it sends the email, one a quarter second over it fails the node.
+func TestSendEmailAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	for name, tt := range map[string]struct {
+		delay   time.Duration
+		wantErr bool
+	}{"just under": {limit - 250*time.Millisecond, false}, "just over": {limit + 250*time.Millisecond, true}} {
+		t.Run(name, func(t *testing.T) {
+			slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-time.After(tt.delay):
+					_, _ = w.Write([]byte(`{"id":"m1"}`))
+				case <-r.Context().Done():
+				}
+			}))
+			defer slow.Close()
+			in := input(node.Values{"to": "a@b.c", "subject": "Hi"})
+			in.HTTP = nodetest.LimitedClient(limit)
+			_, err := SendEmail{endpoint: slow.URL}.Execute(t.Context(), in)
+			if tt.wantErr {
+				nodetest.WantNamedLimit(t, err, "gmail", 500*time.Millisecond, testToken)
+			} else if err != nil {
+				t.Errorf("an answer after %s with a limit of %s: %v, want the email sent", tt.delay, limit, err)
+			}
+		})
 	}
 }
 

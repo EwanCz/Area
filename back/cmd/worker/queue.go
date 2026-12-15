@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/EwanCz/Area/back/internal/database"
-	"github.com/EwanCz/Area/back/internal/envdur"
+	"github.com/EwanCz/Area/back/internal/envvar"
 )
 
 const (
@@ -63,16 +63,13 @@ var defaultTimeouts = timeouts{job: defaultJobTimeout, rescueAfter: defaultRescu
 // must be positive, and WORKER_RESCUE_AFTER longer than WORKER_JOB_TIMEOUT:
 // equal is refused.
 func readTimeouts(getenv func(string) string) (timeouts, error) {
-	t := defaultTimeouts
-	for _, v := range []struct {
-		name string
-		to   *time.Duration
-	}{{"WORKER_JOB_TIMEOUT", &t.job}, {"WORKER_RESCUE_AFTER", &t.rescueAfter}} {
-		d, err := envdur.Read(getenv, v.name, *v.to)
-		if err != nil {
-			return timeouts{}, err
-		}
-		*v.to = d
+	var err error
+	var t timeouts
+	if t.job, err = envvar.Duration(getenv, "WORKER_JOB_TIMEOUT", defaultJobTimeout); err != nil {
+		return timeouts{}, err
+	}
+	if t.rescueAfter, err = envvar.Duration(getenv, "WORKER_RESCUE_AFTER", defaultRescueAfter); err != nil {
+		return timeouts{}, err
 	}
 	if t.rescueAfter <= t.job {
 		return timeouts{}, fmt.Errorf("WORKER_RESCUE_AFTER (%s) must be longer than WORKER_JOB_TIMEOUT (%s)", t.rescueAfter, t.job)

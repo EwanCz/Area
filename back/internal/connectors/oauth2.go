@@ -4,6 +4,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/endpoints"
 
+	"github.com/EwanCz/Area/back/internal/connectors/internal/discord"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/gmail"
 )
 
@@ -25,6 +26,8 @@ func OAuth2Configs(getenv func(string) string) map[string]*oauth2.Config {
 			RedirectURL: getenv(prefix + "_REDIRECT_URL"),
 		}
 	}
+	// The user picks the channel at Discord, which answers with a webhook.
+	add("discord", "DISCORD", oauth2.Endpoint{AuthURL: discord.AuthURL, TokenURL: discord.TokenURL}, discord.Scopes)
 	// A GitHub App asks for no scope: its permissions are set at GitHub.
 	add("github", "GITHUB", endpoints.GitHub, nil)
 	google := endpoints.Google

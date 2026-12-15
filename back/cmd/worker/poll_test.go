@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -26,9 +27,10 @@ const pollKey = "a@x.y/digest"
 
 // pollCall is what the trigger was given in one poll.
 type pollCall struct {
-	token string
-	watch node.Watch
-	since time.Time
+	token  string
+	watch  node.Watch
+	since  time.Time
+	client *http.Client
 }
 
 // polled is the trigger gmx.polled, a node.Poller: it records what each poll
@@ -50,7 +52,7 @@ func (p polled) Poll(ctx context.Context, in node.Input, w node.Watch, since tim
 	if err != nil {
 		return node.PollResult{}, err
 	}
-	*p.calls = append(*p.calls, pollCall{token, w, since})
+	*p.calls = append(*p.calls, pollCall{token, w, since, in.HTTP})
 	return p.answer(token)
 }
 
@@ -61,6 +63,7 @@ type pollFixture struct {
 	tokens map[uuid.UUID]string // of the service gmx; a user without one is blocked
 	calls  *[]pollCall
 	answer *func(token string) (node.PollResult, error)
+	client *http.Client // the shared client the worker was given
 }
 
 func newPollFixture(t *testing.T) pollFixture {
@@ -87,10 +90,11 @@ func newPollFixture(t *testing.T) pollFixture {
 	}
 	tokens := map[uuid.UUID]string{}
 	out := &maintest.SyncBuffer{}
+	client := &http.Client{}
 	return pollFixture{
-		db: db, logs: out, tokens: tokens, calls: calls, answer: answer,
+		db: db, logs: out, tokens: tokens, calls: calls, answer: answer, client: client,
 		worker: &pollWorker{
-			polls: pollStore, events: eventStore, workflows: workflows.NewStore(db), registry: reg, logger: slog.New(slog.NewTextHandler(out, nil)), budget: time.Minute,
+			polls: pollStore, events: eventStore, workflows: workflows.NewStore(db), registry: reg, http: client, logger: slog.New(slog.NewTextHandler(out, nil)), budget: time.Minute,
 			tokens: func(_ context.Context, user uuid.UUID, service string) (string, error) {
 				if token, ok := tokens[user]; ok && service == "gmx" {
 					return token, nil
@@ -200,6 +204,20 @@ func TestAPollStoresWhatItFoundOnceAndMovesTheCursorToItsStartLessFiveMinutes(t 
 	// requirement, not the constant the code reads).
 	if since := f.since(t); since.Before(before.Add(-5*time.Minute).Truncate(time.Microsecond)) || since.After(after.Add(-5*time.Minute)) {
 		t.Errorf("cursor = %v, want the start of the poll (between %v and %v) less 5 minutes", since, before, after)
+	}
+}
+
+func TestAPollCallsTheTriggerWithTheSharedHTTPClientOfTheWorker(t *testing.T) {
+	f := newPollFixture(t)
+	f.owner(t, "bob", "tok-bob")
+	*f.answer = func(string) (node.PollResult, error) { return found("m1"), nil }
+
+	if err := f.poll(t); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(*f.calls) != 1 || (*f.calls)[0].client != f.client {
+		t.Errorf("the trigger was polled with the client %p, want the client of the worker, %p", (*f.calls)[0].client, f.client)
 	}
 }
 

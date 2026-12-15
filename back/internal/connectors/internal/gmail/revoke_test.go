@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 func TestRevokeSendsTheTokenThatOutlivesTheOther(t *testing.T) {
@@ -26,7 +27,7 @@ func TestRevokeSendsTheTokenThatOutlivesTheOther(t *testing.T) {
 				method, token, query = r.Method, r.PostFormValue("token"), r.URL.RawQuery
 			}))
 			defer google.Close()
-			if err := (&Revoker{endpoint: google.URL}).Revoke(t.Context(), tt.connection); err != nil {
+			if err := (&Revoker{endpoint: google.URL, client: httpclient.New(httpclient.Defaults)}).Revoke(t.Context(), tt.connection); err != nil {
 				t.Fatal(err)
 			}
 			if method != http.MethodPost || token != tt.want {
@@ -42,7 +43,7 @@ func TestRevokeSendsTheTokenThatOutlivesTheOther(t *testing.T) {
 func TestRevokeFailsUnlessGoogleConfirms(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusServiceUnavailable} {
 		google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
-		err := (&Revoker{endpoint: google.URL}).Revoke(t.Context(), connections.Connection{AccessToken: "access-x"})
+		err := (&Revoker{endpoint: google.URL, client: httpclient.New(httpclient.Defaults)}).Revoke(t.Context(), connections.Connection{AccessToken: "access-x"})
 		google.Close()
 		if err == nil || strings.Contains(err.Error(), "access-x") {
 			t.Errorf("Google answering %d: err = %v, want an error without the token", status, err)
@@ -54,7 +55,7 @@ func TestRevokeFailsUnlessGoogleConfirms(t *testing.T) {
 func TestRevokeOfAnUnreachableGoogleFailsWithoutTheToken(t *testing.T) {
 	google := httptest.NewServer(http.NotFoundHandler())
 	google.Close()
-	err := (&Revoker{endpoint: google.URL}).Revoke(t.Context(), connections.Connection{AccessToken: "access-x"})
+	err := (&Revoker{endpoint: google.URL, client: httpclient.New(httpclient.Defaults)}).Revoke(t.Context(), connections.Connection{AccessToken: "access-x"})
 	if err == nil || strings.Contains(err.Error(), "access-x") {
 		t.Errorf("err = %v, want an error without the token", err)
 	}

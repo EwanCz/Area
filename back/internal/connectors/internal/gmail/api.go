@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -42,16 +43,16 @@ func accessToken(ctx context.Context, in node.Input) (string, error) {
 // bytes. Gmail answering anything but 200 is an *apiError. Every error is free
 // of the token, which travels in a header and never in the url, where a
 // *url.Error would hold it.
-func call(client *http.Client, token string, req *http.Request) ([]byte, error) {
+func call(ctx context.Context, client *http.Client, token string, req *http.Request) ([]byte, error) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gmail: %w", err)
+		return nil, fmt.Errorf("gmail: %w", httpclient.Explain(ctx, client, err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
-		return nil, fmt.Errorf("gmail: reading its answer: %w", err)
+		return nil, fmt.Errorf("gmail: reading its answer: %w", httpclient.Explain(ctx, client, err))
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, &apiError{status: res.StatusCode, reason: reason(answer)}

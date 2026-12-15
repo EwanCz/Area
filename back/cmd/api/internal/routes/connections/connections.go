@@ -64,10 +64,13 @@ func (h Handler) FinishConnection(ctx context.Context, req api.FinishConnectionR
 		return nil, err
 	}
 	caller := session.Caller(ctx).ID
-	err = h.Authorizer.Finish(ctx, caller, req.Service, connections.Callback{
+	replaced, err := h.Authorizer.Finish(ctx, caller, req.Service, connections.Callback{
 		State: text(req.Params.State), Code: text(req.Params.Code), Error: text(req.Params.Error),
 	})
 	query := url.Values{"service": {req.Service}}
+	if replaced != nil {
+		h.discard(ctx, *replaced) // the new connection is saved: nothing the old one held is used any more
+	}
 	if err != nil {
 		query.Set("error", resultCode(err))
 		slog.WarnContext(ctx, "service not connected", "service", req.Service, "user", caller, "err", err)
@@ -129,10 +132,26 @@ func (h Handler) revoke(ctx context.Context, c connections.Connection) {
 		slog.InfoContext(ctx, "token not revoked: no revocation is configured", "service", c.Service, "user", c.UserID)
 		return
 	}
+	h.call(ctx, c, "token not revoked", revoker.Revoke)
+}
+
+// discard frees at the provider of c what c left there, once a new connection
+// to the same service replaced it. Only a revoker that can do it without
+// ending the grant of the new connection is asked to. A failure is only
+// logged.
+func (h Handler) discard(ctx context.Context, c connections.Connection) {
+	if discarder, ok := h.Revokers[c.Service].(connections.Discarder); ok {
+		h.call(ctx, c, "replaced connection not discarded", discarder.Discard)
+	}
+}
+
+// call runs end for c with a time limit, and logs failure when it fails. The
+// client having gone does not stop it.
+func (h Handler) call(ctx context.Context, c connections.Connection, failure string, end func(context.Context, connections.Connection) error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
-	if err := revoker.Revoke(ctx, c); err != nil {
-		slog.WarnContext(ctx, "token not revoked", "service", c.Service, "user", c.UserID, "err", err)
+	if err := end(ctx, c); err != nil {
+		slog.WarnContext(ctx, failure, "service", c.Service, "user", c.UserID, "err", err)
 	}
 }
 

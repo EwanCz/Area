@@ -11,6 +11,12 @@ x-back: &back
 x-database-env: &database-env
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
 
+# The limits of every call to a third party, in the api and the worker. Empty:
+# the defaults, 5s and 15s (README, Setup).
+x-http-limits: &http-limits
+  HTTP_CONNECT_TIMEOUT: ${HTTP_CONNECT_TIMEOUT:-}
+  HTTP_REQUEST_TIMEOUT: ${HTTP_REQUEST_TIMEOUT:-}
+
 services:
   # Applies the migrations, then exits. The back end starts only when it
   # succeeded, so a failed migration never leaves a server on a half-migrated schema.
@@ -30,7 +36,7 @@ services:
     build: ./back
     command: ["api"]
     environment:
-      <<: *database-env
+      <<: [*database-env, *http-limits]
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY in .env, see .env.example}
       API_ADDR: ":8080"
       REQUIRE_ACCOUNT_CONFIRMATION: ${REQUIRE_ACCOUNT_CONFIRMATION:-false}
@@ -41,6 +47,9 @@ services:
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
       GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
       GMAIL_REDIRECT_URL: ${GMAIL_REDIRECT_URL:-http://localhost:${API_PORT:-8080}/api/connections/gmail/callback}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      DISCORD_REDIRECT_URL: ${DISCORD_REDIRECT_URL:-http://localhost:${API_PORT:-8080}/api/connections/discord/callback}
       CONNECTIONS_RETURN_URL: ${CONNECTIONS_RETURN_URL:-http://localhost:${WEB_PORT:-5173}/services}
     depends_on:
       migrate:
@@ -60,12 +69,14 @@ services:
     <<: *back
     command: ["worker"]
     environment:
-      <<: *database-env
+      <<: [*database-env, *http-limits]
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY in .env, see .env.example}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
       GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
       # Empty: the worker's defaults, 5m and 6m (README, Setup).
       WORKER_JOB_TIMEOUT: ${WORKER_JOB_TIMEOUT:-}
       WORKER_RESCUE_AFTER: ${WORKER_RESCUE_AFTER:-}

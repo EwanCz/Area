@@ -1,4 +1,4 @@
-h1:KDI9w54KcezFxcskT2HDOSC1OH3fAwkgsH7dZX0ZM/s=
+h1:USQWvDpMs8eOOHfujswTBoIRtbZ2+v/+PF1ApTIej+c=
 20261207132126_create_workflows.sql h1:Poyaf5nlxpO5act388W3VFbuPyqhuqUl7++2QuCipq0=
 20261207133705_river.sql h1:szyxe+thlFDLpgEZqhPhgBlz32vtAoUnwd8kDh3wCkA=
 20261207133706_river_pending.sql h1:p+Hx3FxaF70P9D1HO2dvehFlAMZLZHPy1PK+yuHb/q0=
@@ -11,3 +11,4 @@ h1:KDI9w54KcezFxcskT2HDOSC1OH3fAwkgsH7dZX0ZM/s=
 20261213120000_add_steps_to_runs.sql h1:azkjGbE6LEiLLcZGjz8J+TZpqhOKZZLcoe47rW2Ikb8=
 20261214131317_record_what_workflows_watch.sql h1:wb1Tz04QUuuP0bMHPPZOHUMn/lX+xCYvUTo0pGo9hUg=
 20261214160000_create_poll_cursors.sql h1:y2Gqc7q0W0zTrHYb+WYMac191KcrF8LJN4ITFDUCeEA=
+20261215002850_add_webhook_to_connections.sql h1:wiHa0ItKAJC7AHRtMk+7lJIcQOWml5icGvsjRAFJxG4=

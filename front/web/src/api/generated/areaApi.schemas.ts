@@ -396,6 +396,12 @@ export interface AboutParam {
   secret: boolean;
   /** What the user should put in it. */
   description: string;
+  /**
+     * The only values the parameter accepts, for a parameter of type `string`; absent for free text. The builder offers them as a choice. A workflow whose value is not one of them, a `{{ }}` reference included, is refused at save time.
+     * @minItems 1
+     * @items.minLength 1
+     */
+  options?: string[];
 }
 
 /**

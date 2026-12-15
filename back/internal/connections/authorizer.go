@@ -4,15 +4,20 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm/clause"
+
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 const (
@@ -35,7 +40,14 @@ var (
 	// ErrScopesMissing is returned when the user allowed only a part of what
 	// the service asks for.
 	ErrScopesMissing = errors.New("scopes missing")
+	// ErrWebhookMissing is returned when the provider created no usable
+	// webhook although the scope asked for one.
+	ErrWebhookMissing = errors.New("webhook missing")
 )
+
+// scopeWebhook is the scope that makes the provider create a webhook with the
+// consent and send it in the token response (Discord's webhook.incoming).
+const scopeWebhook = "webhook.incoming"
 
 // authorization is a connection a user started, as stored in the table
 // authorizations.
@@ -56,15 +68,18 @@ type Callback struct {
 // Authorizer connects users to services, with the OAuth2 authorization code
 // flow and PKCE.
 type Authorizer struct {
-	store           *Store
-	configs         map[string]*oauth2.Config // by service id
-	exchangeTimeout time.Duration
+	store   *Store
+	configs map[string]*oauth2.Config // by service id
+	// provider calls the token endpoint of a provider, as Tokens does.
+	provider *http.Client
 }
 
 // NewAuthorizer returns an Authorizer that saves the connections in store. It
-// connects the services of configs that have a redirect URL.
-func NewAuthorizer(store *Store, configs map[string]*oauth2.Config) *Authorizer {
-	a := &Authorizer{store: store, configs: map[string]*oauth2.Config{}, exchangeTimeout: defaultProviderTimeout}
+// connects the services of configs that have a redirect URL, and exchanges
+// their codes by calling the provider with client, the shared client of the
+// process (httpclient.New).
+func NewAuthorizer(store *Store, configs map[string]*oauth2.Config, client *http.Client) *Authorizer {
+	a := &Authorizer{store: store, configs: map[string]*oauth2.Config{}, provider: httpclient.NoRedirect(client)}
 	for service, config := range configs {
 		if config.RedirectURL != "" {
 			a.configs[service] = config
@@ -125,13 +140,14 @@ func (a *Authorizer) Start(ctx context.Context, userID uuid.UUID, service string
 }
 
 // Finish saves the connection of the user userID to service that its provider
-// sent back as got, in place of the one they had. userID must come from the
-// session of the request: a user who followed the address another one got from
-// Start must not give that other one their account.
-func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service string, got Callback) error {
+// sent back as got, in place of the one they had, which it returns (see
+// Store.Save). userID must come from the session of the request: a user who
+// followed the address another one got from Start must not give that other
+// one their account.
+func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service string, got Callback) (replaced *Connection, err error) {
 	config, ok := a.configs[service]
 	if !ok {
-		return ErrNotConnectable
+		return nil, ErrNotConnectable
 	}
 	// A code works once: a browser that leaves must not lose its tokens.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishBudget)
@@ -140,18 +156,17 @@ func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service strin
 	verifier, err := a.take(ctx, userID, service, got.State)
 	switch {
 	case err != nil:
-		return err
+		return nil, err
 	case got.Error == "access_denied":
-		return ErrConsentRefused
+		return nil, ErrConsentRefused
 	case got.Error != "" || got.Code == "":
-		return fmt.Errorf("connecting %s: the provider sent no code and the error %.64q", service, got.Error)
+		return nil, fmt.Errorf("connecting %s: the provider sent no code and the error %.64q", service, got.Error)
 	}
 
-	callCtx, cancelCall := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, ProviderClient), a.exchangeTimeout)
-	defer cancelCall()
+	callCtx := context.WithValue(ctx, oauth2.HTTPClient, a.provider)
 	token, err := config.Exchange(callCtx, got.Code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return providerError("connecting "+service, err)
+		return nil, providerError("connecting "+service, httpclient.Explain(ctx, a.provider, err))
 	}
 	c := Connection{UserID: userID, Service: service, AccessToken: token.AccessToken}
 	if token.RefreshToken != "" {
@@ -163,9 +178,30 @@ func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service strin
 	asked := strings.Join(config.Scopes, " ")
 	c.Scopes = grantedScopes(token, asked)
 	if !includesScopes(c.Scopes, asked) {
-		return ErrScopesMissing
+		return nil, ErrScopesMissing
+	}
+	if slices.Contains(config.Scopes, scopeWebhook) {
+		webhook, ok := webhookOf(token)
+		if !ok {
+			return nil, ErrWebhookMissing
+		}
+		c.Webhook = &webhook
 	}
 	return a.store.Save(ctx, c)
+}
+
+// webhookOf returns the webhook object of the token response as JSON, when it
+// holds the id and the token of a webhook.
+func webhookOf(token *oauth2.Token) (string, bool) {
+	object, _ := token.Extra("webhook").(map[string]any)
+	if id, _ := object["id"].(string); id == "" {
+		return "", false
+	}
+	if secret, _ := object["token"].(string); secret == "" {
+		return "", false
+	}
+	encoded, err := json.Marshal(object)
+	return string(encoded), err == nil
 }
 
 // take deletes the authorization of state, which must be live and started by

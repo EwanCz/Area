@@ -282,7 +282,7 @@ func (t EmailReceived) get(ctx context.Context, in node.Input, path string, quer
 	if err != nil {
 		return fmt.Errorf("gmail: %w", err)
 	}
-	answer, err := call(in.HTTP, token, req)
+	answer, err := call(ctx, in.HTTP, token, req)
 	if err != nil {
 		return err
 	}

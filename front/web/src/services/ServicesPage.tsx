@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { Navigate, useSearchParams } from 'react-router'
 import { useGetAbout } from '../api/generated/about/about'
-import { deleteConnection, startConnection, useListConnections } from '../api/generated/connections/connections'
+import { deleteConnection, useListConnections } from '../api/generated/connections/connections'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { LoadState } from '../components/LoadState'
 import { together } from '../lib/together'
-import { connectErrorKey } from './codes'
-import { leaveFor } from './leaveFor'
+import { forgetDraft, returnPathFor } from '../workflows/builder/savedDraft'
+import { connectionOf, useConnect } from './connect'
+import { ProviderFailure } from './ProviderFailure'
+import { providerReturn } from './providerReturn'
 import { ServiceCard } from './ServiceCard'
 
 /** The services the server offers, which the user connects and disconnects. */
@@ -16,33 +18,22 @@ export function ServicesPage() {
   const about = useGetAbout<unknown>()
   const connections = useListConnections<unknown>()
   const [params, setParams] = useSearchParams()
-  const [starting, setStarting] = useState(false)
-  const [failure, setFailure] = useState<unknown>()
+  const { starting, failure, connect: start, forgetFailure } = useConnect()
   const [disconnected, setDisconnected] = useState<string>()
-
-  // Going back from the provider may show this page as it was left.
-  useEffect(() => {
-    const shown = () => setStarting(false)
-    window.addEventListener('pageshow', shown)
-    return () => window.removeEventListener('pageshow', shown)
-  }, [])
 
   // What the last action said no longer holds once the user acts again.
   const forget = () => {
-    setFailure(undefined)
+    forgetFailure()
     setDisconnected(undefined)
     setParams({}, { replace: true })
   }
 
+  // A connection started here comes back here, whatever draft the builder
+  // kept for an attempt the user left.
   const connect = async (service: string) => {
     forget()
-    setStarting(true)
-    try {
-      leaveFor((await startConnection({ service })).authorizationUrl)
-    } catch (error) {
-      setFailure(error)
-      setStarting(false)
-    }
+    forgetDraft()
+    await start(service)
   }
 
   const disconnect = async (service: string, name: string) => {
@@ -54,19 +45,21 @@ export function ServicesPage() {
     })
   }
 
+  // Back from a connection the builder started: the user returns to it, with
+  // what the provider answered.
+  const builder = returnPathFor(params.get('service'))
+  if (builder !== undefined) {
+    return <Navigate to={`${builder}?${params.toString()}`} replace />
+  }
+
   // A service that needs no account has nothing to connect.
   const services = about.data?.services.filter((s) => s.auth === 'oauth2')
-  const connectionOf = (id: string) => connections.data?.items.find((c) => c.service === id)
-
-  // The address is the provider's callback's, or anyone's: it names a service
-  // only if the server lists it, and says "connected" only if it is.
-  const returned = services?.find((s) => s.id === params.get('service'))
-  const error = params.get('error')
+  const back = providerReturn(params, services, connections.data?.items)
   let news = ''
   if (disconnected !== undefined) {
     news = t('services.disconnected', { name: disconnected })
-  } else if (returned !== undefined && error === null && connectionOf(returned.id)?.status === 'connected') {
-    news = t('services.connected', { name: returned.name })
+  } else if (back.connected !== undefined) {
+    news = t('services.connected', { name: back.connected })
   }
 
   const loaded = together(about, connections)
@@ -79,11 +72,7 @@ export function ServicesPage() {
         {/* Always there, so that a screen reader announces what appears in it. */}
         <output className="block text-sm empty:sr-only">{news}</output>
         <ErrorMessage error={failure} />
-        {returned !== undefined && error !== null && (
-          <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-            {t('services.notConnected', { name: returned.name })} {t(connectErrorKey(error))}
-          </p>
-        )}
+        <ProviderFailure failed={back.failed} />
         {services !== undefined && loaded.data !== undefined ? (
           services.length === 0 ? (
             <p className="text-sm">{t('services.empty')}</p>
@@ -93,7 +82,7 @@ export function ServicesPage() {
                 <ServiceCard
                   key={service.id}
                   service={service}
-                  connection={connectionOf(service.id)}
+                  connection={connectionOf(connections.data?.items, service.id)}
                   starting={starting}
                   connect={() => void connect(service.id)}
                   disconnect={() => disconnect(service.id, service.name)}

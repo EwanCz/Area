@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -41,6 +42,8 @@ type pollWorker struct {
 	registry  *node.Registry
 	// tokens serves the token of a workflow's owner to the trigger.
 	tokens engine.TokenSource
+	// http is the shared client of every call to a third party.
+	http   *http.Client
 	logger *slog.Logger
 	// budget bounds the reading of a poll (pollBudget).
 	budget time.Duration
@@ -123,7 +126,7 @@ func (w *pollWorker) pollOne(ctx context.Context, owners []workflows.Watched, ke
 			log.Warn("workflow skipped: its trigger is not one that is polled", "workflow_id", owner.ID, "type", owner.Definition.Trigger.Type)
 			continue
 		}
-		in, err := triggerInput(w.registry, w.tokens, trigger, owner.Workflow, log)
+		in, err := triggerInput(w.registry, w.tokens, w.http, trigger, owner.Workflow, log)
 		if err != nil {
 			return node.PollResult{}, workflows.Watched{}, false, fmt.Errorf("building the input of workflow %s: %w", owner.ID, err)
 		}

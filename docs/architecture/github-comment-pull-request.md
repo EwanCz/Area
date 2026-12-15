@@ -18,7 +18,7 @@ The worker executes recorded `run-workflow` jobs through `Engine.Run` (`back/cmd
 
 One request, `POST https://api.github.com/repos/<owner>/<name>/issues/<number>/comments`, with the body `{"body": "<text>"}`, the user's token as `Authorization: Bearer`, `Accept: application/vnd.github+json` and `X-GitHub-Api-Version: 2022-11-28`. The text goes in the body only, never in the address; the token never appears in an error. Every pull request is an issue for GitHub, so this endpoint is the one that comments on a pull request; it takes an issue number too, and the reaction does not tell them apart. It does not ask for the state of the pull request first: GitHub's documentation lists no refusal for a closed one, so a pull request closed in the meantime still gets its comment (not yet checked live).
 
-The call has its own timeout, `callTimeout` (10 s), whatever HTTP client the engine gives the node. Only `201` with an `html_url` counts as posted.
+The call is bounded by the limits of the shared HTTP client the engine gives the node (5 s to connect, 15 s for the whole call by default, [calls to third parties](overview.md#calls-to-third-parties)); past one, the node fails with `github: commenting on <owner>/<name>#<number>: no complete answer within 15s (HTTP_REQUEST_TIMEOUT)`. Only `201` with an `html_url` counts as posted.
 
 ## When it fails
 
@@ -42,6 +42,6 @@ The reaction never retries, and GitHub's endpoint takes no idempotency key ([ADR
 
 From `back/`:
 
-- `go test -count=1 -v -run Comment ./internal/connectors/internal/github/` runs the reaction against a fake GitHub API: the request above with its headers and body, `comment_url` equal to the fake's `html_url`, one request only, each failure of the table with its text and without the token, a fake that never answers given up after a shortened `callTimeout`, no request when the token fails, the values refused and accepted, and a run through `engine.Run` that publishes `comment_url` or fails with the reason. Every test passes (`ok`).
+- `go test -count=1 -v -run Comment ./internal/connectors/internal/github/` runs the reaction against a fake GitHub API: the request above with its headers and body, `comment_url` equal to the fake's `html_url`, one request only, each failure of the table with its text and without the token, a fake that never answers, one whose body never ends, and one answering just under and just over the limit, given up on or accepted by the limit of a shortened client (`TestCommentGivesUpAfterTheRequestLimitOfTheSharedClient`, `TestCommentGivesUpOnABodyThatNeverEnds`, `TestCommentAcceptsAnAnswerJustUnderTheLimitAndRefusesOneJustOver`), no request when the token fails, the values refused and accepted, and a run through `engine.Run` that publishes `comment_url` or fails with the reason. Every test passes (`ok`).
 - `go test -count=1 -v -run TestAWorkflowCommentsOnTheOpenedPullRequest ./internal/connectors/` checks that the registry holds the reaction with its three required parameters and the key `comment_url`, and that the MVP wiring above is saved while `EwanCz/..` is refused.
 - With the stack running, `curl -s localhost:8080/api/about.json` lists `github.comment_pull_request` under `github`, with `"kind": "reaction"`, the parameters `repository` (string), `number` (number) and `text` (string), all required, and the key `comment_url`.

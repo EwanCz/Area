@@ -10,8 +10,12 @@
       "title": "Page introuvable"
     },
     "builder": {
-      "title": "Éditeur de workflow",
-      "unavailable": "Créer et modifier un workflow n'est pas encore disponible."
+      "title": "Éditeur de workflow"
+    },
+    "routeError": {
+      "title": "Cette page n'a pas pu s'afficher.",
+      "body": "Une nouvelle version de l'application ou le réseau peut en être la cause. Rechargez la page pour réessayer.",
+      "reload": "Recharger la page"
     }
   },
   "errors": {
@@ -199,9 +203,10 @@
       "missing": "Bloqué : {{service}} n'est pas connecté.",
       "broken": "Bloqué : la connexion à {{service}} ne fonctionne plus."
     },
-    "when": "Quand : {{trigger}}",
+    "when": "Quand : <en>{{trigger}}</en>",
     "edit": "Modifier",
-    "notFound": "Workflow introuvable"
+    "notFound": "Workflow introuvable",
+    "new": "Nouveau workflow"
   },
   "runs": {
     "title": "Exécutions",
@@ -215,13 +220,13 @@
     },
     "summary": {
       "queued": "Pas encore exécutée",
-      "failedAt": "Échouée à « {{node}} »",
+      "failedAt": "Échouée à « <en>{{node}}</en> »",
       "stoppedBefore": "Échouée avant son premier nœud",
       "stopped": "Interrompue en cours de route"
     },
     "pending": "Ses nœuds s'affichent ici une fois l'exécution terminée.",
-    "stoppedBefore": "Aucun nœud n'a été exécuté : {{error}}",
-    "stopped": "L'exécution s'est arrêtée en cours de route : {{error}}",
+    "stoppedBefore": "Aucun nœud n'a été exécuté : <en>{{error}}</en>",
+    "stopped": "L'exécution s'est arrêtée en cours de route : <en>{{error}}</en>",
     "branch": {
       "then": "alors",
       "else": "sinon"
@@ -230,10 +235,75 @@
       "succeeded": "Réussi",
       "chose": "Réussi · a pris la branche « {{branch}} »",
       "failed": "Échoué",
-      "failedWith": "Échoué : {{error}}",
+      "failedWith": "Échoué : <en>{{error}}</en>",
       "notTaken": "Non exécuté : sur la branche non prise",
       "notRun": "Non exécuté : l'exécution s'est arrêtée avant"
     },
     "params": "Paramètres reçus"
+  },
+  "builder": {
+    "back": "Workflows",
+    "name": "Nom",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "needsTrigger": "Choisissez d'abord un déclencheur.",
+    "canvas": "Étapes du workflow",
+    "chooseTrigger": "Choisir un déclencheur",
+    "addStep": "Ajouter une étape",
+    "addReaction": "Ajouter une réaction",
+    "addReaction_then": "Ajouter une réaction si vrai",
+    "addReaction_else": "Ajouter une réaction sinon",
+    "insertHere": "Ajouter une étape ici",
+    "insertHere_then": "Ajouter une étape ici, si vrai",
+    "insertHere_else": "Ajouter une étape ici, sinon",
+    "condition": {
+      "onlyOne": "Un workflow a une condition au plus.",
+      "atEnd": "La condition se place après la dernière réaction."
+    },
+    "kind": {
+      "action": "Déclencheur",
+      "reaction": "Réaction",
+      "reaction_then": "Réaction si vrai",
+      "reaction_else": "Réaction sinon",
+      "condition": "Condition"
+    },
+    "then": "Si vrai",
+    "else": "Sinon",
+    "remove": "Supprimer {{name}}",
+    "removeStep": "Supprimer cette étape",
+    "unknownNode": "Le serveur ne propose plus ce nœud : supprimez-le.",
+    "panel": "Paramètres de l'étape",
+    "nothingSelected": "Choisissez une étape pour remplir ses paramètres.",
+    "required": "requis",
+    "optional": "facultatif",
+    "choose": "Choisir…",
+    "insertValue": "Insérer une valeur",
+    "insertValueOf": "Insérer une valeur dans {{name}}",
+    "noValue": "Aucune étape avant celle-ci ne publie de valeur.",
+    "notConnected": "{{name}} n'est pas connecté. Le workflow peut être enregistré, mais il ne s'exécutera pas tant que {{name}} n'est pas connecté.",
+    "keptDraft": "Votre brouillon est gardé pendant la connexion.",
+    "keptWithoutSecrets": "Les valeurs secrètes ne sont pas gardées : saisissez-les de nouveau à votre retour.",
+    "errors": {
+      "workflow": "Le serveur refuse le workflow.",
+      "name": "Le serveur refuse ce nom :",
+      "step": "Le serveur refuse cette étape :",
+      "field": "Le serveur refuse ce paramètre :",
+      "count_one": "{{count}} erreur",
+      "count_other": "{{count}} erreurs",
+      "summary_one": "Le serveur refuse le workflow : {{count}} erreur est signalée là où elle s'applique.",
+      "summary_other": "Le serveur refuse le workflow : {{count}} erreurs sont signalées là où elles s'appliquent."
+    },
+    "flow": {
+      "nodeDescription": "Chaque étape est un groupe de boutons : Tab passe de l'une à la suivante.",
+      "edgeDescription": "Un lien entre deux étapes.",
+      "controls": "Commandes du canvas",
+      "zoomIn": "Zoomer",
+      "zoomOut": "Dézoomer",
+      "fitView": "Afficher tout le workflow",
+      "interactive": "Verrouiller le canvas",
+      "minimap": "Vue d'ensemble du canvas",
+      "handle": "Point de liaison",
+      "moved": "Déplacé en x {{x}}, y {{y}}"
+    }
   }
 }

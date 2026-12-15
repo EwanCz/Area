@@ -19,6 +19,7 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
+	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 const redirectURL = "http://localhost:8080/api/connections/github/callback"
@@ -27,11 +28,17 @@ const redirectURL = "http://localhost:8080/api/connections/github/callback"
 // write, and has gmail without a redirect URL.
 func (p *provider) authorizer(t *testing.T, db *gorm.DB) *connections.Authorizer {
 	t.Helper()
+	return p.authorizerCalling(t, db, httpclient.New(httpclient.Defaults))
+}
+
+// authorizerCalling is authorizer with the shared client client.
+func (p *provider) authorizerCalling(t *testing.T, db *gorm.DB, client *http.Client) *connections.Authorizer {
+	t.Helper()
 	github := &oauth2.Config{
 		ClientID: "id", ClientSecret: "client-secret", RedirectURL: redirectURL, Scopes: []string{"read", "write"},
 		Endpoint: oauth2.Endpoint{AuthURL: "https://provider.example/authorize?prompt=consent", TokenURL: p.url, AuthStyle: oauth2.AuthStyleInParams},
 	}
-	return connections.NewAuthorizer(dbtest.Connections(t, db), map[string]*oauth2.Config{"github": github, "gmail": {ClientID: "id"}})
+	return connections.NewAuthorizer(dbtest.Connections(t, db), map[string]*oauth2.Config{"github": github, "gmail": {ClientID: "id"}}, client)
 }
 
 // start starts a connection of user to github, and returns the query of the
@@ -51,7 +58,8 @@ func start(t *testing.T, a *connections.Authorizer, user uuid.UUID) url.Values {
 
 func finish(t *testing.T, a *connections.Authorizer, user uuid.UUID, state string) error {
 	t.Helper()
-	return a.Finish(t.Context(), user, "github", connections.Callback{State: state, Code: "the-code"})
+	_, err := a.Finish(t.Context(), user, "github", connections.Callback{State: state, Code: "the-code"})
+	return err
 }
 
 // exchanged is an answer of the provider that grants both scopes.
@@ -264,17 +272,17 @@ func TestACallbackThatCannotConnectKeepsWhatTheUserHad(t *testing.T) {
 		{"no token", connections.Callback{Code: "the-code"}, answers(200, `{}`), nil, 1},
 		{"redirected elsewhere", connections.Callback{Code: "the-code"}, http.RedirectHandler("/elsewhere", http.StatusTemporaryRedirect).ServeHTTP, nil, 1},
 		{"hangs", connections.Callback{Code: "the-code"}, func(_ http.ResponseWriter, r *http.Request) { _ = r.ParseForm(); <-r.Context().Done() }, nil, 1},
+		{"body never ends", connections.Callback{Code: "the-code"}, endlessBody, nil, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, db, bob, _ := newStore(t)
 			connectExpiring(t, db, bob, time.Hour, "refresh-old", "")
 			p := newProvider(t, tt.answer)
-			a := p.authorizer(t, db)
-			a.SetExchangeTimeout(300 * time.Millisecond)
+			a := p.authorizerCalling(t, db, httpclient.New(httpclient.Limits{Connect: time.Second, Request: 300 * time.Millisecond}))
 			tt.got.State = start(t, a, bob).Get("state")
 			begin := time.Now()
-			err := a.Finish(t.Context(), bob, "github", tt.got)
+			_, err := a.Finish(t.Context(), bob, "github", tt.got)
 			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
 				t.Fatalf("Finish() = %v, want an error, %v", err, tt.want)
 			}
@@ -282,7 +290,10 @@ func TestACallbackThatCannotConnectKeepsWhatTheUserHad(t *testing.T) {
 				t.Errorf("Finish() = %v, want a fault of the provider", err)
 			}
 			if took := time.Since(begin); took > 5*time.Second {
-				t.Errorf("gave up after %s, want the timeout of 300 ms", took)
+				t.Errorf("gave up after %s, want the limit of 300 ms", took)
+			}
+			if limited := tt.name == "hangs" || tt.name == "body never ends"; limited != strings.Contains(err.Error(), "no complete answer within 300ms (HTTP_REQUEST_TIMEOUT)") {
+				t.Errorf("error %q: naming the request limit is %v, want %v", err, !limited, limited)
 			}
 			for _, secret := range []string{"secret-new", "client-secret", "the-code"} {
 				if strings.Contains(err.Error(), secret) {
@@ -307,7 +318,7 @@ func TestTheErrorOfACallbackIsCut(t *testing.T) {
 	t.Parallel()
 	_, db, bob, _ := newStore(t)
 	a := newProvider(t, answers(200, exchanged)).authorizer(t, db)
-	err := a.Finish(t.Context(), bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Error: strings.Repeat("\n", 10000)})
+	_, err := a.Finish(t.Context(), bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Error: strings.Repeat("\n", 10000)})
 	if err == nil || len(err.Error()) > 300 || strings.Contains(err.Error(), "\n") {
 		t.Errorf("error of %d bytes, want one quoted line of 300 at most", len(err.Error()))
 	}
@@ -322,7 +333,7 @@ func TestAServiceWithoutARedirectURLCannotBeConnected(t *testing.T) {
 	}
 	for _, service := range []string{"gmail", "nope", ""} {
 		_, startErr := a.Start(t.Context(), bob, service)
-		finishErr := a.Finish(t.Context(), bob, service, connections.Callback{State: "x", Code: "x"})
+		_, finishErr := a.Finish(t.Context(), bob, service, connections.Callback{State: "x", Code: "x"})
 		if a.Connectable(service) || !errors.Is(startErr, connections.ErrNotConnectable) || !errors.Is(finishErr, connections.ErrNotConnectable) {
 			t.Errorf("%q: Start() = %v, Finish() = %v, want ErrNotConnectable", service, startErr, finishErr)
 		}
@@ -339,7 +350,7 @@ func TestAConnectionIsSavedEvenWhenTheBrowserLeaves(t *testing.T) {
 		answers(200, exchanged)(w, r)
 	})
 	a := p.authorizer(t, db)
-	if err := a.Finish(ctx, bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Code: "the-code"}); err != nil {
+	if _, err := a.Finish(ctx, bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Code: "the-code"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := stored(t, db, bob); c.AccessToken != "access-new" {

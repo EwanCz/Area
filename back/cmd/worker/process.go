@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 
@@ -37,6 +38,9 @@ type processWorker struct {
 	// tokens serves the token of a workflow's owner to the trigger's
 	// node.Rechecker.
 	tokens engine.TokenSource
+	// http is the shared client of every call to a third party
+	// (httpclient.New), the one the engine hands the nodes too.
+	http   *http.Client
 	logger *slog.Logger
 }
 
@@ -132,7 +136,7 @@ func (w *processWorker) Work(ctx context.Context, job *river.Job[events.ProcessA
 func (w *processWorker) recheck(ctx context.Context, trigger node.Node, rechecker node.Rechecker, wf workflows.Workflow, e events.Event, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, recheckBudget)
 	defer cancel()
-	in, err := triggerInput(w.registry, w.tokens, trigger, wf, log)
+	in, err := triggerInput(w.registry, w.tokens, w.http, trigger, wf, log)
 	if err != nil {
 		return err
 	}
@@ -140,10 +144,11 @@ func (w *processWorker) recheck(ctx context.Context, trigger node.Node, rechecke
 }
 
 // triggerInput returns what the trigger of wf is called with: its parameters,
-// and the token of wf's owner for the service, read when the node asks for it.
-func triggerInput(registry *node.Registry, tokens engine.TokenSource, trigger node.Node, wf workflows.Workflow, log *slog.Logger) (node.Input, error) {
+// the shared client of the calls to third parties, and the token of wf's owner
+// for the service, read when the node asks for it.
+func triggerInput(registry *node.Registry, tokens engine.TokenSource, client *http.Client, trigger node.Node, wf workflows.Workflow, log *slog.Logger) (node.Input, error) {
 	userID := wf.UserID
-	return registry.Input(trigger, wf.Definition.Trigger.Params, nil, log, func(ctx context.Context, service string) (string, error) {
+	return registry.Input(trigger, wf.Definition.Trigger.Params, client, log, func(ctx context.Context, service string) (string, error) {
 		return tokens(ctx, userID, service)
 	})
 }

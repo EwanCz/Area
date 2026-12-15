@@ -133,7 +133,7 @@ func liveSend(t *testing.T, in node.Input, account, subject, date string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call(in.HTTP, token, req); err != nil {
+	if _, err := call(context.Background(), in.HTTP, token, req); err != nil {
 		t.Fatalf("sending %q: %v", subject, err)
 	}
 }

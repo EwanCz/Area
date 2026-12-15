@@ -5,6 +5,7 @@ package connectors
 
 import (
 	"github.com/EwanCz/Area/back/internal/connectors/core"
+	"github.com/EwanCz/Area/back/internal/connectors/internal/discord"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/github"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/gmail"
 	"github.com/EwanCz/Area/back/internal/node"
@@ -12,7 +13,7 @@ import (
 
 // services and nodes are listed by hand, never discovered at run time.
 var (
-	services = []node.Service{core.Service, github.Service, gmail.Service}
+	services = []node.Service{core.Service, discord.Service, github.Service, gmail.Service}
 	nodes    = []node.Node{core.Condition{}, github.PullRequestOpened{}, github.CommentPullRequest{}, gmail.NewSendEmail(), gmail.NewEmailReceived()}
 )
 

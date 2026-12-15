@@ -40,6 +40,9 @@ type Handler struct {
 	// connections.Tokens does: the trigger of a workflow being enabled checks
 	// what it watches with it.
 	Tokens func(ctx context.Context, userID uuid.UUID, service string) (string, error)
+	// HTTP is the shared client of every call to a third party
+	// (httpclient.New): the trigger's node calls its service with it.
+	HTTP *http.Client
 }
 
 func (h Handler) ListWorkflows(ctx context.Context, req api.ListWorkflowsRequestObject) (api.ListWorkflowsResponseObject, error) {
@@ -190,7 +193,7 @@ func (h Handler) source(ctx context.Context, trigger workflows.Step) (*workflows
 		return nil, nil
 	}
 	var tokenErr error // the token is read before the service is called
-	in, err := h.Nodes.Input(n, trigger.Params, nil, slog.Default(), func(ctx context.Context, service string) (string, error) {
+	in, err := h.Nodes.Input(n, trigger.Params, h.HTTP, slog.Default(), func(ctx context.Context, service string) (string, error) {
 		token, err := h.Tokens(ctx, session.Caller(ctx).ID, service)
 		tokenErr = err
 		return token, err

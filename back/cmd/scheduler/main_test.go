@@ -11,7 +11,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/polls"
 )
 
-// The rules of a duration variable are those of envdur; here, the name and the default.
+// The rules of a duration variable are those of envvar.Duration; here, the name and the default.
 func TestReadPollPeriod(t *testing.T) {
 	t.Parallel()
 	get := func(value string) func(string) string {

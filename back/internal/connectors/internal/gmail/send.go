@@ -125,7 +125,7 @@ func (s SendEmail) Execute(ctx context.Context, in node.Input) (node.Values, err
 		return nil, fmt.Errorf("gmail: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	answer, err := call(in.HTTP, token, req)
+	answer, err := call(ctx, in.HTTP, token, req)
 	if err != nil {
 		return nil, err
 	}

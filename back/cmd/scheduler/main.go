@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/EwanCz/Area/back/internal/database"
-	"github.com/EwanCz/Area/back/internal/envdur"
+	"github.com/EwanCz/Area/back/internal/envvar"
 	"github.com/EwanCz/Area/back/internal/polls"
 )
 
@@ -25,7 +25,7 @@ const defaultPollPeriod = 60 * time.Second
 // readPollPeriod reads POLL_PERIOD with getenv, as a Go duration ("60s",
 // "2m"); unset, it is defaultPollPeriod. It must be positive.
 func readPollPeriod(getenv func(string) string) (time.Duration, error) {
-	return envdur.Read(getenv, "POLL_PERIOD", defaultPollPeriod)
+	return envvar.Duration(getenv, "POLL_PERIOD", defaultPollPeriod)
 }
 
 // queuer is what a tick needs of polls.Store.

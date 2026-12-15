@@ -28,7 +28,7 @@ func connect(t *testing.T, db *gorm.DB, user uuid.UUID, services ...string) {
 	t.Helper()
 	for _, service := range services {
 		c := connections.Connection{UserID: user, Service: service, AccessToken: "access-" + service}
-		if err := dbtest.Connections(t, db).Save(t.Context(), c); err != nil {
+		if _, err := dbtest.Connections(t, db).Save(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
