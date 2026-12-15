@@ -153,3 +153,72 @@ func TestGetAnswersErrNotFoundForAnEventNotStored(t *testing.T) {
 		t.Fatalf("Get of an event not stored = %v, want ErrNotFound", err)
 	}
 }
+
+func TestSaveAllStoresEveryNewEventAndRunsAfterInTheSameTransaction(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	if _, err := store.Save(t.Context(), delivery("42", "known")); err != nil {
+		t.Fatal(err)
+	}
+	ranAfter := false
+	list := []*events.Event{delivery("42", "known"), delivery("42", "new-1"), delivery("42", "new-2")}
+
+	created, err := store.SaveAll(t.Context(), list, func(tx *gorm.DB) error {
+		ranAfter = true
+		// The new events are already there for the step that moves a cursor.
+		if n := dbtest.Count(t, tx, "SELECT count(*) FROM events"); n != 3 {
+			t.Errorf("events seen by after = %d, want 3 (one known, two new)", n)
+		}
+		return nil
+	})
+	if err != nil || created != 2 || !ranAfter {
+		t.Fatalf("SaveAll = %d, %v (after ran: %v), want 2 new events and after run", created, err, ranAfter)
+	}
+	if rows, jobs := counts(t, db); rows != 3 || jobs != 3 {
+		t.Errorf("events and jobs = %d and %d, want 3 and 3: the known event queues nothing again", rows, jobs)
+	}
+}
+
+func TestSaveAllOfNothingStillRunsAfter(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	ranAfter := false
+	created, err := store.SaveAll(t.Context(), nil, func(*gorm.DB) error { ranAfter = true; return nil })
+	if err != nil || created != 0 || !ranAfter {
+		t.Errorf("SaveAll of no event = %d, %v (after ran: %v), want 0, nil and after run: a poll that found nothing still moves its cursor", created, err, ranAfter)
+	}
+}
+
+func TestSaveAllWritesNothingWhenAfterFails(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	failure := errors.New("the cursor could not be moved")
+
+	_, err := store.SaveAll(t.Context(), []*events.Event{delivery("42", "a"), delivery("42", "b")}, func(*gorm.DB) error { return failure })
+	if !errors.Is(err, failure) {
+		t.Fatalf("SaveAll error = %v, want it to wrap %v", err, failure)
+	}
+	if rows, jobs := counts(t, db); rows != 0 || jobs != 0 {
+		t.Errorf("events and jobs after a failed after = %d and %d, want none: the cursor must not move past events that were not stored", rows, jobs)
+	}
+}
+
+// Two searches of one user can match one email: each search is its own key, the
+// subscription of its events, so the same message id is one event under each.
+func TestTheSameMessageUnderTwoKeysIsTwoEvents(t *testing.T) {
+	t.Parallel()
+	store, db := newStore(t)
+	list := []*events.Event{delivery("a@x.y/search-1", "message-7"), delivery("a@x.y/search-2", "message-7")}
+
+	created, err := store.SaveAll(t.Context(), list, nil)
+	if err != nil || created != 2 {
+		t.Fatalf("SaveAll = %d, %v, want 2 events: one per key", created, err)
+	}
+	if rows, jobs := counts(t, db); rows != 2 || jobs != 2 {
+		t.Errorf("events and jobs = %d and %d, want 2 and 2", rows, jobs)
+	}
+	// The same message polled again under either key stores nothing more.
+	if created, err := store.SaveAll(t.Context(), list, nil); err != nil || created != 0 {
+		t.Errorf("SaveAll of the same two = %d, %v, want 0 new", created, err)
+	}
+}

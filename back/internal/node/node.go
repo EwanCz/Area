@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Kind says where a node may sit in a workflow.
@@ -189,4 +190,44 @@ type Watcher interface {
 type Rechecker interface {
 	Watcher
 	Recheck(ctx context.Context, in Input, w Watch) error
+}
+
+// ErrWatchChanged is wrapped by the error of Poll when what the user's token
+// reaches is no longer what the workflow recorded when it was enabled (for a
+// mailbox, another account): the poll must stop rather than start the
+// workflow on what the user never chose to watch. It never holds a token.
+var ErrWatchChanged = errors.New("the user's account is not the one recorded")
+
+// Occurrence is one thing a poll found: the id the service gives it, which
+// identifies the event (an event is stored once per id, so a poll that reads
+// the same thing twice starts nothing twice), and the values of the trigger's
+// keys.
+type Occurrence struct {
+	ID   string
+	Data Values
+}
+
+// PollResult is what one poll found.
+type PollResult struct {
+	Occurrences []Occurrence
+	// Complete is false when the poll stopped at its bound with more to read.
+	// The caller must then keep its cursor where it was: the service gives no
+	// order a caller could resume from, so what was not read cannot be told
+	// from what was.
+	Complete bool
+}
+
+// Poller is implemented by a trigger whose service sends no webhook: its
+// events are found by asking the service. It is a Watcher, since what is
+// polled is what an enabled workflow recorded as watched.
+//
+// Poll returns what happened after since, for the workflow trigger whose
+// parameters are in.Params and whose Watch is w (the one recorded when it was
+// enabled). It returns an error wrapping ErrWatchChanged when the token no
+// longer reaches what w says. Reading the same thing in two polls is harmless
+// (an overlap of two windows is expected): the caller stores each occurrence
+// once by its id. Its errors never hold a token.
+type Poller interface {
+	Watcher
+	Poll(ctx context.Context, in Input, w Watch, since time.Time) (PollResult, error)
 }
