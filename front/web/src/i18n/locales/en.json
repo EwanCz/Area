@@ -168,6 +168,7 @@
       "refresh_refused": "You removed AREA's access, or it ended at the provider. Reconnect to run your workflows again.",
       "expired": "AREA's access has expired. Reconnect to run your workflows again.",
       "scopes_reduced": "AREA lost some of the permissions it needs. Reconnect and allow them all to run your workflows again.",
+      "token_refused": "The service refused AREA's access, which you probably removed there. Reconnect to run your workflows again.",
       "other": "The connection stopped working. Reconnect to run your workflows again."
     },
     "connectError": {
@@ -281,6 +282,17 @@
     "insertValueOf": "Insert a value in {{name}}",
     "noValue": "No step before this one publishes a value.",
     "notConnected": "{{name}} is not connected. The workflow can be saved, but it will not run until {{name}} is connected.",
+    "repositories": {
+      "pick": "Pick a repository",
+      "count": "Your repositories ({{shown}} of {{total}})",
+      "loading": "Loading your repositories…",
+      "loadingMore": "Loading more…",
+      "more": "Show more",
+      "none": "No repository found. Install the GitHub App of this server on the repositories you want to use, on GitHub, then open this list again. You can type owner/name meanwhile.",
+      "failed": "Your repositories could not be loaded. Type owner/name instead, or try again.",
+      "notConnected": "GitHub is not connected any more. Reconnect it above, or type owner/name.",
+      "retry": "Try again"
+    },
     "keptDraft": "Your draft is kept while you connect.",
     "keptWithoutSecrets": "Secret values are not kept: type them again when you come back.",
     "errors": {

@@ -17,7 +17,7 @@ var pullRequestOpenedDefinition = node.Definition{
 	Name:        "A pull request is opened",
 	Description: "Starts when a pull request is opened in the repository, a draft included.",
 	Params: []node.Param{
-		{Name: paramRepository, Type: node.TypeString, Required: true, Description: "The repository, as owner/name."},
+		repositoryParam,
 	},
 	Keys:      []string{"author", "base_branch", "draft", "number", "repository", "title", "url"},
 	Detection: node.DetectionWebhook,

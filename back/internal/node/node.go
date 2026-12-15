@@ -74,6 +74,11 @@ type Param struct {
 	// Options lists the only values a string parameter accepts, offered as a
 	// choice in the builder; nil for free text. A reference is not one of them.
 	Options []string
+	// Picker names what the builder offers to fill a string parameter besides
+	// typing it, a value of the `picker` of back/openapi.yaml; empty for
+	// nothing. It is a help to the user only: Validate and CheckParams accept
+	// the same values with or without it.
+	Picker string
 }
 
 // Detection says how a trigger learns that its event happened.
@@ -167,6 +172,11 @@ type Watch struct {
 // a private resource's existence is not revealed. The error also wraps a
 // FieldError naming the parameter.
 var ErrNotWatchable = errors.New("the user cannot watch this")
+
+// ErrTokenRefused is wrapped by an error of a node's service when it refuses
+// the access token of the user, which had not expired: the user revoked it. The
+// error never holds the token. Connecting the service again is what helps.
+var ErrTokenRefused = errors.New("the service refused the token of the user")
 
 // Watcher is implemented by a trigger whose events come from a place its user
 // must be allowed to see. Watch is called when a workflow is enabled, never
