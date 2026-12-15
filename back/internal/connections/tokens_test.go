@@ -439,3 +439,62 @@ func TestTheBudgetOfARefreshFollowsTheRequestLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestARefusedTokenMarksItsConnectionBroken(t *testing.T) {
+	t.Parallel()
+	store, db, bob, eve := newStore(t)
+	connect(t, db, bob, "github", "gmail")
+	connect(t, db, eve, "github")
+	tokens := newProvider(t, answers(200, newTokens)).tokens(t, db)
+
+	if err := tokens.Refused(t.Context(), bob, "github", "access-github"); err != nil {
+		t.Fatal(err)
+	}
+	if got := text(stored(t, db, bob).BrokenReason); got != "connection.token_refused" {
+		t.Errorf("broken reason = %s, want connection.token_refused", got)
+	}
+	if err := store.Ready(t.Context(), bob, []string{"github"}); !errors.Is(err, connections.ErrBlocked) {
+		t.Errorf("Ready() = %v, want blocked", err)
+	}
+	// Neither another service of bob nor the same service of another user.
+	if err := store.Ready(t.Context(), bob, []string{"gmail"}); err != nil {
+		t.Errorf("Ready(gmail) = %v, want nil: only github refused the token", err)
+	}
+	if err := store.Ready(t.Context(), eve, []string{"github"}); err != nil {
+		t.Errorf("Ready() of another user = %v, want nil", err)
+	}
+}
+
+// A token read before the user connected again must not break the new connection.
+func TestARefusedTokenThatNoLongerIsTheStoredOneBreaksNothing(t *testing.T) {
+	t.Parallel()
+	store, db, bob, _ := newStore(t)
+	connect(t, db, bob, "github")
+	tokens := newProvider(t, answers(200, newTokens)).tokens(t, db)
+
+	if err := tokens.Refused(t.Context(), bob, "github", "access-from-before-connecting-again"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ready(t.Context(), bob, []string{"github"}); err != nil {
+		t.Errorf("Ready() = %v, want nil: the stored token was not the refused one", err)
+	}
+}
+
+func TestARefusedTokenOfAMissingOrBrokenConnectionIsNotAnError(t *testing.T) {
+	t.Parallel()
+	_, db, bob, eve := newStore(t)
+	connectExpiring(t, db, eve, -time.Hour, "", "") // breaks as connection.expired when asked for a token
+	tokens := newProvider(t, answers(200, newTokens)).tokens(t, db)
+	if _, err := tokens.Token(t.Context(), eve, "github"); !errors.Is(err, connections.ErrBlocked) {
+		t.Fatalf("Token() = %v, want blocked", err)
+	}
+
+	for name, user := range map[string]uuid.UUID{"missing": bob, "already broken": eve} {
+		if err := tokens.Refused(t.Context(), user, "github", "access-old"); err != nil {
+			t.Errorf("%s: Refused() = %v, want nil", name, err)
+		}
+	}
+	if got := text(stored(t, db, eve).BrokenReason); got != "connection.expired" {
+		t.Errorf("broken reason = %s, want connection.expired kept: the first reason is the one the user is shown", got)
+	}
+}

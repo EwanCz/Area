@@ -1,4 +1,4 @@
-import { useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import type { AboutParam, AboutService, ProblemField, WorkflowStep } from '../../api/generated/areaApi.schemas'
@@ -20,6 +20,7 @@ import { withoutParams } from './draft'
 import { useFocusAfterChoice } from './focus'
 import { textOf, valueOf } from './params'
 import { Refusal } from './Refusal'
+import { pickers } from './pickers'
 import { forgetDraft, keepDraft } from './savedDraft'
 import { reference, sourcesOf, type Source } from './scope'
 
@@ -63,10 +64,23 @@ function InsertValue({ name, sources, insert }: { name: string; sources: Source[
 /** One parameter of a step, as the server declares it. */
 function ParamField({ step, param, sources, refused }: { step: WorkflowStep; param: AboutParam; sources: Source[]; refused: ProblemField[] }) {
   const { t } = useTranslation()
-  const { dispatch } = useBuilder()
+  const { dispatch, catalog, connections } = useBuilder()
+  // What the server declares to help fill the parameter, if this client knows it. It reads
+  // with the user's connection to the service of the node, so only a working one offers it.
+  const service = catalog.nodeOf(step.type)?.service.id
+  const offer = param.picker === undefined ? undefined : pickers.get(param.picker)
+  const picks = offer !== undefined && service !== undefined && connectionOf(connections, service)?.status === 'connected'
   // The text as typed: "4." stays "4." while the draft already holds 4.
   const [text, setText] = useState(() => textOf(step.params?.[param.name]))
   const input = useRef<HTMLInputElement>(null)
+  // The picker leaves when its connection stops working, and the focus with it.
+  const hadPicker = useRef(picks)
+  useEffect(() => {
+    if (hadPicker.current && !picks && document.activeElement === document.body) {
+      input.current?.focus()
+    }
+    hadPicker.current = picks
+  }, [picks])
 
   const change = (next: string) => {
     setText(next)
@@ -117,6 +131,15 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
     }
   }
 
+  /** Writes the value chosen over the field; returns how to put the cursor after it, once the menu has closed. */
+  const pick = (value: string) => {
+    change(value)
+    return () => {
+      input.current?.focus()
+      input.current?.setSelectionRange(value.length, value.length)
+    }
+  }
+
   return (
     <FormField
       ref={input as Ref<HTMLInputElement>}
@@ -127,7 +150,10 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
       value={text}
       onChange={(event) => change(event.target.value)}
     >
-      <InsertValue name={param.name} sources={sources} insert={insert} />
+      <div className="flex flex-wrap gap-2">
+        <InsertValue name={param.name} sources={sources} insert={insert} />
+        {picks && offer(pick)}
+      </div>
     </FormField>
   )
 }
