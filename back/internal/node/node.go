@@ -167,6 +167,11 @@ type Watch struct {
 // FieldError naming the parameter.
 var ErrNotWatchable = errors.New("the user cannot watch this")
 
+// ErrTokenRefused is wrapped by an error of a node's service when it refuses
+// the access token of the user, which had not expired: the user revoked it. The
+// error never holds the token. Connecting the service again is what helps.
+var ErrTokenRefused = errors.New("the service refused the token of the user")
+
 // Watcher is implemented by a trigger whose events come from a place its user
 // must be allowed to see. Watch is called when a workflow is enabled, never
 // when it is saved: unlike Validate, it calls the service, with in.Token. Its
