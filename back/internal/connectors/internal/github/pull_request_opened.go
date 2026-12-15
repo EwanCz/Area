@@ -35,6 +35,16 @@ func (PullRequestOpened) Validate(params node.Values) []node.FieldError {
 	return validateRepositoryTrigger(pullRequestOpenedDefinition, params)
 }
 
+// Watch and Recheck check the repository the trigger names, see watchRepository
+// and recheckRepository.
+func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch, error) {
+	return watchRepository(ctx, in, t.baseURL)
+}
+
+func (t PullRequestOpened) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
+	return recheckRepository(ctx, in, t.baseURL, w)
+}
+
 // Execute fails: the engine takes a trigger's keys from its event and never
 // executes a trigger.
 func (PullRequestOpened) Execute(context.Context, node.Input) (node.Values, error) {

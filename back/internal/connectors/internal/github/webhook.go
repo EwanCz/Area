@@ -84,10 +84,14 @@ func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, err
 	case "":
 		return webhook.Delivery{}, errors.New("X-GitHub-Event is missing")
 	case "pull_request":
+		return parsePullRequest(body)
 	default:
 		return webhook.Delivery{}, webhook.ErrIgnored
 	}
+}
 
+// parsePullRequest reads the body of a pull_request event.
+func parsePullRequest(body []byte) (webhook.Delivery, error) {
 	var e pullRequestEvent
 	if err := json.Unmarshal(body, &e); err != nil {
 		return webhook.Delivery{}, fmt.Errorf("reading the pull_request payload: %w", err)
