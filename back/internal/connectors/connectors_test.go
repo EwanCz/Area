@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -142,6 +143,14 @@ func TestRegistryHoldsTheTriggerOfAnOpenedPullRequest(t *testing.T) {
 // publishes. The registry of this build gets the reaction of the tests, whose
 // one parameter takes any text, so every key is tried in it.
 func TestAWorkflowReferencesTheKeysOfAnOpenedPullRequest(t *testing.T) {
+	savesOnlyTheKeysOf(t, "github.pull_request_opened", openedKeys, "body")
+}
+
+// savesOnlyTheKeysOf checks that a workflow with the trigger is saved when it
+// references each of keys, and refused on its step when it references one of
+// foreign, a key of no such trigger.
+func savesOnlyTheKeysOf(t *testing.T, trigger string, keys []string, foreign ...string) {
+	t.Helper()
 	fake := node.Service{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}
 	r, err := node.NewRegistry(append(slices.Clone(services), fake), append(slices.Clone(nodes), nodetest.Reaction("send")))
 	if err != nil {
@@ -149,21 +158,58 @@ func TestAWorkflowReferencesTheKeysOfAnOpenedPullRequest(t *testing.T) {
 	}
 	definition := func(to string) workflows.Definition {
 		return workflows.Definition{
-			Trigger: workflows.Step{ID: "trigger", Type: "github.pull_request_opened", Params: map[string]any{"repository": "EwanCz/Area"}},
+			Trigger: workflows.Step{ID: "trigger", Type: trigger, Params: map[string]any{"repository": "EwanCz/Area"}},
 			Reactions: []workflows.Step{
 				{ID: "node_1", Type: "fake.send", Params: map[string]any{"to": to}},
 			},
 		}
 	}
-	for _, key := range openedKeys {
+	for _, key := range keys {
 		if problems := workflows.Validate(definition("{{ trigger."+key+" }}"), r); problems != nil {
 			t.Errorf("{{ trigger.%s }}: problems = %v, want none", key, problems)
 		}
 	}
-	problems := workflows.Validate(definition("{{ trigger.body }}"), r)
-	if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "to" {
-		t.Fatalf("{{ trigger.body }}: problems = %v, want one on node_1.to", problems)
+	for _, key := range foreign {
+		problems := workflows.Validate(definition("{{ trigger."+key+" }}"), r)
+		if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "to" {
+			t.Errorf("{{ trigger.%s }}: problems = %v, want one on node_1.to", key, problems)
+		}
 	}
+}
+
+// issueKeys are the keys the issue asks the trigger of an opened issue to
+// publish, with repository added for the reactions after it.
+var issueKeys = []string{"author", "labels", "number", "repository", "title", "url"}
+
+// What about.json shows the clients for the trigger of an opened issue.
+func TestRegistryHoldsTheTriggerOfAnOpenedIssue(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("github.issue_opened")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Service() != "github" || d.Kind != node.KindAction || d.Detection != node.DetectionWebhook {
+		t.Errorf("service %q, kind %q, detection %q; want github, action, webhook", d.Service(), d.Kind, d.Detection)
+	}
+	if len(d.Params) != 1 || d.Params[0].Name != "repository" || d.Params[0].Type != node.TypeString || !d.Params[0].Required {
+		t.Errorf("params = %+v, want only a required string repository", d.Params)
+	}
+	if got := slices.Sorted(slices.Values(d.Keys)); !slices.Equal(got, issueKeys) {
+		t.Errorf("keys = %v, want %v", got, issueKeys)
+	}
+	if _, ok := n.(node.Rechecker); !ok {
+		t.Error("the trigger does not check again the repository an enabled workflow watches")
+	}
+}
+
+// A workflow is saved only when its references name keys the trigger
+// publishes: the keys of a pull request, or of no trigger, are refused.
+func TestAWorkflowReferencesTheKeysOfAnOpenedIssue(t *testing.T) {
+	savesOnlyTheKeysOf(t, "github.issue_opened", issueKeys, "body", "base_branch", "draft")
 }
 
 // What about.json shows the clients for the reaction of the MVP workflow, and
@@ -204,6 +250,58 @@ func TestAWorkflowCommentsOnTheOpenedPullRequest(t *testing.T) {
 	problems := workflows.Validate(definition("EwanCz/.."), r)
 	if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "repository" {
 		t.Errorf("EwanCz/..: problems = %v, want one on node_1.repository", problems)
+	}
+}
+
+// What about.json shows the clients for the reaction that creates an issue, and
+// how a workflow wires it to the trigger of an opened issue.
+func TestAWorkflowCreatesAnIssueFromAnOpenedIssue(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("github.create_issue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	var params []string
+	for _, p := range d.Params {
+		params = append(params, fmt.Sprintf("%s %s %v", p.Name, p.Type, p.Required))
+	}
+	want := []string{"repository string true", "title string true", "body string false"}
+	if d.Service() != "github" || d.Kind != node.KindReaction || !slices.Equal(params, want) {
+		t.Errorf("service %q, kind %q, params %v; want a github reaction with the params %v", d.Service(), d.Kind, params, want)
+	}
+	if got := slices.Sorted(slices.Values(d.Keys)); !slices.Equal(got, []string{"number", "url"}) {
+		t.Errorf("keys = %v, want [number url]", got)
+	}
+
+	definition := func(title string, body any) workflows.Definition {
+		return workflows.Definition{
+			Trigger: workflows.Step{ID: "trigger", Type: "github.issue_opened", Params: map[string]any{"repository": "EwanCz/Area"}},
+			Reactions: []workflows.Step{{ID: "node_1", Type: "github.create_issue", Params: map[string]any{
+				"repository": "{{ trigger.repository }}", "title": title, "body": body,
+			}}},
+		}
+	}
+	if problems := workflows.Validate(definition("Follow-up of #{{ trigger.number }}: {{ trigger.title }}", "{{ trigger.url }} ({{ trigger.labels }}) by {{ trigger.author }}"), r); problems != nil {
+		t.Errorf("problems = %v, want none", problems)
+	}
+	if problems := workflows.Validate(definition("{{ trigger.title }}", nil), r); problems != nil {
+		t.Errorf("without a body: problems = %v, want none", problems)
+	}
+	for name, def := range map[string]workflows.Definition{
+		"an undeclared key":   definition("{{ trigger.body }}", "x"),
+		"an empty title":      definition("  ", "x"),
+		"a title of 257":      definition(strings.Repeat("a", 257), "x"),
+		"a body of 65537":     definition("x", strings.Repeat("a", 65537)),
+		"a number as a title": definition("x", 3.0),
+	} {
+		problems := workflows.Validate(def, r)
+		if len(problems) != 1 || problems[0].Step != "node_1" {
+			t.Errorf("%s: problems = %v, want one on node_1", name, problems)
+		}
 	}
 }
 

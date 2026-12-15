@@ -49,8 +49,8 @@ func (e *APIError) Error() string {
 }
 
 // cause says what the status usually means for a user of AREA. A 403 is never
-// read as a bad token: it is a missing permission or a locked conversation far
-// more often.
+// read as a bad token: it is a missing permission or a refused action (a locked
+// conversation, for example) far more often.
 func (e *APIError) cause() string {
 	switch {
 	case e.RateLimited:
@@ -58,9 +58,11 @@ func (e *APIError) cause() string {
 	case e.Status == http.StatusUnauthorized:
 		return "the token of the user was refused: reconnect GitHub"
 	case e.Status == http.StatusForbidden:
-		return "the GitHub App lacks a permission on the repository, or the conversation is locked"
+		return "the GitHub App lacks a permission on the repository, or GitHub refuses this action there (a locked conversation, for example)"
 	case e.Status == http.StatusNotFound:
 		return "not found, or the GitHub App is not installed on the repository"
+	case e.Status == http.StatusGone:
+		return "gone: the repository has its issues disabled, or the issue was deleted"
 	}
 	return ""
 }
