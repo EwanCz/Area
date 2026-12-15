@@ -2,10 +2,8 @@
 package revocation
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 
 	"github.com/EwanCz/Area/back/internal/httpclient"
@@ -20,11 +18,7 @@ import (
 func Send(client *http.Client, req *http.Request, want ...int) error {
 	res, err := client.Do(req)
 	if err != nil {
-		var failed *url.Error
-		if errors.As(err, &failed) {
-			err = failed.Err
-		}
-		return httpclient.Explain(req.Context(), client, err)
+		return httpclient.Explain(req.Context(), client, httpclient.WithoutAddress(err))
 	}
 	_ = res.Body.Close()
 	if !slices.Contains(want, res.StatusCode) {

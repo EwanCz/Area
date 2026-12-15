@@ -46,7 +46,8 @@ Discord is connected with the scope `webhook.incoming` (`back/internal/connector
 - **One connection, one channel.** To post in another channel, the user connects again and picks it; the first webhook is then deleted at Discord (`DELETE /webhooks/{id}/{token}`), since each consent creates a new one and the old would keep accepting posts.
 - **Disconnecting deletes the webhook** and revokes the tokens (`POST /oauth2/token/revoke`), each even when the other fails. A webhook Discord does not know any more counts as deleted.
 - **The access token lives 7 days, and nothing depends on it.** The webhook does not expire, and no node asks for the access token, so a connection is never marked **Not working** when it expires. A node that asked for it would get it refreshed.
-- **Not yet done: the posting of a message,** and the check of a real consent: no Discord application was registered for these tests, so the answers of Discord are simulated from its documentation, and whether its token endpoint accepts the PKCE challenge for this scope is not tried.
+- **The webhook reaches the reaction as `Input.Webhook`**, not as the token: [`discord.post_message`](discord-post-message.md) posts through it.
+- **Not yet done: the check of a real consent:** no Discord application was registered for these tests, so the answers of Discord are simulated from its documentation, and whether its token endpoint accepts the PKCE challenge for this scope is not tried.
 - **A webhook that Discord created but the product could not save** (the database failing after the exchange) is not deleted: it stays in the channel's settings until someone removes it there.
 
 ## The addresses
