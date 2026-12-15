@@ -14,7 +14,7 @@ This page describes the code on `main` on 2026-12-14. Where a part is not built 
 | **Database** (PostgreSQL 16, service `db`) | users, sessions, workflows, connections (tokens encrypted, [ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)), events, runs, and River's jobs | — | built; migrations applied by the `migrate` service before the back end starts ([ADR 0004](../decisions/0004-apply-the-migrations-once-before-the-back-end-starts.md)) |
 | **Queue** (River, inside the database) | a job written in the same transaction as the event or run it serves | no second store: there is no queue service to run | jobs are written, and the worker consumes them |
 | **Web client** (`front/web`) | the screens, the workflow builder | no business rule: the API decides, the client shows | built in part (sign-up, login, services, the workflows and their runs, the builder); served by the `web` service (nginx), which sends `/api` to the API; in development, `npm run dev` does the same through Vite's proxy |
-| **Mobile client** (`front/mobile`) | listing, enabling and monitoring workflows | the builder (web only) | not started |
+| **Mobile client** (`front/mobile`) | listing, enabling and monitoring workflows | the builder (web only) | not started; [the design](mobile-client.md) is written |
 | **Entry point** | Compose publishes the web client on `127.0.0.1:${WEB_PORT:-5173}` and the API on `127.0.0.1:${API_PORT:-8080}` | no TLS, no route other than `/api` sent to the API (`front/web/nginx.conf`) | built: the browser uses the web client's address, and nginx sends `/api` to the API |
 
 ## Containers
