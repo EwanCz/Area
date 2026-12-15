@@ -103,9 +103,9 @@ func (p *provider) discordAuthorizer(t *testing.T, db *gorm.DB) *connections.Aut
 	return connections.NewAuthorizer(dbtest.Connections(t, db), map[string]*oauth2.Config{"discord": discord}, httpclient.New(httpclient.Defaults))
 }
 
-// connectDiscord starts and finishes a connection of user, whose provider
-// answered as p does.
-func connectDiscord(t *testing.T, a *connections.Authorizer, user uuid.UUID, got connections.Callback) (*connections.Connection, error) {
+// startDiscord starts a connection of user and returns the state the provider
+// will send back.
+func startDiscord(t *testing.T, a *connections.Authorizer, user uuid.UUID) string {
 	t.Helper()
 	address, err := a.Start(t.Context(), user, "discord")
 	if err != nil {
@@ -115,8 +115,16 @@ func connectDiscord(t *testing.T, a *connections.Authorizer, user uuid.UUID, got
 	if err != nil {
 		t.Fatal(err)
 	}
+	return u.Query().Get("state")
+}
+
+// connectDiscord starts and finishes a connection of user, whose provider
+// answered as p does; got has the state of the connection unless it has one.
+func connectDiscord(t *testing.T, a *connections.Authorizer, user uuid.UUID, got connections.Callback) (*connections.Connection, error) {
+	t.Helper()
+	state := startDiscord(t, a, user)
 	if got.State == "" {
-		got.State = u.Query().Get("state")
+		got.State = state
 	}
 	return a.Finish(t.Context(), user, "discord", got)
 }
@@ -178,12 +186,7 @@ func TestDiscordKeepsTheGenericRefusals(t *testing.T) {
 	if _, err := connectDiscord(t, a, bob, connections.Callback{State: "forged", Code: "the-code"}); !errors.Is(err, connections.ErrStateInvalid) {
 		t.Errorf("a forged state: Finish() = %v, want %v", err, connections.ErrStateInvalid)
 	}
-	address, err := a.Start(t.Context(), bob, "discord")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, _ := url.Parse(address)
-	state := u.Query().Get("state")
+	state := startDiscord(t, a, bob)
 	if _, err := a.Finish(t.Context(), bob, "discord", connections.Callback{State: state, Code: "the-code"}); err != nil {
 		t.Fatal(err)
 	}
