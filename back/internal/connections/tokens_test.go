@@ -89,7 +89,7 @@ func connectExpiring(t *testing.T, db *gorm.DB, user uuid.UUID, left time.Durati
 	if refresh != "" {
 		c.RefreshToken = &refresh
 	}
-	if err := dbtest.Connections(t, db).Save(t.Context(), c); err != nil {
+	if _, err := dbtest.Connections(t, db).Save(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
 }

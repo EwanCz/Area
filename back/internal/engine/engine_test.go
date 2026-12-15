@@ -434,7 +434,7 @@ func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
 	store := dbtest.Connections(t, db)
 	connect := func() {
 		t.Helper()
-		if err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}); err != nil {
+		if _, err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -465,7 +465,7 @@ func TestAReactionGetsARefreshedTokenUntilTheUserRevokesIt(t *testing.T) {
 	user := dbtest.User(t, db, "bob")
 	store := dbtest.Connections(t, db)
 	refresh, expired := "refresh-old", time.Now().Add(-time.Hour)
-	if err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "access-old", RefreshToken: &refresh, ExpiresAt: &expired}); err != nil {
+	if _, err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "access-old", RefreshToken: &refresh, ExpiresAt: &expired}); err != nil {
 		t.Fatal(err)
 	}
 	revoked := false

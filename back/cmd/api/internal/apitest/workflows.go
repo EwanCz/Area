@@ -89,7 +89,7 @@ func (s *WorkflowsServer) Connect(name, service string) {
 	}
 	refresh := "refresh-secret"
 	c := connections.Connection{UserID: user.ID, Service: service, AccessToken: AccessToken, RefreshToken: &refresh}
-	if err := dbtest.Connections(s.t, s.db).Save(s.t.Context(), c); err != nil {
+	if _, err := dbtest.Connections(s.t, s.db).Save(s.t.Context(), c); err != nil {
 		s.t.Fatal(err)
 	}
 }

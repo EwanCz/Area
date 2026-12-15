@@ -64,7 +64,7 @@ func (h Handler) FinishConnection(ctx context.Context, req api.FinishConnectionR
 		return nil, err
 	}
 	caller := session.Caller(ctx).ID
-	err = h.Authorizer.Finish(ctx, caller, req.Service, connections.Callback{
+	_, err = h.Authorizer.Finish(ctx, caller, req.Service, connections.Callback{
 		State: text(req.Params.State), Code: text(req.Params.Code), Error: text(req.Params.Error),
 	})
 	query := url.Values{"service": {req.Service}}
