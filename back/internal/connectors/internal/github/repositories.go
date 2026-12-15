@@ -45,9 +45,9 @@ func NewLister() Lister { return Lister{} }
 // /user/installations/{id}/repositories, in the order GitHub gives them.
 //
 // GitHub pages by number, so the window is read from the pages of pageSize
-// that hold it, at most two for an installation; an installation before or
-// after the window costs one call of one item, for its count. It makes at
-// most 1 + 2 + maxInstallations calls, never retried.
+// that hold it, at most two for the installation where it starts; an
+// installation before or after the window costs one call, for its count. It
+// makes at most 1 + maxInstallations + 1 calls, never retried.
 //
 // An answer of GitHub other than a 200 is returned as an *APIError; a 401,
 // which says the token itself is refused, also wraps node.ErrTokenRefused. An
