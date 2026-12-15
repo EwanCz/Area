@@ -69,11 +69,12 @@ type pullRequestEvent struct {
 	} `json:"pull_request"`
 }
 
-// Parse turns an opened pull request into a delivery and ignores every other
-// event. X-GitHub-Event and X-GitHub-Delivery are not covered by the signature,
-// so the body must hold what the event announces, and the id of the occurrence
-// is read from it: pull_request.id is the same in a redelivery, and cannot be
-// changed by someone replaying a signed body.
+// Parse turns an opened pull request or an opened issue into a delivery and
+// ignores every other event. X-GitHub-Event and X-GitHub-Delivery are not
+// covered by the signature, so the body must hold what the event announces, and
+// the id of the occurrence is read from it: pull_request.id and issue.id are
+// the same in a redelivery, and cannot be changed by someone replaying a signed
+// body.
 func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, error) {
 	// Checked for every event, so that a webhook set to
 	// application/x-www-form-urlencoded fails on its first ping.
@@ -85,6 +86,8 @@ func (r *Receiver) Parse(header http.Header, body []byte) (webhook.Delivery, err
 		return webhook.Delivery{}, errors.New("X-GitHub-Event is missing")
 	case "pull_request":
 		return parsePullRequest(body)
+	case "issues":
+		return parseIssue(body)
 	default:
 		return webhook.Delivery{}, webhook.ErrIgnored
 	}

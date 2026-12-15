@@ -166,6 +166,72 @@ func TestAWorkflowReferencesTheKeysOfAnOpenedPullRequest(t *testing.T) {
 	}
 }
 
+// issueKeys are the keys the issue asks the trigger of an opened issue to
+// publish, with repository added for the reactions after it.
+var issueKeys = []string{"author", "labels", "number", "repository", "title", "url"}
+
+// What about.json shows the clients for the trigger of an opened issue.
+func TestRegistryHoldsTheTriggerOfAnOpenedIssue(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("github.issue_opened")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Service() != "github" || d.Kind != node.KindAction || d.Detection != node.DetectionWebhook {
+		t.Errorf("service %q, kind %q, detection %q; want github, action, webhook", d.Service(), d.Kind, d.Detection)
+	}
+	if len(d.Params) != 1 || d.Params[0].Name != "repository" || d.Params[0].Type != node.TypeString || !d.Params[0].Required {
+		t.Errorf("params = %+v, want only a required string repository", d.Params)
+	}
+	if got := slices.Sorted(slices.Values(d.Keys)); !slices.Equal(got, issueKeys) {
+		t.Errorf("keys = %v, want %v", got, issueKeys)
+	}
+	if _, ok := n.(node.Rechecker); !ok {
+		t.Error("the trigger does not check again the repository an enabled workflow watches")
+	}
+}
+
+// A workflow is saved only when its references name keys the trigger
+// publishes.
+func TestAWorkflowReferencesTheKeysOfAnOpenedIssue(t *testing.T) {
+	fake := node.Service{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}
+	r, err := node.NewRegistry(append(slices.Clone(services), fake), append(slices.Clone(nodes), nodetest.Reaction("send")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := func(to string) workflows.Definition {
+		return workflows.Definition{
+			Trigger: workflows.Step{ID: "trigger", Type: "github.issue_opened", Params: map[string]any{"repository": "EwanCz/Area"}},
+			Reactions: []workflows.Step{
+				{ID: "node_1", Type: "fake.send", Params: map[string]any{"to": to}},
+			},
+		}
+	}
+	for _, key := range issueKeys {
+		if problems := workflows.Validate(definition("{{ trigger."+key+" }}"), r); problems != nil {
+			t.Errorf("{{ trigger.%s }}: problems = %v, want none", key, problems)
+		}
+	}
+	for _, key := range []string{"body", "base_branch", "draft"} { // the keys of a pull request, or of no trigger
+		problems := workflows.Validate(definition("{{ trigger."+key+" }}"), r)
+		if len(problems) != 1 || problems[0].Step != "node_1" || problems[0].Param != "to" {
+			t.Errorf("{{ trigger.%s }}: problems = %v, want one on node_1.to", key, problems)
+		}
+	}
+	if problems := workflows.Validate(definition("EwanCz/.."), r); problems != nil {
+		t.Errorf("a literal text: problems = %v, want none", problems)
+	}
+	bad := definition("x")
+	bad.Trigger.Params["repository"] = "EwanCz/.."
+	if problems := workflows.Validate(bad, r); len(problems) != 1 || problems[0].Step != "trigger" || problems[0].Param != "repository" {
+		t.Errorf("EwanCz/..: problems = %v, want one on trigger.repository", problems)
+	}
+}
+
 // What about.json shows the clients for the reaction of the MVP workflow, and
 // how that workflow wires it to its trigger.
 func TestAWorkflowCommentsOnTheOpenedPullRequest(t *testing.T) {
