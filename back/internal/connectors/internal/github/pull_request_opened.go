@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"errors"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -17,7 +16,7 @@ var pullRequestOpenedDefinition = node.Definition{
 	Name:        "A pull request is opened",
 	Description: "Starts when a pull request is opened in the repository, a draft included.",
 	Params: []node.Param{
-		{Name: paramRepository, Type: node.TypeString, Required: true, Description: "The repository, as owner/name."},
+		repositoryParam,
 	},
 	Keys:      []string{"author", "base_branch", "draft", "number", "repository", "title", "url"},
 	Detection: node.DetectionWebhook,
@@ -33,11 +32,11 @@ type PullRequestOpened struct {
 func (PullRequestOpened) Definition() node.Definition { return pullRequestOpenedDefinition }
 
 func (PullRequestOpened) Validate(params node.Values) []node.FieldError {
-	return append(node.CheckParams(pullRequestOpenedDefinition, params), checkRepository(params)...)
+	return validateRepositoryTrigger(pullRequestOpenedDefinition, params)
 }
 
 // Execute fails: the engine takes a trigger's keys from its event and never
 // executes a trigger.
 func (PullRequestOpened) Execute(context.Context, node.Input) (node.Values, error) {
-	return nil, errors.New("a trigger is not executed")
+	return nil, errTriggerNotExecuted
 }
