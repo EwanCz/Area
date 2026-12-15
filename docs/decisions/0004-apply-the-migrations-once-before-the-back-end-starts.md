@@ -48,7 +48,7 @@ Option A. `docker compose up` runs `migrate` once; `api` and `worker` wait for i
 - **Easier:** a new feature adds a `.sql` file and refreshes `atlas.sum`; nothing else changes (`HOWTOCONTRIBUTE.md`, "Adding a database migration").
 - **Harder:** the code that serves requests never creates or changes a table. A migration is applied only by the `migrate` service, so an environment without Compose needs an equivalent (a Kubernetes Job, not yet written, planned with `SYS-K8S`).
 - **A database that is ahead is accepted.** During a rolling update, replicas still on the previous build keep working on a schema the new build already migrated. A migration must therefore stay compatible with the previous build's code for one release: add a column before the code uses it, never drop one the previous build still reads.
-- **The check runs once, at start-up.** It does not notice a schema changed while the server runs. The `scheduler` does not use the database yet and does not check it; it must when it does.
+- **The check runs once, at start-up.** It does not notice a schema changed while the server runs. The `scheduler` opens the database with the same check as the worker (`database.OpenMigrated`) since it queues the polls.
 - **Must be respected:** no `AutoMigrate` (`docs/technology/persistence.md`); a migration file that was merged is never edited (a database that applied it does not run it again; Atlas only refuses a file edited without refreshing `atlas.sum`); two branches that add a migration each conflict on `atlas.sum`, and the merge refreshes it with `atlas migrate hash`.
 
 ## How to observe it
