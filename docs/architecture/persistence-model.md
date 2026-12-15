@@ -157,7 +157,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 
 ## `workflow_watches`
 
-Owned by `back/internal/workflows`. One row per enabled workflow whose trigger watches something its user must be allowed to see: for `github.pull_request_opened`, a repository ([GitHub webhooks](github-webhooks.md#what-an-enabled-workflow-watches)). The columns hold what the connector of the trigger's service answered, as text, so the table and its store name no service.
+Owned by `back/internal/workflows`. One row per enabled workflow whose trigger watches something its user must be allowed to see: for `github.pull_request_opened` and `github.issue_opened`, a repository ([GitHub webhooks](github-webhooks.md#what-an-enabled-workflow-watches)). The columns hold what the connector of the trigger's service answered, as text, so the table and its store name no service.
 
 | Column | Type | Holds |
 |---|---|---|
@@ -184,7 +184,7 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 | `service` | `text` | the service id, e.g. `github` |
 | `subscription` | `text` | where the service reports from; for GitHub, the id of the App installation, read in the signed body |
 | `resource` | `text` | what inside the subscription the occurrence concerns, compared with [`workflow_watches`](#workflow_watches); for GitHub, `repository.id`, read in the signed body; `''` for the events stored before the column existed. Not part of the identity of the occurrence |
-| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
+| `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id` or `issue:` and `issue.id`, read in the signed body |
 | `type` | `text` | the type of the trigger it fires |
 | `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch`, `url`, `draft` |
 | `received_at` | `timestamptz` | set by the database at insert |
