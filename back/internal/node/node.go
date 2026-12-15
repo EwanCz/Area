@@ -113,8 +113,15 @@ type Input struct {
 	HTTP   *http.Client
 	// Token returns a valid access token of the user for the node's service;
 	// nil when the service needs no credentials.
-	Token  func(ctx context.Context) (string, error)
-	Logger *slog.Logger
+	Token func(ctx context.Context) (string, error)
+	// Webhook returns the webhook the provider created with the consent of the
+	// user, as the JSON object the provider sent; nil when the service needs no
+	// OAuth2. Its token is a credential: it never goes in an error, a log or a
+	// published key. Unlike Token, it never refreshes anything, so the
+	// webhook of a connection works whatever its access token: only a node
+	// that posts to a webhook calls it.
+	Webhook func(ctx context.Context) (string, error)
+	Logger  *slog.Logger
 }
 
 // FieldError names the parameter a value was refused for, and why.

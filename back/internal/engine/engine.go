@@ -65,6 +65,11 @@ var (
 // service named service.
 type TokenSource func(ctx context.Context, userID uuid.UUID, service string) (string, error)
 
+// WebhookSource returns the webhook of the user userID's connection to the
+// OAuth2 service named service, as the JSON the provider sent. It does not
+// refresh any token.
+type WebhookSource func(ctx context.Context, userID uuid.UUID, service string) (string, error)
+
 // StepResult is one step that was executed.
 type StepResult struct {
 	ID   string
@@ -103,6 +108,9 @@ type Engine struct {
 	// Tokens serves the credentials of OAuth2 services; nil makes the Token
 	// of such a node fail with ErrNoCredentialSource.
 	Tokens TokenSource
+	// Webhooks serves the webhooks of the connections to OAuth2 services; nil
+	// makes the Webhook of such a node fail with ErrNoCredentialSource.
+	Webhooks WebhookSource
 	// Ready returns an error when the user lacks a working connection to one
 	// of the OAuth2 services a workflow needs: the run then fails before its
 	// first node. nil checks nothing.
@@ -321,7 +329,19 @@ func (r *run) execute(ctx context.Context, n node.Node, params node.Values) (nod
 	if err != nil {
 		return nil, err
 	}
+	if in.Token != nil { // the service is an OAuth2 one
+		service := n.Definition().Service()
+		in.Webhook = func(ctx context.Context) (string, error) { return r.webhook(ctx, service) }
+	}
 	return n.Execute(ctx, in)
+}
+
+// webhook returns the webhook of the user of the run for service.
+func (r *run) webhook(ctx context.Context, service string) (string, error) {
+	if r.e.Webhooks == nil {
+		return "", fmt.Errorf("service %q: %w", service, ErrNoCredentialSource)
+	}
+	return r.e.Webhooks(ctx, r.userID, service)
 }
 
 // token returns a token of the user of the run for service.
