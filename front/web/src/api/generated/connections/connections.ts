@@ -20,12 +20,16 @@ import type {
 import type {
   ConnectionInput,
   ConnectionList,
+  ConnectionRequiredResponse,
   ConnectionStart,
   FinishConnectionParams,
+  GithubRepositoryPage,
   InternalErrorResponse,
   InvalidParameterResponse,
+  ListGithubRepositoriesParams,
   MalformedRequestResponse,
   Problem,
+  ServiceUnavailableResponse,
   UnauthenticatedResponse
 } from '../areaApi.schemas';
 
@@ -154,6 +158,62 @@ export const useStartConnection = <TError = MalformedRequestResponse | Unauthent
   const swrFn = getStartConnectionMutationFetcher(requestOptions);
 
   const query = useSWRMutation(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+export const getListGithubRepositoriesUrl = (params?: ListGithubRepositoriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/connections/github/repositories?${stringifiedParams}` : `/api/connections/github/repositories`
+}
+
+/**
+ * The repositories the session's user can pick for a GitHub node, one page at a time: those of the installations of the GitHub App that the user reaches (`GET /user/installations` at GitHub), then the repositories of each (`GET /user/installations/{id}/repositories`), read with the user's own connection. The installations come in the order GitHub gives them, each with its repositories in GitHub's order, and `total` counts them all. Only the first 100 installations are read. An account that installed the App nowhere, or on no repository, gets an empty page. The call reads one page of the installations, then at most one or two pages of each installation, and gives up after 20 seconds. A connection to GitHub the user lacks, or that is broken, answers 409 without calling GitHub; a token GitHub refuses marks the connection broken, so the client shows it as such, and answers 409 too.
+ * @summary List the GitHub repositories the session's user reaches
+ */
+export const listGithubRepositories = async (params?: ListGithubRepositoriesParams, options?: Parameters<typeof apiFetch>[1]): Promise<GithubRepositoryPage> => {
+
+  return apiFetch<GithubRepositoryPage>(getListGithubRepositoriesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getListGithubRepositoriesKey = (params?: ListGithubRepositoriesParams,) => [`/api/connections/github/repositories`, ...(params ? [params]: [])] as const;
+
+export type ListGithubRepositoriesQueryResult = NonNullable<Awaited<ReturnType<typeof listGithubRepositories>>>
+
+/**
+ * @summary List the GitHub repositories the session's user reaches
+ */
+export const useListGithubRepositories = <TError = InvalidParameterResponse | UnauthenticatedResponse | ConnectionRequiredResponse | InternalErrorResponse | ServiceUnavailableResponse>(
+  params?: ListGithubRepositoriesParams, options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof listGithubRepositories>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof apiFetch> }
+) => {
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const isEnabled = swrOptions?.enabled !== false
+  const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getListGithubRepositoriesKey(params) : null);
+  const swrFn = () => listGithubRepositories(params, requestOptions)
+
+  const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
 
   return {
     swrKey,
