@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
 import { useFocusAfterChoice } from './focus'
+import type { PickValue } from './pickers'
 
 /** How many repositories a request asks for: the most the server answers. */
 const repositoriesPerPage = 100
@@ -31,7 +32,7 @@ const pageKey = (index: number, previous: GithubRepositoryPage | null): Key | nu
  * a time, or why there are none. It is mounted when the menu opens, so the
  * server is asked only then.
  */
-function Repositories({ pick, focus }: { pick: (fullName: string) => () => void; focus: ReturnType<typeof useFocusAfterChoice> }) {
+function Repositories({ pick, focus }: { pick: PickValue; focus: ReturnType<typeof useFocusAfterChoice> }) {
   const { t } = useTranslation()
   const { mutate } = useSWRConfig()
   const { data, error, size, setSize, isValidating, mutate: retry } = useSWRInfinite<GithubRepositoryPage>(
@@ -105,7 +106,7 @@ function Repositories({ pick, focus }: { pick: (fullName: string) => () => void;
  * reach, which fills the field. The field stays a text field the user can type
  * in, whether the list loads, fails or is empty.
  */
-export function RepositoryPicker({ pick }: { pick: (fullName: string) => () => void }) {
+export function RepositoryPicker({ pick }: { pick: PickValue }) {
   const { t } = useTranslation()
   const focus = useFocusAfterChoice()
   return (
