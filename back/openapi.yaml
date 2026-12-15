@@ -575,7 +575,7 @@ paths:
       operationId: listGithubRepositories
       summary: List the GitHub repositories the session's user reaches
       description: >-
-        The repositories the session's user can pick for a GitHub node, one page at a time: those of the
+        The repositories the session's user can pick for a parameter whose `picker` is `github.repositories`, one page at a time: those of the
         installations of the GitHub App that the user reaches (`GET /user/installations` at GitHub), then the
         repositories of each (`GET /user/installations/{id}/repositories`), read with the user's own connection.
         The installations come in the order GitHub gives them, each with its repositories in GitHub's order, and
@@ -1439,3 +1439,12 @@ components:
             The only values the parameter accepts, for a parameter of type `string`; absent for free text.
             The builder offers them as a choice. A workflow whose value is not one of them, a `{{ }}`
             reference included, is refused at save time.
+        picker:
+          type: string
+          enum: [github.repositories]
+          description: >-
+            What the builder offers to fill the parameter, besides typing it; absent when it offers nothing.
+            `github.repositories`: the repositories of the user at GitHub, listed by
+            `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`.
+            The parameter stays free text for the server: it accepts a value the list does not hold, and the
+            client leaves the field a text field. A client that does not know a value offers nothing.

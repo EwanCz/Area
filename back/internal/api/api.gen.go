@@ -58,6 +58,21 @@ func (e AboutNodeKind) Valid() bool {
 	}
 }
 
+// Defines values for AboutParamPicker.
+const (
+	GithubRepositories AboutParamPicker = "github.repositories"
+)
+
+// Valid indicates whether the value is a known member of the AboutParamPicker enum.
+func (e AboutParamPicker) Valid() bool {
+	switch e {
+	case GithubRepositories:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AboutParamType.
 const (
 	Any     AboutParamType = "any"
@@ -330,6 +345,9 @@ type AboutParam struct {
 	// Options The only values the parameter accepts, for a parameter of type `string`; absent for free text. The builder offers them as a choice. A workflow whose value is not one of them, a `{{ }}` reference included, is refused at save time.
 	Options *[]string `json:"options,omitempty"`
 
+	// Picker What the builder offers to fill the parameter, besides typing it; absent when it offers nothing. `github.repositories`: the repositories of the user at GitHub, listed by `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`. The parameter stays free text for the server: it accepts a value the list does not hold, and the client leaves the field a text field. A client that does not know a value offers nothing.
+	Picker *AboutParamPicker `json:"picker,omitempty"`
+
 	// Required Whether a workflow is refused at save time without this parameter.
 	Required bool `json:"required"`
 
@@ -339,6 +357,9 @@ type AboutParam struct {
 	// Type Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
 	Type AboutParamType `json:"type"`
 }
+
+// AboutParamPicker What the builder offers to fill the parameter, besides typing it; absent when it offers nothing. `github.repositories`: the repositories of the user at GitHub, listed by `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`. The parameter stays free text for the server: it accepts a value the list does not hold, and the client leaves the field a text field. A client that does not know a value offers nothing.
+type AboutParamPicker string
 
 // AboutParamType Type of value the parameter accepts. `any` accepts a string, a number or a boolean.
 type AboutParamType string
