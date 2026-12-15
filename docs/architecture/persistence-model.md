@@ -68,7 +68,7 @@ With another key, a token cannot be read: the run fails with an error that names
 
 ### Life of a connection
 
-A connector never reads a token here: `node.Input.Token` asks `connections.Tokens.Token` (`back/internal/connections/tokens.go`) for a valid one.
+A connector never reads a token here: `node.Input.Token` asks `connections.Tokens.Token` (`back/internal/connections/tokens.go`) for a valid one. The webhook of a connection, if the provider created one, reaches a node the same way as `node.Input.Webhook`, served by `connections.Store.Webhook`: it reads the stored webhook and refreshes nothing, so it works whatever the state of the access token. Only a missing or broken connection refuses it.
 
 | State | How a connection gets there | What a run gets |
 |---|---|---|
@@ -148,7 +148,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-`core.condition`, `github.pull_request_opened` and `github.comment_pull_request` are registered; `gmail.send_email` is planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition`, `github.pull_request_opened`, `github.comment_pull_request`, `gmail.send_email` and `discord.post_message` are registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
