@@ -29,6 +29,7 @@ import (
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes"
 	"github.com/EwanCz/Area/back/internal/connectors"
 	"github.com/EwanCz/Area/back/internal/events"
+	"github.com/EwanCz/Area/back/internal/node"
 )
 
 // descriptionPath is back/openapi.yaml seen from this package. The test reads
@@ -296,6 +297,14 @@ var documentedCases = []contractCase{
 	sessionCase("a callback of a service this server does not know", http.MethodGet, githubCallback, "", apitest.AsBob, http.StatusNotFound),
 	sessionCase("a callback while the database fails", http.MethodGet, githubCallback, "", failingDatabase, http.StatusInternalServerError),
 
+	sessionCase("the repositories of GitHub", http.MethodGet, githubRepositories+"?limit=2&offset=1", "", bobListing(listerStub{page: twoRepositories}), http.StatusOK),
+	refusedCase("a page of no repository", http.MethodGet, githubRepositories+"?limit=0", "", bobListing(listerStub{})),
+	sessionCase("the repositories without a session", http.MethodGet, githubRepositories, "", apitest.NoDatabase, http.StatusUnauthorized),
+	sessionCase("the repositories without a connection to GitHub", http.MethodGet, githubRepositories, "", apitest.AsBob, http.StatusConflict),
+	sessionCase("the repositories when GitHub refuses the token", http.MethodGet, githubRepositories, "", bobListing(listerStub{err: node.ErrTokenRefused}), http.StatusConflict),
+	sessionCase("the repositories while GitHub fails", http.MethodGet, githubRepositories, "", bobListing(listerStub{err: errors.New("github answered 502")}), http.StatusBadGateway),
+	sessionCase("the repositories while the database fails", http.MethodGet, githubRepositories, "", failingDatabase, http.StatusInternalServerError),
+
 	sessionCase("disconnecting a service", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", bobWithABrokenConnection, http.StatusNoContent),
 	sessionCase("disconnecting without a session", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", apitest.NoDatabase, http.StatusUnauthorized),
 	sessionCase("disconnecting while the database fails", http.MethodDelete, apitest.ConnectionsPath+"/secure", "", failingDatabase, http.StatusInternalServerError),
@@ -366,9 +375,37 @@ func bobWithABrokenConnection(t *testing.T) http.Handler {
 }
 
 const (
-	connectGitHub  = `{"service":"github"}`
-	githubCallback = apitest.ConnectionsPath + "/github/callback"
+	connectGitHub      = `{"service":"github"}`
+	githubCallback     = apitest.ConnectionsPath + "/github/callback"
+	githubRepositories = apitest.ConnectionsPath + "/github/repositories"
 )
+
+// twoRepositories holds every member of a page of repositories.
+var twoRepositories = connectors.RepositoryPage{
+	Items: []connectors.Repository{{FullName: "octo-org/hello", ID: 71, InstallationID: 7}, {FullName: "octo-org/world", ID: 72, InstallationID: 7}},
+	Total: 3,
+}
+
+// listerStub answers a page or an error, whatever it is asked.
+type listerStub struct {
+	page connectors.RepositoryPage
+	err  error
+}
+
+func (l listerStub) List(context.Context, node.Input, int, int) (connectors.RepositoryPage, error) {
+	return l.page, l.err
+}
+
+// bobListing serves bob, logged in and connected to github, by a server whose
+// GitHub is lister.
+func bobListing(lister listerStub) func(*testing.T) http.Handler {
+	return func(t *testing.T) http.Handler {
+		s := apitest.ServeWorkflows(t, server.Server{GitHubRepositories: lister})
+		bob := s.As("bob")
+		s.Connect("bob", "github")
+		return bob
+	}
+}
 
 // bobWhoCanConnectGitHub serves bob, logged in, by a server that connects github.
 func bobWhoCanConnectGitHub(t *testing.T) http.Handler {

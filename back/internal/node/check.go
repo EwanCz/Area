@@ -46,6 +46,9 @@ func Check(d Definition) error {
 			errs = append(errs, fmt.Errorf("parameter %q has the unknown type %q", p.Name, p.Type))
 		}
 		errs = append(errs, checkOptions(p)...)
+		if p.Picker != "" && p.Type != TypeString {
+			errs = append(errs, fmt.Errorf("parameter %q has the picker %q but is of type %q, not %q", p.Name, p.Picker, p.Type, TypeString))
+		}
 	}
 	errs = append(errs, checkNames("parameter", names)...)
 	errs = append(errs, checkNames("key", d.Keys)...)
