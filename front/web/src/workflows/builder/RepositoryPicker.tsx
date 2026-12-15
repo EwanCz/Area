@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSWRConfig } from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import type { GithubRepositoryPage, ListGithubRepositoriesParams } from '../../api/generated/areaApi.schemas'
+import type { GithubRepositoryPage } from '../../api/generated/areaApi.schemas'
 import { getListConnectionsKey, getListGithubRepositoriesKey, listGithubRepositories } from '../../api/generated/connections/connections'
 import { ApiError } from '../../api/problem'
 import { Button } from '../../components/ui/button'
@@ -20,15 +20,15 @@ export const repositoryService = 'github'
 export const repositoryParam = 'repository'
 
 /** How many repositories a request asks for: the most the server answers. */
-export const repositoriesPerPage = 100
+const repositoriesPerPage = 100
 
-type Key = readonly [string, ListGithubRepositoriesParams]
+type Key = ReturnType<typeof getListGithubRepositoriesKey>
 
 /** The pages of repositories asked for so far; the next one is asked from where the last ended. */
 const pageKey = (index: number, previous: GithubRepositoryPage | null): Key | null =>
   previous !== null && previous.items.length === 0
     ? null
-    : (getListGithubRepositoriesKey({ limit: repositoriesPerPage, offset: index * repositoriesPerPage }) as unknown as Key)
+    : getListGithubRepositoriesKey({ limit: repositoriesPerPage, offset: index * repositoriesPerPage })
 
 /**
  * What the open menu holds: the repositories of the user at GitHub, a page at
