@@ -403,6 +403,16 @@ export const AboutParamType = {
   any: 'any',
 } as const;
 
+/**
+ * What the builder offers to fill the parameter, besides typing it; absent when it offers nothing. `github.repositories`: the repositories of the user at GitHub, listed by `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`. The parameter stays free text for the server: it accepts a value the list does not hold, and the client leaves the field a text field. It reads with the user's connection to the service of the node, so a client offers it only while that connection works. A client that does not know a value offers nothing.
+ */
+export type AboutParamPicker = typeof AboutParamPicker[keyof typeof AboutParamPicker];
+
+
+export const AboutParamPicker = {
+  githubrepositories: 'github.repositories',
+} as const;
+
 export interface AboutParam {
   /** Identifier of the parameter, as sent when saving a workflow. */
   name: string;
@@ -420,6 +430,8 @@ export interface AboutParam {
      * @items.minLength 1
      */
   options?: string[];
+  /** What the builder offers to fill the parameter, besides typing it; absent when it offers nothing. `github.repositories`: the repositories of the user at GitHub, listed by `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`. The parameter stays free text for the server: it accepts a value the list does not hold, and the client leaves the field a text field. It reads with the user's connection to the service of the node, so a client offers it only while that connection works. A client that does not know a value offers nothing. */
+  picker?: AboutParamPicker;
 }
 
 /**

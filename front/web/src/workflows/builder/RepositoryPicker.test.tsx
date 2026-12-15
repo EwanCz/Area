@@ -3,7 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import i18n from '../../i18n'
 import { json, problem, renderApp, requestsOf } from '../../test/app'
-import { builder, connectedTo } from './fixtures'
+import { builder, connectedTo, mvpAbout } from './fixtures'
 import { choose, press, tabTo } from './keyboard'
 
 beforeAll(() => import('./BuilderPage'))
@@ -252,7 +252,7 @@ describe('the repositories offered for the repository of a GitHub node', () => {
       expect(screen.getAllByRole('button', { name: 'Pick a repository' })).toHaveLength(1)
     })
 
-    it('is not offered for the parameters of another service', async () => {
+    it('is not offered for a parameter whose declaration holds no picker', async () => {
       const user = userEvent.setup()
       builder()
       await startWithTrigger(user)
@@ -261,6 +261,45 @@ describe('the repositories offered for the repository of a GitHub node', () => {
       expect(await screen.findByRole('textbox', { name: 'to (required)' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Pick a repository' })).not.toBeInTheDocument()
     })
+
+    // The client reads the declaration, not the name of the parameter or of the service.
+    it('is offered for any parameter the server declares a picker for, and for no other', async () => {
+      const user = userEvent.setup()
+      const about = await mvpAbout().json()
+      const declare = (nodeType: string, name: string, picker?: string) => {
+        const node = about.services.flatMap((s: { nodes: { type: string; params: object[] }[] }) => s.nodes).find((n: { type: string }) => n.type === nodeType)
+        const param = node.params.find((p: { name: string }) => p.name === name)
+        param.picker = picker
+      }
+      declare('github.pull_request_opened', 'repository', undefined) // named repository, declared none
+      declare('github.comment_pull_request', 'repository', undefined)
+      declare('github.comment_pull_request', 'text', 'github.repositories') // named otherwise, declared one
+      builder({ 'GET /api/about.json': () => json(200, about), [listing(0)]: page(0, 1, 1) })
+      await startWithTrigger(user)
+      expect(screen.queryByRole('button', { name: 'Pick a repository' })).not.toBeInTheDocument()
+
+      await press(user, 'Add a step')
+      await choose(user, 'Comment on a pull request')
+      expect(screen.getAllByRole('button', { name: 'Pick a repository' })).toHaveLength(1)
+      await press(user, 'Pick a repository')
+      await choose(user, 'octo-org/repo-0')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'text (required)' })).toHaveValue('octo-org/repo-0'))
+    })
+
+    it.each(['gitlab.projects', 'constructor', 'github.repositories ', ''])(
+      'offers nothing for the picker %j this client does not know, and the field stays a text field',
+      async (unknown) => {
+        const user = userEvent.setup()
+        const about = await mvpAbout().json()
+        about.services[0].nodes[0].params[0].picker = unknown
+        builder({ 'GET /api/about.json': () => json(200, about) })
+        await startWithTrigger(user)
+        expect(screen.queryByRole('button', { name: 'Pick a repository' })).not.toBeInTheDocument()
+        await tabTo(user, repositoryField())
+        await user.keyboard('EwanCz/Area')
+        expect(repositoryField()).toHaveValue('EwanCz/Area')
+      },
+    )
 
     it.each([
       ['not connected', connectedTo('gmail')],

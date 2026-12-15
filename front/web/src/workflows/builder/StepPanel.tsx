@@ -20,7 +20,7 @@ import { withoutParams } from './draft'
 import { useFocusAfterChoice } from './focus'
 import { textOf, valueOf } from './params'
 import { Refusal } from './Refusal'
-import { RepositoryPicker, repositoryParam, repositoryService } from './RepositoryPicker'
+import { pickers } from './pickers'
 import { forgetDraft, keepDraft } from './savedDraft'
 import { reference, sourcesOf, type Source } from './scope'
 
@@ -65,22 +65,22 @@ function InsertValue({ name, sources, insert }: { name: string; sources: Source[
 function ParamField({ step, param, sources, refused }: { step: WorkflowStep; param: AboutParam; sources: Source[]; refused: ProblemField[] }) {
   const { t } = useTranslation()
   const { dispatch, catalog, connections } = useBuilder()
-  // The server lists the repositories of the user, and only a working connection can read them.
-  const picksRepository =
-    param.name === repositoryParam &&
-    catalog.nodeOf(step.type)?.service.id === repositoryService &&
-    connectionOf(connections, repositoryService)?.status === 'connected'
+  // What the server declares to help fill the parameter, if this client knows it. It reads
+  // with the user's connection to the service of the node, so only a working one offers it.
+  const service = catalog.nodeOf(step.type)?.service.id
+  const offer = param.picker === undefined ? undefined : pickers.get(param.picker)
+  const picks = offer !== undefined && service !== undefined && connectionOf(connections, service)?.status === 'connected'
   // The text as typed: "4." stays "4." while the draft already holds 4.
   const [text, setText] = useState(() => textOf(step.params?.[param.name]))
   const input = useRef<HTMLInputElement>(null)
   // The picker leaves when its connection stops working, and the focus with it.
-  const hadPicker = useRef(picksRepository)
+  const hadPicker = useRef(picks)
   useEffect(() => {
-    if (hadPicker.current && !picksRepository && document.activeElement === document.body) {
+    if (hadPicker.current && !picks && document.activeElement === document.body) {
       input.current?.focus()
     }
-    hadPicker.current = picksRepository
-  }, [picksRepository])
+    hadPicker.current = picks
+  }, [picks])
 
   const change = (next: string) => {
     setText(next)
@@ -131,12 +131,12 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
     }
   }
 
-  /** Writes the repository chosen over the field; returns how to put the cursor after it, once the menu has closed. */
-  const pick = (fullName: string) => {
-    change(fullName)
+  /** Writes the value chosen over the field; returns how to put the cursor after it, once the menu has closed. */
+  const pick = (value: string) => {
+    change(value)
     return () => {
       input.current?.focus()
-      input.current?.setSelectionRange(fullName.length, fullName.length)
+      input.current?.setSelectionRange(value.length, value.length)
     }
   }
 
@@ -152,7 +152,7 @@ function ParamField({ step, param, sources, refused }: { step: WorkflowStep; par
     >
       <div className="flex flex-wrap gap-2">
         <InsertValue name={param.name} sources={sources} insert={insert} />
-        {picksRepository && <RepositoryPicker pick={pick} />}
+        {picks && offer(pick)}
       </div>
     </FormField>
   )

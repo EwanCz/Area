@@ -15,10 +15,6 @@ import {
 } from '../../components/ui/dropdown-menu'
 import { useFocusAfterChoice } from './focus'
 
-/** The service whose repositories the server lists, and the parameter that takes one. */
-export const repositoryService = 'github'
-export const repositoryParam = 'repository'
-
 /** How many repositories a request asks for: the most the server answers. */
 const repositoriesPerPage = 100
 
