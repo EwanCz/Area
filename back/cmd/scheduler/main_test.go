@@ -33,6 +33,24 @@ func TestReadPollPeriod(t *testing.T) {
 	}
 }
 
+func TestPollPeriodIsRefusedBelowTenSecondsAndAcceptedFromThem(t *testing.T) {
+	t.Parallel()
+	get := func(value string) func(string) string { return func(string) string { return value } }
+	for _, below := range []string{"1ms", "1s", "9s", "9.999s"} {
+		if got, err := readPollPeriod(get(below)); err == nil {
+			t.Errorf("%s: got %v with no error, want one below the minimum of 10s", below, got)
+		}
+	}
+	for _, from := range []string{"10s", "10.001s"} {
+		if _, err := readPollPeriod(get(from)); err != nil {
+			t.Errorf("%s: %v, want it accepted", from, err)
+		}
+	}
+	if defaultPollPeriod < minPollPeriod {
+		t.Errorf("the default %v is below the minimum %v", defaultPollPeriod, minPollPeriod)
+	}
+}
+
 // queued records the keys a tick asked to queue, and fails for the key named
 // failing.
 type queued struct {

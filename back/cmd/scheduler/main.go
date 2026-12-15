@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -22,10 +23,23 @@ import (
 // is not set. **Provisional** (ADR 0011).
 const defaultPollPeriod = 60 * time.Second
 
+// minPollPeriod is the shortest POLL_PERIOD accepted: a key polled every 10 s
+// costs Gmail 30 units a minute of the 6,000 each user has (ADR 0011), so a
+// value below it is a typo ("1s", "1ms") that would flood the queue and the
+// quota, not a choice.
+const minPollPeriod = 10 * time.Second
+
 // readPollPeriod reads POLL_PERIOD with getenv, as a Go duration ("60s",
-// "2m"); unset, it is defaultPollPeriod. It must be positive.
+// "2m"); unset, it is defaultPollPeriod. It must be at least minPollPeriod.
 func readPollPeriod(getenv func(string) string) (time.Duration, error) {
-	return envvar.Duration(getenv, "POLL_PERIOD", defaultPollPeriod)
+	period, err := envvar.Duration(getenv, "POLL_PERIOD", defaultPollPeriod)
+	if err != nil {
+		return 0, err
+	}
+	if period < minPollPeriod {
+		return 0, fmt.Errorf("POLL_PERIOD: %v is below the minimum of %v", period, minPollPeriod)
+	}
+	return period, nil
 }
 
 // queuer is what a tick needs of polls.Store.
