@@ -1,6 +1,6 @@
 # Setting up GitHub and Gmail
 
-A user can connect GitHub and Gmail from the services screen only once the server holds the client id and secret of an app registered at each provider. Each developer registers their own apps, for their own machine. This page goes from nothing to both services connected: register the two apps, fill `.env`, start the stack, then check each step of a connection. How a connection works and what protects it: [connecting a service](connecting-a-service.md).
+A user can connect GitHub and Gmail from the services screen only once the server holds the client id and secret of an app registered at each provider. Each developer registers their own apps, for their own machine. This page goes from nothing to both services connected: register the two apps, fill `.env`, start the stack, then check each step of a connection. [Step 7](#7-add-discord-optional) adds Discord. How a connection works and what protects it: [connecting a service](connecting-a-service.md).
 
 Neither app is needed to run the stack: without them, **Connect** answers **This service cannot be connected on this server.**
 
@@ -12,7 +12,8 @@ Neither app is needed to run the stack: without them, **Connect** answers **This
 | `GITHUB_CLIENT_SECRET` | GitHub, generated on that page and shown once | 40 hexadecimal characters |
 | `GMAIL_CLIENT_ID` | Google, on your OAuth client | `…apps.googleusercontent.com` |
 | `GMAIL_CLIENT_SECRET` | Google, shown when the client is created | `GOCSPX-…` |
-| `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` | you, and only if the API is not at `http://localhost:8080` | `http://localhost:8080/api/connections/<github or gmail>/callback` |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord, step 7 only | a long number, and a secret shown once |
+| `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL`, `DISCORD_REDIRECT_URL` | you, and only if the API is not at `http://localhost:8080` | `http://localhost:8080/api/connections/<github, gmail or discord>/callback` |
 | `TOKEN_ENCRYPTION_KEY` | you: `openssl rand -base64 32` | 44 characters ending in `=` |
 
 You never choose a client id or a secret: a value you made up is refused by the provider at the consent page.
@@ -138,6 +139,27 @@ On `http://localhost:5173/services`:
    One row per service, `broken_reason` empty, and `token_start` is never `ghu_` (a GitHub token in clear) or `ya29` (a Google one).
 6. **Disconnect** on GitHub, confirm: the card says **Not connected**, and the App leaves GitHub's *Settings* → *Applications* → *Authorized GitHub Apps*. For Gmail, AREA leaves [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 
+## 7. Add Discord (optional)
+
+**Not tried yet:** no Discord application was registered for this page, and no real consent was made. The steps follow [Discord's documentation of OAuth2](https://discord.com/developers/docs/topics/oauth2) and its Developer Portal, which may rename its menus; what the code does with Discord's answers is tested against a simulated Discord (see the end of this step).
+
+Discord is connected with the scope `webhook.incoming`: the user picks a server and a channel at Discord, which creates a webhook there for the product. It needs no bot. [How it works](connecting-a-service.md#discord-a-webhook-in-one-channel).
+
+1. On the [Developer Portal](https://discord.com/developers/applications), signed in to Discord: *New Application* → a name such as `AREA (dev)` → *Create*.
+2. *OAuth2* tab: copy the *Client ID*; *Reset Secret* and copy the *Client Secret* at once, since Discord shows it once.
+3. Same tab, *Redirects* → *Add Redirect*: `http://localhost:8080/api/connections/discord/callback`, then *Save Changes*. It must equal `DISCORD_REDIRECT_URL` character for character. Do not create a bot.
+4. In `.env`, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`, leave `DISCORD_REDIRECT_URL` empty (Compose then uses the address above), then `docker compose up -d`.
+5. On `http://localhost:5173/services`, **Connect** on Discord: Discord asks for a server and a channel; then **Discord is connected.** and the card says **Connected**. The row must hold the encrypted webhook:
+
+   ```bash
+   docker compose exec db psql -U area -d area \
+     -c "SELECT service, webhook IS NOT NULL AS has_webhook, left(webhook, 4) AS webhook_start FROM connections WHERE service = 'discord';"
+   ```
+
+   `has_webhook` must be `t` and `webhook_start` must not be `{"ap` (the start of a webhook in clear). Connect again and pick another channel: the first webhook must leave the settings of its channel. **Disconnect**: the webhook must leave the channel, and the application Discord's list of authorized apps.
+
+A user connects one channel per connection. What was run on this code, with a simulated Discord, from `back/` with `TEST_DATABASE_URL` set: `go test -v -run 'Discord|Webhook' ./internal/connections/ ./internal/connectors/...`.
+
 ## When it goes wrong
 
 | You see | Cause | Fix |
@@ -149,6 +171,7 @@ On `http://localhost:5173/services`:
 | GitHub: *The redirect_uri is not associated with this application.* | the *Callback URL* of the App differs from `GITHUB_REDIRECT_URL` | make them equal, character for character |
 | Google: `Error 400: redirect_uri_mismatch` | the redirect URI of the client differs from `GMAIL_REDIRECT_URL` | same |
 | Google: `Error 401: invalid_client`, or a 404 page at GitHub | the client id is wrong, or was put in `.env.example` instead of `.env` | copy it again from the console into `.env` |
+| Discord: `Invalid OAuth2 redirect_uri` | the redirect of the application differs from `DISCORD_REDIRECT_URL` | same |
 | Google: `Error 403: access_denied` | the account is not a test user | step 2.4 |
 | Back on the screen with `error=connection.state_invalid` in the address | the web client was opened at `127.0.0.1`, or the connection was started more than 10 minutes ago | open `http://localhost:5173`, then **Connect** again |
 | A run of "comment on a pull request" fails with `not found, or the GitHub App is not installed on the repository` | the App is not installed on that repository, or the repository or the number is wrong | step 1.5 |

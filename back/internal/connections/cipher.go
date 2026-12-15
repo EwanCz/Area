@@ -30,10 +30,11 @@ func NewCipher(key string) (*Cipher, error) {
 	return &Cipher{aead: aead}, nil
 }
 
-// The columns that hold a token.
+// The columns that hold a token or a webhook.
 const (
 	columnAccess  = "access_token"
 	columnRefresh = "refresh_token"
+	columnWebhook = "webhook"
 )
 
 // seal returns token encrypted for the column of the row of c.
@@ -61,16 +62,20 @@ func place(c *Connection, column string) []byte {
 	return []byte(c.UserID.String() + "/" + c.Service + "/" + column)
 }
 
-// sealTokens encrypts both tokens of c.
+// sealTokens encrypts the tokens and the webhook of c.
 func (k *Cipher) sealTokens(c *Connection) {
 	c.AccessToken = k.seal(c, columnAccess, c.AccessToken)
 	if c.RefreshToken != nil {
 		sealed := k.seal(c, columnRefresh, *c.RefreshToken)
 		c.RefreshToken = &sealed
 	}
+	if c.Webhook != nil {
+		sealed := k.seal(c, columnWebhook, *c.Webhook)
+		c.Webhook = &sealed
+	}
 }
 
-// openTokens decrypts both tokens of c.
+// openTokens decrypts the tokens and the webhook of c.
 func (k *Cipher) openTokens(c *Connection) error {
 	access, err := k.open(c, columnAccess, c.AccessToken)
 	if err != nil {
@@ -83,6 +88,13 @@ func (k *Cipher) openTokens(c *Connection) error {
 			return err
 		}
 		c.RefreshToken = &refresh
+	}
+	if c.Webhook != nil {
+		webhook, err := k.open(c, columnWebhook, *c.Webhook)
+		if err != nil {
+			return err
+		}
+		c.Webhook = &webhook
 	}
 	return nil
 }

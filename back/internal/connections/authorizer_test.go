@@ -58,7 +58,8 @@ func start(t *testing.T, a *connections.Authorizer, user uuid.UUID) url.Values {
 
 func finish(t *testing.T, a *connections.Authorizer, user uuid.UUID, state string) error {
 	t.Helper()
-	return a.Finish(t.Context(), user, "github", connections.Callback{State: state, Code: "the-code"})
+	_, err := a.Finish(t.Context(), user, "github", connections.Callback{State: state, Code: "the-code"})
+	return err
 }
 
 // exchanged is an answer of the provider that grants both scopes.
@@ -281,7 +282,7 @@ func TestACallbackThatCannotConnectKeepsWhatTheUserHad(t *testing.T) {
 			a := p.authorizerCalling(t, db, httpclient.New(httpclient.Limits{Connect: time.Second, Request: 300 * time.Millisecond}))
 			tt.got.State = start(t, a, bob).Get("state")
 			begin := time.Now()
-			err := a.Finish(t.Context(), bob, "github", tt.got)
+			_, err := a.Finish(t.Context(), bob, "github", tt.got)
 			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
 				t.Fatalf("Finish() = %v, want an error, %v", err, tt.want)
 			}
@@ -317,7 +318,7 @@ func TestTheErrorOfACallbackIsCut(t *testing.T) {
 	t.Parallel()
 	_, db, bob, _ := newStore(t)
 	a := newProvider(t, answers(200, exchanged)).authorizer(t, db)
-	err := a.Finish(t.Context(), bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Error: strings.Repeat("\n", 10000)})
+	_, err := a.Finish(t.Context(), bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Error: strings.Repeat("\n", 10000)})
 	if err == nil || len(err.Error()) > 300 || strings.Contains(err.Error(), "\n") {
 		t.Errorf("error of %d bytes, want one quoted line of 300 at most", len(err.Error()))
 	}
@@ -332,7 +333,7 @@ func TestAServiceWithoutARedirectURLCannotBeConnected(t *testing.T) {
 	}
 	for _, service := range []string{"gmail", "nope", ""} {
 		_, startErr := a.Start(t.Context(), bob, service)
-		finishErr := a.Finish(t.Context(), bob, service, connections.Callback{State: "x", Code: "x"})
+		_, finishErr := a.Finish(t.Context(), bob, service, connections.Callback{State: "x", Code: "x"})
 		if a.Connectable(service) || !errors.Is(startErr, connections.ErrNotConnectable) || !errors.Is(finishErr, connections.ErrNotConnectable) {
 			t.Errorf("%q: Start() = %v, Finish() = %v, want ErrNotConnectable", service, startErr, finishErr)
 		}
@@ -349,7 +350,7 @@ func TestAConnectionIsSavedEvenWhenTheBrowserLeaves(t *testing.T) {
 		answers(200, exchanged)(w, r)
 	})
 	a := p.authorizer(t, db)
-	if err := a.Finish(ctx, bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Code: "the-code"}); err != nil {
+	if _, err := a.Finish(ctx, bob, "github", connections.Callback{State: start(t, a, bob).Get("state"), Code: "the-code"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := stored(t, db, bob); c.AccessToken != "access-new" {

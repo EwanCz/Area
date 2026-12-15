@@ -41,6 +41,19 @@ func TestRegistryHoldsTheCondition(t *testing.T) {
 	}
 }
 
+// A user connects Discord from the services screen, which lists the services
+// of about.json that ask for an account.
+func TestRegistryListsDiscordAsAnOAuth2Service(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := r.Service("discord")
+	if !ok || s.Auth != node.AuthOAuth2 || s.Name != "Discord" || s.Description == "" {
+		t.Errorf("Service(discord) = %+v, %v; want Discord, with a description, connected with OAuth2", s, ok)
+	}
+}
+
 func TestRegistryHoldsTheGmailReaction(t *testing.T) {
 	r, err := Registry()
 	if err != nil {
