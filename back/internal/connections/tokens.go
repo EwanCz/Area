@@ -79,20 +79,7 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 
 	var token string
 	var refused error // returned once the transaction that records it is committed
-	// Once the provider answered, its new refresh token may be the only valid
-	// one: the caller giving up must not prevent saving it.
-	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.budget())
-	defer cancel()
-	err = t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", lockWait.Milliseconds())).Error; err != nil {
-			return fmt.Errorf("bounding the wait for a connection: %w", err)
-		}
-		// The lock makes simultaneous refreshes wait for the first one, then
-		// read what it saved. A deletion waits too, and gets the new tokens.
-		c, err := t.store.find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
-		if err != nil {
-			return err
-		}
+	err = t.locked(ctx, userID, service, func(ctx, txCtx context.Context, tx *gorm.DB, c *Connection) error {
 		if fresh(c) {
 			token = c.AccessToken
 			return nil
@@ -100,6 +87,7 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 		if err := ctx.Err(); err != nil {
 			return err // the caller gave up while waiting for the lock
 		}
+		var err error
 		token, refused, err = t.refresh(txCtx, tx, c)
 		return err
 	})
@@ -110,6 +98,29 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 		return "", refused
 	}
 	return token, nil
+}
+
+// locked reads the connection of the user userID to service with its row
+// locked, and calls use with it inside the transaction that holds the lock:
+// simultaneous callers wait for the first one, then read what it saved, and a
+// deletion waits too. use gets the context of the caller, and txCtx, which
+// outlives it: once the provider answered, its new refresh token may be the
+// only valid one, so the caller giving up must not prevent saving it. It
+// returns an error wrapping ErrBlocked when that connection is missing or
+// broken.
+func (t *Tokens) locked(ctx context.Context, userID uuid.UUID, service string, use func(ctx, txCtx context.Context, tx *gorm.DB, c *Connection) error) error {
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.budget())
+	defer cancel()
+	return t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", lockWait.Milliseconds())).Error; err != nil {
+			return fmt.Errorf("bounding the wait for a connection: %w", err)
+		}
+		c, err := t.store.find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
+		if err != nil {
+			return err
+		}
+		return use(ctx, txCtx, tx, c)
+	})
 }
 
 // Webhook returns the webhook that the provider created for the connection of
