@@ -28,6 +28,9 @@ const (
 	// BrokenScopesReduced: the provider now grants less than the user first
 	// allowed.
 	BrokenScopesReduced = "connection.scopes_reduced"
+	// BrokenTokenRefused: the provider refused an access token that had not
+	// expired, which the user revoked at the provider.
+	BrokenTokenRefused = "connection.token_refused"
 )
 
 const (
@@ -98,6 +101,26 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 		return "", refused
 	}
 	return token, nil
+}
+
+// Refused records that the provider refused token, the access token Token gave
+// for the user userID and service: the connection is marked broken, because of
+// BrokenTokenRefused, so that its user sees it and connects the service again.
+// It marks nothing when the connection no longer holds token (the user
+// connected again, or a refresh replaced it meanwhile, and the new token was
+// not refused), and when it is already broken or missing.
+func (t *Tokens) Refused(ctx context.Context, userID uuid.UUID, service, token string) error {
+	err := t.locked(ctx, userID, service, func(_, txCtx context.Context, tx *gorm.DB, c *Connection) error {
+		if c.AccessToken != token {
+			return nil
+		}
+		_, _, err := breakConnection(tx, c, map[string]any{}, BrokenTokenRefused)
+		return err
+	})
+	if errors.Is(err, ErrBlocked) {
+		return nil // already broken, or gone: nothing left to mark
+	}
+	return err
 }
 
 // locked reads the connection of the user userID to service with its row
