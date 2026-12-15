@@ -239,3 +239,56 @@ func TestAnExpiredDiscordAccessTokenDoesNotBreakTheConnection(t *testing.T) {
 		t.Errorf("after the refresh the connection is %+v, %v; want the webhook %s kept", gone, err, webhookJSON)
 	}
 }
+
+func TestWebhookReturnsTheWebhookOfAnExpiredConnectionAndBreaksNothing(t *testing.T) {
+	t.Parallel()
+	store, db, bob, _ := newStore(t)
+	discordOf(t, store, bob, 8*24*time.Hour) // the access token lives 7 days: one more passed
+	row := func() (columns struct {
+		AccessToken  string
+		BrokenReason *string
+	}) {
+		if err := db.Raw("SELECT access_token, broken_reason FROM connections WHERE user_id = ?", bob).Scan(&columns).Error; err != nil {
+			t.Fatal(err)
+		}
+		return columns
+	}
+	before := row()
+	got, err := store.Webhook(t.Context(), bob, "discord")
+	if err != nil || got != webhookJSON {
+		t.Fatalf("Webhook() = %q, %v; want %s", got, err, webhookJSON)
+	}
+	// A refresh seals the new token with a new random nonce: the same bytes
+	// mean that nothing was written.
+	if after := row(); after.AccessToken != before.AccessToken || after.BrokenReason != nil {
+		t.Errorf("the row changed: broken_reason = %v, access_token rewritten = %v", text(after.BrokenReason), after.AccessToken != before.AccessToken)
+	}
+}
+
+func TestWebhookRefusesWhatIsNotAWorkingConnectionWithAWebhook(t *testing.T) {
+	t.Parallel()
+	store, db, bob, eve := newStore(t)
+	discordOf(t, store, bob, time.Hour)
+	connect(t, db, bob, "github") // a connection with no webhook
+	cases := map[string]struct {
+		user    uuid.UUID
+		service string
+		blocked bool
+	}{
+		"nobody connected":         {eve, "discord", true},
+		"another service":          {bob, "gmail", true},
+		"a connection without one": {bob, "github", false},
+	}
+	for name, c := range cases {
+		got, err := store.Webhook(t.Context(), c.user, c.service)
+		if err == nil || got != "" || errors.Is(err, connections.ErrBlocked) != c.blocked {
+			t.Errorf("%s: Webhook() = %q, %v; want an error, blocked = %v", name, got, err, c.blocked)
+		}
+	}
+	if err := db.Exec("UPDATE connections SET broken_reason = 'connection.refresh_refused' WHERE service = 'discord'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Webhook(t.Context(), bob, "discord"); !errors.Is(err, connections.ErrBlocked) || got != "" {
+		t.Errorf("a broken connection: Webhook() = %q, %v; want ErrBlocked and no webhook", got, err)
+	}
+}

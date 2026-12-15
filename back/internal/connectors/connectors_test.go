@@ -86,6 +86,26 @@ func TestRegistryHoldsTheGmailTriggerThatIsPolled(t *testing.T) {
 	}
 }
 
+// The reaction posts in the channel of the connection: it takes the text only,
+// and publishes the address of the message.
+func TestRegistryHoldsTheDiscordReaction(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("discord.post_message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Kind != node.KindReaction || d.Service() != "discord" {
+		t.Errorf("discord.post_message is a %s of %q, want a reaction of discord", d.Kind, d.Service())
+	}
+	if len(d.Params) != 1 || d.Params[0].Name != "text" || !d.Params[0].Required || !slices.Equal(d.Keys, []string{"message_url"}) {
+		t.Errorf("params %+v, keys %v; want the required text, and message_url", d.Params, d.Keys)
+	}
+}
+
 // A service users connect but that is not registered is missing from
 // about.json, so no client offers to connect it, and the reverse offers one
 // that always fails.

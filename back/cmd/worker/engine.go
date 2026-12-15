@@ -29,6 +29,7 @@ func newEngine(db *gorm.DB, registry *node.Registry, getenv func(string) string)
 	return &engine.Engine{
 		Registry: registry,
 		Tokens:   connections.NewTokens(store, connectors.OAuth2Configs(getenv), client).Token,
+		Webhooks: store.Webhook,
 		HTTP:     client,
 		Ready:    store.Ready,
 		Logger:   slog.Default(),

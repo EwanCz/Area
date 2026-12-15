@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -142,6 +143,18 @@ func Explain(ctx context.Context, c *http.Client, err error) error {
 		return err
 	case errors.As(err, &timeout) && timeout.Timeout(), isClientTimeoutText(err):
 		return &LimitError{Limit: c.Timeout, Variable: EnvRequest, what: "no complete answer", err: err}
+	}
+	return err
+}
+
+// WithoutAddress returns the cause of the *url.Error in err, which holds the
+// address of the request, or err when it holds none. A call whose address is a
+// credential (a Discord webhook's token is part of its path) reports its
+// errors through it: net/http repeats the address in every error it returns.
+func WithoutAddress(err error) error {
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		return failed.Err
 	}
 	return err
 }

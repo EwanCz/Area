@@ -112,6 +112,23 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 	return token, nil
 }
 
+// Webhook returns the webhook that the provider created for the connection of
+// the user userID to service, as the JSON it was saved as. It never contacts
+// the provider and never marks a connection broken: the webhook does not
+// depend on the access token, which may have expired. It returns an error
+// wrapping ErrBlocked when that connection is missing or broken, and an error
+// when it holds no webhook. No error holds the webhook.
+func (s *Store) Webhook(ctx context.Context, userID uuid.UUID, service string) (string, error) {
+	c, err := s.find(s.db.WithContext(ctx), userID, service)
+	if err != nil {
+		return "", err
+	}
+	if c.Webhook == nil {
+		return "", fmt.Errorf("the connection to %s holds no webhook", service)
+	}
+	return *c.Webhook, nil
+}
+
 // refresh asks the provider of c for a new access token and saves it through
 // tx, which holds the lock on c. When c cannot be refreshed any more, it marks
 // c as broken and returns the reason as refused; err is for what must not be

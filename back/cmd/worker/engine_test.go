@@ -14,7 +14,8 @@ import (
 	"github.com/EwanCz/Area/back/internal/maintest"
 )
 
-// A nil Ready or Tokens would let a run start, or fail, whatever is connected.
+// A nil Ready, Tokens or Webhooks would let a run start, or fail, whatever is
+// connected.
 func TestTheEngineOfTheWorkerReadsTheConnections(t *testing.T) {
 	db := dbtest.MigratedDB(t)
 	registry, err := connectors.Registry()
@@ -32,6 +33,9 @@ func TestTheEngineOfTheWorkerReadsTheConnections(t *testing.T) {
 	}
 	if _, err := e.Tokens(t.Context(), uuid.New(), "github"); !errors.Is(err, connections.ErrBlocked) {
 		t.Errorf("Tokens() of a user without a connection = %v, want ErrBlocked", err)
+	}
+	if _, err := e.Webhooks(t.Context(), uuid.New(), "discord"); !errors.Is(err, connections.ErrBlocked) {
+		t.Errorf("Webhooks() of a user without a connection = %v, want ErrBlocked", err)
 	}
 }
 
