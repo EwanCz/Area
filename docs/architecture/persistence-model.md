@@ -149,7 +149,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-`core.condition`, `github.pull_request_opened`, `github.comment_pull_request`, `gmail.send_email` and `discord.post_message` are registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition`, `github.pull_request_opened`, `github.comment_pull_request`, `gmail.send_email`, `gmail.email_received` and `discord.post_message` are registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
@@ -177,7 +177,7 @@ Owned by `back/internal/workflows`. One row per enabled workflow whose trigger w
 
 ## `poll_cursors`
 
-Owned by `back/internal/polls`. One row per key that an enabled workflow watches by polling, the `(service, subscription)` that [`workflow_watches`](#workflow_watches) records. The row says from when the poll of that key reads ([polling](polling.md), [decision 0011](../decisions/0011-poll-with-a-scheduler-process-and-a-date-cursor.md)).
+Owned by `back/internal/polls`. One row per key that an enabled workflow watches by polling, the `(service, subscription)` that [`workflow_watches`](#workflow_watches) records (for `gmail.email_received`, the Gmail account and the search: [Gmail, what an enabled workflow watches](gmail-email-received.md#what-an-enabled-workflow-watches)). The row says from when the poll of that key reads ([polling](polling.md), [decision 0011](../decisions/0011-poll-with-a-scheduler-process-and-a-date-cursor.md)).
 
 | Column | Type | Holds |
 |---|---|---|
