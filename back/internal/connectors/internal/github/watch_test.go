@@ -44,7 +44,12 @@ func repos(owner string, first int64, n int) []listedRepository {
 // read; an installation the user cannot reach answers 404.
 func fakeListings(t *testing.T, a account) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
-	return fakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+	return fakeGitHub(t, listings(a))
+}
+
+// listings is the handler of fakeListings.
+func listings(a account) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("X-GitHub-Api-Version") != apiVersion {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -95,7 +100,7 @@ func fakeListings(t *testing.T, a account) (*httptest.Server, *atomic.Int32) {
 		}
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"message":"Not Found"}`))
-	})
+	}
 }
 
 func query(r *http.Request, name string, otherwise int) int {
@@ -242,9 +247,10 @@ func installations(n int) account {
 	return a
 }
 
-// lookups are the two calls that read GitHub's listings with the user's
-// token: Watch, when a workflow is enabled, and Recheck, on each event. Both
-// answer the errors of GitHub, of the token and of a slow call the same way.
+// lookups are the calls that read GitHub's listings with the user's token:
+// Watch, when a workflow is enabled, Recheck, on each event, and List, when the
+// builder offers the repositories. All answer the errors of GitHub, of the
+// token and of a slow call the same way.
 var lookups = map[string]func(context.Context, *httptest.Server, node.Input) error{
 	"Watch": func(ctx context.Context, srv *httptest.Server, in node.Input) error {
 		_, err := PullRequestOpened{baseURL: srv.URL}.Watch(ctx, in)
@@ -252,6 +258,10 @@ var lookups = map[string]func(context.Context, *httptest.Server, node.Input) err
 	},
 	"Recheck": func(ctx context.Context, srv *httptest.Server, in node.Input) error {
 		return PullRequestOpened{baseURL: srv.URL}.Recheck(ctx, in, node.Watch{Subscription: "1", Resource: "1"})
+	},
+	"List": func(ctx context.Context, srv *httptest.Server, in node.Input) error {
+		_, err := Lister{baseURL: srv.URL}.List(ctx, in, 20, 0)
+		return err
 	},
 }
 

@@ -111,7 +111,7 @@ func main() {
 		Receivers: receivers, Events: store, Users: accounts,
 		Workflows: workflows.NewStore(db), Runs: runStore, Nodes: nodes,
 		Connections: connections.NewStore(db, cipher), Revokers: connectors.Revokers(os.Getenv, client),
-		OAuth2: oauth2Configs, ReturnURL: returnURL, HTTP: client,
+		OAuth2: oauth2Configs, ReturnURL: returnURL, HTTP: client, GitHubRepositories: connectors.GitHubRepositories(),
 	})); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)

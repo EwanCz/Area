@@ -2,6 +2,7 @@ package about
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 
@@ -16,7 +17,38 @@ var (
 	serviceKeys = []string{"auth", "description", "id", "name", "nodes"}
 	nodeKeys    = []string{"description", "keys", "kind", "name", "params", "type"}
 	paramKeys   = []string{"description", "name", "required", "secret", "type"}
+	// pickers are the values of `picker` the contract lists.
+	pickers = []string{"github.repositories"}
 )
+
+// The builder offers the repositories of the user for the parameter repository
+// of the GitHub nodes, and offers nothing for any other parameter: the client
+// reads this member and knows no service. The expected parameters are written
+// here, from the issue, and not read from the registry under test.
+func TestOnlyTheRepositoryOfTheGitHubNodesHasAPicker(t *testing.T) {
+	services, err := GenerateServices()
+	if err != nil {
+		t.Fatalf("GenerateServices(): %v", err)
+	}
+	want := map[string]bool{"github.pull_request_opened/repository": true, "github.comment_pull_request/repository": true}
+	got := map[string]bool{}
+	for _, service := range services {
+		for _, n := range service.Nodes {
+			for _, p := range n.Params {
+				if p.Picker == nil {
+					continue
+				}
+				got[n.Type+"/"+p.Name] = true
+				if string(*p.Picker) != "github.repositories" {
+					t.Errorf("%s/%s: picker = %q, want github.repositories", n.Type, p.Name, *p.Picker)
+				}
+			}
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("parameters with a picker = %v, want %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+	}
+}
 
 // A client reads the version to tell which catalogue it has; an empty string
 // tells it nothing, and back/openapi.yaml requires the member.
@@ -134,6 +166,18 @@ func TestGenerateServicesMirrorsTheRegistry(t *testing.T) {
 						}
 						// Free text has no options member at all, never an
 						// empty list, which would offer the builder no choice.
+						// A parameter the builder offers nothing for has no
+						// picker member at all, never an empty one.
+						switch {
+						case p.Picker == "":
+							if param.Picker != nil {
+								t.Errorf("param %q: picker = %q, want it absent", p.Name, *param.Picker)
+							}
+						case param.Picker == nil:
+							t.Errorf("param %q: picker is absent, want %q", p.Name, p.Picker)
+						case string(*param.Picker) != p.Picker:
+							t.Errorf("param %q: picker = %q, want %q", p.Name, *param.Picker, p.Picker)
+						}
 						switch {
 						case p.Options == nil:
 							if param.Options != nil {
@@ -180,9 +224,17 @@ func TestGenerateServicesJSON(t *testing.T) {
 							// options is absent for free text; when present, it
 							// is a list that offers at least one value.
 							if raw, ok := param["options"]; ok {
-								want = append(slices.Clone(paramKeys), "options")
+								want = append(slices.Clone(want), "options")
 								if len(array(t, "options", raw)) == 0 {
 									t.Error("options is an empty list, want it absent")
+								}
+							}
+							// picker is absent when the builder offers nothing; when
+							// present, it is a value of the contract.
+							if _, ok := param["picker"]; ok {
+								want = append(slices.Clone(want), "picker")
+								if !slices.Contains(pickers, member(t, "a param", param, "picker")) {
+									t.Errorf("picker is %s, want one of %v", param["picker"], pickers)
 								}
 							}
 							checkKeys(t, "param", param, want)

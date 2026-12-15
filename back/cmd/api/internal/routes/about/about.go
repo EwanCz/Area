@@ -92,6 +92,11 @@ func describe(d node.Definition) api.AboutNode {
 			options := slices.Clone(p.Options)
 			param.Options = &options
 		}
+		// Absent for a parameter the builder offers nothing for.
+		if p.Picker != "" {
+			picker := api.AboutParamPicker(p.Picker)
+			param.Picker = &picker
+		}
 		described.Params = append(described.Params, param)
 	}
 	// Only a trigger announces how it learns that its event happened; the

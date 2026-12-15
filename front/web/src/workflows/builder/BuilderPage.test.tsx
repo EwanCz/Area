@@ -4,8 +4,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import i18n from '../../i18n'
 import { leaveFor } from '../../services/leaveFor'
 import { bodyOf, json, problem, renderApp, requestsOf } from '../../test/app'
-import { pageOf, serve, workflow } from '../fixtures'
-import { connectedTo, mvpAbout, mvpDefinition } from './fixtures'
+import { pageOf, workflow } from '../fixtures'
+import { builder, connectedTo, mvpAbout, mvpDefinition } from './fixtures'
+import { choose, press, tabTo, type } from './keyboard'
 
 vi.mock('../../services/leaveFor', () => ({ leaveFor: vi.fn() }))
 
@@ -14,48 +15,6 @@ vi.mock('../../services/leaveFor', () => ({ leaveFor: vi.fn() }))
 beforeAll(() => import('./BuilderPage'))
 beforeEach(() => vi.mocked(leaveFor).mockClear())
 afterEach(() => sessionStorage.clear())
-
-type Handlers = Parameters<typeof serve>[0]
-const builder = (handlers: Handlers = {}) =>
-  serve({ 'GET /api/about.json': mvpAbout, 'GET /api/connections': connectedTo('github', 'gmail'), ...handlers })
-
-/** Presses Tab until `element` has the focus: it fails when the keyboard cannot reach it. */
-async function tabTo(user: UserEvent, element: HTMLElement) {
-  for (let i = 0; i < 100; i++) {
-    if (document.activeElement === element) {
-      return
-    }
-    await user.tab()
-  }
-  throw new Error(`Tab never reaches ${element.outerHTML.slice(0, 120)}`)
-}
-
-/** Reaches a button with Tab and presses Enter on it. */
-async function press(user: UserEvent, name: string, index = 0) {
-  const button = (await screen.findAllByRole('button', { name }))[index]
-  if (button === undefined) throw new Error(`no button ${name}`)
-  await tabTo(user, button)
-  await user.keyboard('{Enter}')
-}
-
-/** Moves down an open menu with the arrow keys to `name`, and chooses it with Enter. */
-async function choose(user: UserEvent, name: string) {
-  const item = await screen.findByRole('menuitem', { name })
-  for (let i = 0; i < 30; i++) {
-    if (document.activeElement === item) {
-      await user.keyboard('{Enter}')
-      return
-    }
-    await user.keyboard('{ArrowDown}')
-  }
-  throw new Error(`the arrow keys never reach ${name}`)
-}
-
-/** Reaches a field with Tab and types `text` in it. */
-async function type(user: UserEvent, name: string, text: string) {
-  await tabTo(user, await screen.findByRole('textbox', { name }))
-  await user.keyboard(text)
-}
 
 /** Inserts the key `key` of an earlier step in the field `param`, from its menu. */
 async function insert(user: UserEvent, param: string, key: string) {

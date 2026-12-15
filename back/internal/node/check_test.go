@@ -41,6 +41,9 @@ func TestCheckRefusesEachBrokenRule(t *testing.T) {
 		"options on a number": {func(d *node.Definition) {
 			d.Params[0].Type, d.Params[0].Options = node.TypeNumber, []string{"1"}
 		}, `parameter "to" lists options but is of type "number"`},
+		"picker on a number": {func(d *node.Definition) {
+			d.Params[0].Type, d.Params[0].Picker = node.TypeNumber, "github.repositories"
+		}, `parameter "to" has the picker "github.repositories" but is of type "number"`},
 		"options empty": {func(d *node.Definition) { d.Params[0].Options = []string{} }, `parameter "to" lists no option`},
 		"empty option":  {func(d *node.Definition) { d.Params[0].Options = []string{"a", ""} }, `parameter "to": option "" is empty`},
 		"option twice":  {func(d *node.Definition) { d.Params[0].Options = []string{"a", "a"} }, `parameter "to": option "a" is declared twice`},
@@ -107,6 +110,19 @@ func TestCheckParamsTypes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A picker only helps to fill the field: the values CheckParams accepts are
+// the same with or without it.
+func TestCheckAcceptsAPickerOnAStringAndStaysFreeText(t *testing.T) {
+	d := nodetest.Reaction("send").Def
+	d.Params[0].Picker = "github.repositories"
+	if err := node.Check(d); err != nil {
+		t.Fatalf("Check() = %v, want nil", err)
+	}
+	if errs := node.CheckParams(d, node.Values{"to": "a value the list does not hold"}); len(errs) != 0 {
+		t.Errorf("CheckParams() = %v, want nil: a picker offers a value, it does not restrict one", errs)
 	}
 }
 

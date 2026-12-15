@@ -82,6 +82,7 @@ A connector never reads a token here: `node.Input.Token` asks `connections.Token
 |---|---|
 | `connection.refresh_refused` | the provider answered a refresh with the error `invalid_grant` or, for GitHub, `bad_refresh_token`: the user revoked the access, or the refresh token expired |
 | `connection.expired` | the access token expired and the provider issued no refresh token; until that moment the token is used |
+| `connection.token_refused` | the provider answered `401` to an access token that had not expired, in a call a user waits for (the builder listing the repositories of GitHub): the user revoked it; only a connection that still holds that token is marked |
 | `connection.scopes_reduced` | the provider answered a refresh with fewer scopes than `scopes` held; the new tokens are kept, so that disconnecting revokes them |
 
 Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `HTTP_REQUEST_TIMEOUT` (15 s) to answer, or a service whose client id and secret are not set. The run fails and the next call tries again.

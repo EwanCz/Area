@@ -1,4 +1,5 @@
 import { json } from '../../test/app'
+import { serve } from '../fixtures'
 
 const param = (name: string, type: string, required: boolean, extra: object = {}) => ({
   name,
@@ -30,7 +31,7 @@ export const mvpAbout = () =>
             kind: 'action',
             name: 'A pull request is opened',
             description: 'A pull request is opened.',
-            params: [param('repository', 'string', true)],
+            params: [param('repository', 'string', true, { picker: 'github.repositories' })],
             keys: ['author', 'base_branch', 'draft', 'number', 'repository', 'title', 'url'],
             detection: 'webhook',
           },
@@ -39,7 +40,7 @@ export const mvpAbout = () =>
             kind: 'reaction',
             name: 'Comment on a pull request',
             description: 'Writes a comment.',
-            params: [param('repository', 'string', true), param('number', 'number', true), param('text', 'string', true)],
+            params: [param('repository', 'string', true, { picker: 'github.repositories' }), param('number', 'number', true), param('text', 'string', true)],
             keys: ['comment_url'],
           },
         ],
@@ -104,3 +105,9 @@ export const connectedTo =
   (...services: string[]) =>
   () =>
     json(200, { items: services.map((service) => ({ service, status: 'connected', connectedAt: '2026-12-14T10:00:00Z' })) })
+
+type Handlers = Parameters<typeof serve>[0]
+
+/** A server for the builder: the MVP catalogue, GitHub and Gmail connected; handlers change or add. */
+export const builder = (handlers: Handlers = {}) =>
+  serve({ 'GET /api/about.json': mvpAbout, 'GET /api/connections': connectedTo('github', 'gmail'), ...handlers })

@@ -168,6 +168,7 @@
       "refresh_refused": "Vous avez retiré l'accès d'AREA, ou il a pris fin chez le fournisseur. Reconnectez le service pour relancer vos workflows.",
       "expired": "L'accès d'AREA a expiré. Reconnectez le service pour relancer vos workflows.",
       "scopes_reduced": "AREA a perdu une partie des autorisations nécessaires. Reconnectez le service en les acceptant toutes pour relancer vos workflows.",
+      "token_refused": "Le service a refusé l'accès d'AREA, que vous avez probablement retiré chez lui. Reconnectez le service pour relancer vos workflows.",
       "other": "La connexion ne fonctionne plus. Reconnectez le service pour relancer vos workflows."
     },
     "connectError": {
@@ -281,6 +282,17 @@
     "insertValueOf": "Insérer une valeur dans {{name}}",
     "noValue": "Aucune étape avant celle-ci ne publie de valeur.",
     "notConnected": "{{name}} n'est pas connecté. Le workflow peut être enregistré, mais il ne s'exécutera pas tant que {{name}} n'est pas connecté.",
+    "repositories": {
+      "pick": "Choisir un dépôt",
+      "count": "Vos dépôts ({{shown}} sur {{total}})",
+      "loading": "Chargement de vos dépôts…",
+      "loadingMore": "Chargement de la suite…",
+      "more": "Afficher la suite",
+      "none": "Aucun dépôt trouvé. Installez l'application GitHub de ce serveur sur les dépôts à utiliser, chez GitHub, puis rouvrez cette liste. Vous pouvez saisir owner/name en attendant.",
+      "failed": "Vos dépôts n'ont pas pu être chargés. Saisissez owner/name à la place, ou réessayez.",
+      "notConnected": "GitHub n'est plus connecté. Reconnectez-le plus haut, ou saisissez owner/name.",
+      "retry": "Réessayer"
+    },
     "keptDraft": "Votre brouillon est gardé pendant la connexion.",
     "keptWithoutSecrets": "Les valeurs secrètes ne sont pas gardées : saisissez-les de nouveau à votre retour.",
     "errors": {
