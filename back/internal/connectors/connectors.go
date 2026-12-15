@@ -14,7 +14,7 @@ import (
 // services and nodes are listed by hand, never discovered at run time.
 var (
 	services = []node.Service{core.Service, discord.Service, github.Service, gmail.Service}
-	nodes    = []node.Node{core.Condition{}, discord.PostMessage{}, github.PullRequestOpened{}, github.IssueOpened{}, github.CommentPullRequest{}, gmail.NewSendEmail()}
+	nodes    = []node.Node{core.Condition{}, discord.PostMessage{}, github.PullRequestOpened{}, github.IssueOpened{}, github.CommentPullRequest{}, github.CreateIssue{}, gmail.NewSendEmail()}
 )
 
 // Registry builds the registry of this build. The api and the worker call it
