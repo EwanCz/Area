@@ -11,7 +11,6 @@ import (
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
-	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 // defaultAPI is the address of Discord's HTTP API.
@@ -55,24 +54,14 @@ func (r *Revoker) Discard(ctx context.Context, c connections.Connection) error {
 	if err := json.Unmarshal([]byte(*c.Webhook), &w); err != nil || w.ID == "" || w.Token == "" {
 		return errors.New("the stored webhook cannot be read")
 	}
-	// The token of a webhook is part of its address: the error of the call,
-	// which holds the address, is cut down to its cause.
 	endpoint := r.baseURL + "/webhooks/" + url.PathEscape(w.ID) + "/" + url.PathEscape(w.Token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
 	if err != nil {
 		return errors.New("deleting the webhook: the request cannot be built")
 	}
-	res, err := r.client.Do(req)
-	if err != nil {
-		var failed *url.Error
-		if errors.As(err, &failed) {
-			err = failed.Err
-		}
-		return fmt.Errorf("deleting the webhook: %w", httpclient.Explain(ctx, r.client, err))
-	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusNotFound {
-		return fmt.Errorf("deleting the webhook: Discord answered %d", res.StatusCode)
+	// Its address holds the token of the webhook, which Send keeps out of its errors.
+	if err := revocation.Send(r.client, req, http.StatusNoContent, http.StatusNotFound); err != nil {
+		return fmt.Errorf("deleting the webhook: %w", err)
 	}
 	return nil
 }
