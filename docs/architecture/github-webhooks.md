@@ -13,7 +13,7 @@ To receive real deliveries on your machine (tried on 2026-12-09 with a real App:
 
 1. Create an ngrok account, install the agent, then `ngrok config add-authtoken <your token>`.
 2. Start the tunnel to the port of the API (`API_PORT`, 8080 by default): `ngrok http 8080`. It prints your domain.
-3. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to `https://<your domain>/api/webhooks/github`, set a webhook secret (`openssl rand -hex 32`), give the repository permission *Pull requests: Read and write* that the GitHub nodes need ([setting up the App](setting-up-github-and-gmail.md#1-register-the-github-app)) and subscribe to the *Pull request* event.
+3. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to `https://<your domain>/api/webhooks/github`, set a webhook secret (`openssl rand -hex 32`), give the repository permissions *Pull requests: Read and write* and *Issues: Read and write* that the GitHub nodes need ([setting up the App](setting-up-github-and-gmail.md#1-register-the-github-app)) and subscribe to the *Pull request* and *Issues* events.
 4. Put the same secret in `GITHUB_WEBHOOK_SECRET`, then `docker compose up -d --build --wait`.
 5. Install the App on a test repository and open a pull request. `docker compose logs api` shows `webhook received service=github delivery=<id> type=github.pull_request_opened duplicate=false`, and `docker compose exec db psql -U area -d area -c 'select service, type from events;'` (user and database from `.env.example`) lists one `github` row of type `github.pull_request_opened`.
 
