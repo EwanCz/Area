@@ -283,6 +283,7 @@ func TestPostMessageErrorsNeverHoldTheWebhook(t *testing.T) {
 }
 
 func failingWebhook(t *testing.T) node.Input {
+	t.Helper()
 	in := inputOf(t, "", node.Values{"text": "Hi"})
 	in.Webhook = func(context.Context) (string, error) {
 		return "", errors.Join(connections.ErrBlocked, errors.New("discord: connection.broken"))
