@@ -1447,4 +1447,5 @@ components:
             `github.repositories`: the repositories of the user at GitHub, listed by
             `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`.
             The parameter stays free text for the server: it accepts a value the list does not hold, and the
-            client leaves the field a text field. A client that does not know a value offers nothing.
+            client leaves the field a text field. It reads with the user's connection to the service of the node,
+            so a client offers it only while that connection works. A client that does not know a value offers nothing.
