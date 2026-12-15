@@ -4,7 +4,7 @@ The trigger `gmail.email_received` starts a workflow when a new email that match
 
 It is registered in `back/internal/connectors/connectors.go`, so `GET /api/about.json` lists it under the service `gmail`. It was run once against a real mailbox on 2026-12-14 (ADR 0011, [the trial](../decisions/0011-poll-gmail-with-a-search-and-a-date-cursor.md#how-to-observe-it): `TestEmailReceivedAgainstARealMailbox`, which needs `GMAIL_LIVE_ACCESS_TOKEN`); everything else below is observed against a fake Gmail.
 
-Observe the node, from `back/`: `go test -v -count=1 -run 'EmailReceived|Watch|Poll' ./internal/connectors/internal/gmail/` prints 17 lines `--- PASS`, from `TestEmailReceivedKeepsTheNodeContract` to `TestPollCutsAndCleansWhatAThirdPartyWrote`, then `ok`. Observe the registration: `go test -v -count=1 -run TestRegistryHoldsTheGmailTriggerThatIsPolled ./internal/connectors/` prints `--- PASS`.
+Observe the node, from `back/`: `go test -v -count=1 -run 'EmailReceived|Watch|Poll' ./internal/connectors/internal/gmail/` prints 18 lines `--- PASS` and 1 `--- SKIP` (`TestEmailReceivedAgainstARealMailbox`, which needs `GMAIL_LIVE_ACCESS_TOKEN`), then `ok` (run on 2026-12-15). Observe the registration: `go test -v -count=1 -run TestRegistryHoldsTheGmailTriggerThatIsPolled ./internal/connectors/` prints `--- PASS`.
 
 ## Parameter and keys
 
@@ -94,5 +94,9 @@ Observe it, with a database (`TEST_DATABASE_URL=…`, from `back/`):
 
 - The 5-minute margin of the cursor is a guess: the trial did not measure the delay between a delivery and the search finding it, nor a mailbox with more than 100 matches (the page bound).
 - How the clients show a poll stopped by `ErrWatchChanged` is not decided: the worker logs it (`no owner could poll`, with the counts) and keeps the cursor, but no screen shows it.
-- Two users who watch the same account and the same search share one key, so one poll serves both; it uses the token of the first owner whose connection works.
-- One poll reads at most 1,000 messages (10 pages of 100); with more matches since the cursor, it never completes (accepted in ADR 0011).
+- Two users who watch the same account and the same search share one key, so one poll serves both; it uses the token of the first owner whose connection works. If one of them loses access but leaves the workflow enabled, the other's poll still starts that workflow, since Gmail has no `Rechecker` (accepted, ADR 0011).
+- One poll reads at most 1,000 messages (10 pages of 100); with more matches since the cursor, it never completes (accepted in ADR 0011). A failure in the middle of a poll stores nothing, so about 300 matches since the cursor (20 units each, 6,000 units a minute) fail every poll too, and the key does not recover when the burst ends: disable the last workflow that watches it and enable it again to start a new cursor.
+- An email is read 5 or 6 times, about 100 to 120 quota units, because the cursor stands 5 minutes behind and the duplicate is only dropped after the reading (ADR 0011, computed, not measured).
+- The cursor of a key can outlive its last workflow when a deletion races with a change of the same workflow (accepted, ADR 0011).
+- `pollBudget` (4 minutes) is not derived from `WORKER_JOB_TIMEOUT` (5 minutes by default; under 4 minutes nothing is saved), `POLL_PERIOD` has no minimum and a `429` is not waited out.
+- The events a poll stores are not deleted yet (ADR 0003 plans 30 days; [persistence model](persistence-model.md#events)).
