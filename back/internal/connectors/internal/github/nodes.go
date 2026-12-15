@@ -6,10 +6,6 @@ import (
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
-// repositoryParam is the parameter of every GitHub node that acts on one
-// repository.
-var repositoryParam = node.Param{Name: paramRepository, Type: node.TypeString, Required: true, Description: "The repository, as owner/name."}
-
 // errTriggerNotExecuted is what Execute of a trigger returns: the engine takes
 // a trigger's keys from its event and never executes a trigger.
 var errTriggerNotExecuted = errors.New("a trigger is not executed")
