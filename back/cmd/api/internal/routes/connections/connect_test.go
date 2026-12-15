@@ -1,7 +1,9 @@
 package connections_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 
 	server "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
+	"github.com/EwanCz/Area/back/internal/connections"
 )
 
 const services = "http://localhost:5173/services"
@@ -21,13 +24,19 @@ const services = "http://localhost:5173/services"
 // token endpoint answers status and body.
 func connectable(t *testing.T, status int, body string) *apitest.WorkflowsServer {
 	t.Helper()
+	return connectableRevoking(t, status, body, nil)
+}
+
+// connectableRevoking is connectable with the revokers of the providers.
+func connectableRevoking(t *testing.T, status int, body string, revokers map[string]connections.Revoker) *apitest.WorkflowsServer {
+	t.Helper()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = fmt.Fprint(w, body)
 	}))
 	t.Cleanup(provider.Close)
-	return apitest.ServeWorkflows(t, server.Server{ReturnURL: services, OAuth2: map[string]*oauth2.Config{"github": {
+	return apitest.ServeWorkflows(t, server.Server{ReturnURL: services, Revokers: revokers, OAuth2: map[string]*oauth2.Config{"github": {
 		ClientID: "id", ClientSecret: "client-secret", RedirectURL: "http://localhost:8080/api/connections/github/callback", Scopes: []string{"read"},
 		Endpoint: oauth2.Endpoint{AuthURL: "https://provider.example/authorize", TokenURL: provider.URL, AuthStyle: oauth2.AuthStyleInParams},
 	}}})
@@ -179,5 +188,86 @@ func TestADatabaseThatFailsConnectsNothing(t *testing.T) {
 	want := services + "?error=connection.failed&service=github"
 	if got := callback(t, bob, url.Values{"state": {state}, "code": {"the-code"}}); got != want {
 		t.Errorf("bob is sent to %s, want %s", got, want)
+	}
+}
+
+// discardingRevoker is a revoker that also frees what a replaced connection
+// left, like Discord's.
+type discardingRevoker struct {
+	fakeRevoker
+	discarded []connections.Connection
+	answer    error
+}
+
+func (d *discardingRevoker) Discard(_ context.Context, c connections.Connection) error {
+	d.discarded = append(d.discarded, c)
+	return d.answer
+}
+
+// reconnect makes bob, whose handler is bob, connect to github again.
+func reconnect(t *testing.T, s *apitest.WorkflowsServer, bob http.Handler) string {
+	t.Helper()
+	s.Connect("bob", "github")
+	return callback(t, bob, url.Values{"state": {start(t, bob)}, "code": {"the-code"}})
+}
+
+func TestConnectingAgainFreesWhatTheReplacedConnectionLeft(t *testing.T) {
+	t.Parallel()
+	var d discardingRevoker
+	s := connectableRevoking(t, 200, granted, map[string]connections.Revoker{"github": &d})
+	bob := s.As("bob")
+	if got, want := reconnect(t, s, bob), services+"?service=github"; got != want {
+		t.Errorf("bob is sent to %s, want %s", got, want)
+	}
+	if len(d.discarded) != 1 || d.discarded[0].AccessToken != apitest.AccessToken || len(d.revoked) != 0 {
+		t.Errorf("discarded %+v and revoked %d, want the old connection discarded once and no revocation: the grant of the new one stays",
+			d.discarded, len(d.revoked))
+	}
+	if got := list(t, bob); len(got) != 1 || got[0].Status != "connected" {
+		t.Errorf("bob lists %+v, want github connected", got)
+	}
+}
+
+func TestAFirstConnectionOrAFailedOneFreesNothing(t *testing.T) {
+	t.Parallel()
+	var d discardingRevoker
+	s := connectableRevoking(t, 200, granted, map[string]connections.Revoker{"github": &d})
+	bob := s.As("bob")
+	callback(t, bob, url.Values{"state": {start(t, bob)}, "code": {"the-code"}})
+	if len(d.discarded) != 0 {
+		t.Errorf("a first connection discarded %+v, want nothing", d.discarded)
+	}
+	// The consent is refused: the old connection is still the one in use.
+	callback(t, bob, url.Values{"state": {start(t, bob)}, "error": {"access_denied"}})
+	if len(d.discarded) != 0 {
+		t.Errorf("a refused consent discarded %+v, want nothing", d.discarded)
+	}
+}
+
+// Google ends the whole grant when one token is revoked, so its revoker is not
+// asked to free the old connection: it would end the new one.
+func TestAServiceWhoseRevocationEndsTheGrantIsNotAskedToFreeAReplacedConnection(t *testing.T) {
+	t.Parallel()
+	var f fakeRevoker
+	s := connectableRevoking(t, 200, granted, map[string]connections.Revoker{"github": &f})
+	bob := s.As("bob")
+	if got, want := reconnect(t, s, bob), services+"?service=github"; got != want {
+		t.Errorf("bob is sent to %s, want %s", got, want)
+	}
+	if len(f.revoked) != 0 {
+		t.Errorf("%d revocations, want none", len(f.revoked))
+	}
+}
+
+func TestAFailureToFreeTheReplacedConnectionDoesNotUndoTheNewOne(t *testing.T) {
+	t.Parallel()
+	d := discardingRevoker{answer: errors.New("discord is down")}
+	s := connectableRevoking(t, 200, granted, map[string]connections.Revoker{"github": &d})
+	bob := s.As("bob")
+	if got, want := reconnect(t, s, bob), services+"?service=github"; got != want {
+		t.Errorf("bob is sent to %s, want %s", got, want)
+	}
+	if got := list(t, bob); len(got) != 1 || got[0].Status != "connected" {
+		t.Errorf("bob lists %+v, want github connected", got)
 	}
 }
