@@ -44,10 +44,9 @@ func (r *Receiver) Verify(header http.Header, body []byte) error {
 	return nil
 }
 
-// pullRequestEvent holds the members of a pull_request payload the product reads.
-type pullRequestEvent struct {
-	Action       string `json:"action"`
-	Number       int    `json:"number"`
+// eventSource is where an event comes from, in the payload of every event the
+// product reads: the installation of the App, and the repository.
+type eventSource struct {
 	Installation struct {
 		ID int64 `json:"id"`
 	} `json:"installation"`
@@ -55,6 +54,13 @@ type pullRequestEvent struct {
 		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 	} `json:"repository"`
+}
+
+// pullRequestEvent holds the members of a pull_request payload the product reads.
+type pullRequestEvent struct {
+	Action string `json:"action"`
+	Number int    `json:"number"`
+	eventSource
 	PullRequest struct {
 		ID      int64  `json:"id"`
 		Title   string `json:"title"`

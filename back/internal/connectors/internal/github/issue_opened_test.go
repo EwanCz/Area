@@ -3,6 +3,7 @@ package github
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -77,7 +78,7 @@ func TestTheLabelsOfAnIssueAreTheirNamesJoinedByACommaAndASpace(t *testing.T) {
 	many := make([]any, 100)
 	names := make([]string, 100)
 	for i := range many {
-		names[i] = "label-" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		names[i] = fmt.Sprintf("label-%d", i)
 		many[i] = label(names[i])
 	}
 	tests := map[string]struct {
@@ -145,25 +146,26 @@ func TestParseIgnoresAPullRequestSeenAsAnIssue(t *testing.T) {
 	})
 }
 
+// absent marks a member to remove from the payload.
+var absent = new(struct{})
+
 func TestParseRefusesAnIssuePayloadItCannotRead(t *testing.T) {
-	without := func(path ...string) func(payload, issue map[string]any) {
+	// edit sets the member at path, or removes it when value is absent.
+	edit := func(value any, path ...string) func(payload, issue map[string]any) {
 		return func(payload, _ map[string]any) {
 			m := payload
 			for _, p := range path[:len(path)-1] {
 				m = m[p].(map[string]any)
 			}
-			delete(m, path[len(path)-1])
-		}
-	}
-	set := func(value any, path ...string) func(payload, issue map[string]any) {
-		return func(payload, _ map[string]any) {
-			m := payload
-			for _, p := range path[:len(path)-1] {
-				m = m[p].(map[string]any)
+			if value == absent {
+				delete(m, path[len(path)-1])
+				return
 			}
 			m[path[len(path)-1]] = value
 		}
 	}
+	without := func(path ...string) func(payload, issue map[string]any) { return edit(absent, path...) }
+	set := edit
 	tests := map[string]func(payload, issue map[string]any){
 		"no issue id":          without("issue", "id"),
 		"an issue id 0":        set(0, "issue", "id"),

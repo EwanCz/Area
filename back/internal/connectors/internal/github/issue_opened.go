@@ -67,14 +67,8 @@ func (t IssueOpened) Recheck(ctx context.Context, in node.Input, w node.Watch) e
 
 // issueEvent holds the members of an issues payload the product reads.
 type issueEvent struct {
-	Action       string `json:"action"`
-	Installation struct {
-		ID int64 `json:"id"`
-	} `json:"installation"`
-	Repository struct {
-		ID       int64  `json:"id"`
-		FullName string `json:"full_name"`
-	} `json:"repository"`
+	Action string `json:"action"`
+	eventSource
 	Issue struct {
 		ID      int64  `json:"id"`
 		Number  int    `json:"number"`
