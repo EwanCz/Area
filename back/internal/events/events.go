@@ -3,9 +3,11 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +38,13 @@ type ProcessArgs struct {
 
 // Kind names the job in the queue.
 func (ProcessArgs) Kind() string { return "process-event" }
+
+// PurgeArgs is the job that deletes the events kept long enough. It carries
+// nothing: the retention is read by the worker that runs it.
+type PurgeArgs struct{}
+
+// Kind names the job in the queue.
+func (PurgeArgs) Kind() string { return "purge-events" }
 
 // Store writes the table events.
 type Store struct {
@@ -68,7 +77,15 @@ func (s *Store) Save(ctx context.Context, e *Event) (bool, error) {
 // how many events were new; one already stored (the same service, subscription
 // and provider id) writes and queues nothing, as for Save. after lets a poll
 // move its cursor in that transaction.
+//
+// The events are written in the order of their identity, whatever the order of
+// list: two polls that found the same occurrences in opposite orders would
+// otherwise each hold a row the other waits for, and PostgreSQL would abort one
+// of them with a deadlock.
 func (s *Store) SaveAll(ctx context.Context, list []*Event, after func(tx *gorm.DB) error) (int, error) {
+	list = slices.SortedFunc(slices.Values(list), func(a, b *Event) int {
+		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Subscription, b.Subscription), cmp.Compare(a.ProviderID, b.ProviderID))
+	})
 	created := 0
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, e := range list {
@@ -115,4 +132,30 @@ func (s *Store) Get(ctx context.Context, id uuid.UUID) (Event, error) {
 		return Event{}, fmt.Errorf("reading an event: %w", err)
 	}
 	return e, nil
+}
+
+// DeleteBatch is how many events one DELETE removes: a purge of a large
+// backlog is many short statements, never one that holds the table.
+const DeleteBatch = 1000
+
+// DeleteBefore deletes the events received strictly before cutoff, in batches
+// of DeleteBatch, and returns how many it deleted. An event received exactly
+// at cutoff stays. The runs an event started are kept, with no event
+// (runs.event_id is set to null). On an error or a cancelled ctx it returns
+// the number deleted so far: each batch is committed, so a later call carries
+// on from there.
+func (s *Store) DeleteBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	var total int64
+	for {
+		res := s.db.WithContext(ctx).Exec(
+			"DELETE FROM events WHERE id IN (SELECT id FROM events WHERE received_at < ? ORDER BY received_at LIMIT ?)",
+			cutoff, DeleteBatch)
+		if res.Error != nil {
+			return total, fmt.Errorf("deleting old events: %w", res.Error)
+		}
+		total += res.RowsAffected
+		if res.RowsAffected < DeleteBatch {
+			return total, nil
+		}
+	}
 }

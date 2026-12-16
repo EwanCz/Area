@@ -82,6 +82,8 @@ services:
       WORKER_RESCUE_AFTER: ${WORKER_RESCUE_AFTER:-}
       # Empty: 4 jobs at once per worker container.
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-}
+      # Empty: events are kept 720h (30 days), then deleted.
+      EVENT_RETENTION: ${EVENT_RETENTION:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

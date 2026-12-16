@@ -76,7 +76,7 @@ It gives the empty scheduler its first job, adds a table, and fixes the identity
 - A poll that cannot complete never moves the cursor, so the window only grows: a key whose matches since the cursor exceed what one poll can read does not recover when the burst ends. The way out is to disable the last workflow that watches the key and enable it again, which starts a new cursor.
 - Two users whose workflows record the same key share one poll, which runs with the token of the oldest owner that works; if another loses access and leaves the workflow enabled, the poll still stores the events that start it, unless the connector checks the owner again (`node.Rechecker`).
 - **A cursor can outlive its last watcher (accepted).** `workflows.Store.Delete` reads the watches of a workflow without locking its row, then deletes it and releases the keys it read; an `Enable` or a `Replace` of the same workflow, which lock the row, can commit in between. The cascade then removes the new watch, only the old key is released, and the cursor of the new key stays: the scheduler queues a poll for it each period and the worker logs `no owner could poll`. Read in the code, not reproduced.
-- **The events a poll stores are not deleted yet.** ADR 0003 plans 30 days and no job does it on this branch, so the texts stay as long as the database does.
+- **The events a poll stores are deleted after `EVENT_RETENTION`** (720 h, 30 days, **provisional**) by the `purge-events` job of the worker, as ADR 0003 decides ([retention of events](../architecture/workflow-model.md#retention-of-events)); the texts of a third party do not stay as long as the database does.
 
 ## How to observe it
 

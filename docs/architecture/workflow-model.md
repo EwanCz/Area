@@ -139,6 +139,8 @@ cd back && go test -run Validate -v ./internal/workflows/
 | A service sends the same occurrence twice (a retried webhook, a new delivery id for the same body) | stored once: an event is unique on its service, its subscription and the provider's occurrence id (`UNIQUE (service, subscription, provider_id)`) | yes. `TestSaveIgnoresTheSameOccurrence`, and `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` on the webhook route |
 | The job that turns an event into runs runs twice | no second run: a run is unique on its event and its workflow (`UNIQUE (event_id, workflow_id)`) | yes. `TestCreateStartsAWorkflowOncePerEvent`, and `TestAnEventProcessedTwiceQueuesOneRunPerWorkflow` on the job |
 | The job that executes a run runs twice | a run that ended is not executed again; a running one resumes: a step already recorded is not called again, and a step in flight when the worker died runs again. No connector passes an idempotency key: neither provider offers one | yes. `TestAJobOfAnEndedOrUnknownRunDoesNothing`, `TestARunKilledAfterItsFirstReactionResumesWithoutCallingItAgain` ([in the worker](#in-the-worker)) |
+| Two polls overlap, or a poll and a webhook report the same occurrences | each occurrence is stored once, queued once and starts each workflow that watches it once, whatever the order the occurrences arrive in and however many times their jobs run | yes. `TestOccurrencesReportedTwiceStartEachWorkflowOnce` (`back/cmd/worker`): two concurrent `SaveAll` calls, the one a poll makes, with the same three occurrences in opposite orders, each job run twice, six runs for two workflows. `SaveAll` writes the events in the order of their identity, so two polls never wait for each other's rows (`TestSaveAllOfTheSameOccurrencesInOppositeOrdersFailsForNeither`: 200 events each way; without the order PostgreSQL aborts one poll with `deadlock detected`) |
+| An occurrence arrives after its event was deleted | stored as a new event and starts the workflows again: the unique constraint only remembers an event while it is kept. `EVENT_RETENTION` is at least 72 h, longer than the 3 days GitHub redelivers a delivery | yes. `TestAnOccurrenceReceivedAfterItsEventWasDeletedIsStoredAgain`; `TestReadRetentionTakesThirtyDaysAndRefusesLessThanTheTimeGitHubRedelivers` |
 | A step references a key the run does not have at run time | fails the run before the node is called (`ErrMissingValue`, naming the parameter and reference), never sends an empty value; values are substituted verbatim in one pass and never evaluated | yes. `TestResolveFailsBeforeCallingNodeOnMissingOrInvalidReference`, `TestResolveMissingErrorIsDeterministicAcrossParameters`, `TestResolveNeverRescansOrEvaluatesValues` (`back/internal/engine/resolve_test.go`); save-time checks also refuse references to undeclared keys (see [References between steps](#references-between-steps)) |
 
 Observe what is built, from `back/`, with a database:
@@ -148,3 +150,19 @@ TEST_DATABASE_URL=… go test -count=1 -v -run 'TestSaveIgnoresTheSameOccurrence
 ```
 
 Expected: three `--- PASS` lines, then `ok` for each package. `TestCreateWithoutEventIsNeverADuplicate` checks the other side: runs started without an event (by hand) are never refused as copies of one another.
+
+### Retention of events
+
+An event is kept so that a delivery arriving again is recognised. The worker deletes it once it is old enough: the `purge-events` job is inserted by the queue every hour and when a worker starts, by the one worker River elects leader, so several workers purge once. It deletes the events received strictly before `now - EVENT_RETENTION`, in batches of `events.DeleteBatch` (1000), each batch committed on its own: a purge cut by a stop or an error keeps what it deleted and the next hour carries on.
+
+- `EVENT_RETENTION` is a Go duration (`720h`, not `30d`); empty means 720 h, 30 days, **provisional** until the team has seen the volume of events. Under 72 h the worker refuses to start and names the variable: GitHub redelivers a delivery of the past 3 days, and an event purged before that would start its workflows a second time.
+- An event received exactly at the limit is kept; one microsecond older is deleted.
+- The runs of a deleted event stay, with their trigger data and no event (`ON DELETE SET NULL`). A `process-event` job still waiting for a deleted event ends with no run ([`TestAnEventDeletedBeforeItsJobQueuesNothing`](#in-the-worker)).
+
+Observe it, from `back/`, with a database:
+
+```bash
+TEST_DATABASE_URL=… go test -count=1 -v -run 'DeleteBefore|ThePurge|WorkerPurges|Retention' ./internal/events/ ./cmd/worker/
+```
+
+Expected: every test passes. `TestDeleteBeforeKeepsTheEventReceivedAtTheCutoffAndDeletesTheOnesBefore` holds the boundary, `TestAWorkerPurgesTheOldEventsWhenItStarts` runs the real queue with the periodic job, and `TestThePurgeDeletesTheEventsPastTheRetentionAndKeepsTheRunsTheyStarted` checks the kept run. `TestWorkerRefusesToStartWithARetentionShorterThanThreeDays` shows the refusal of `EVENT_RETENTION=71h`.
