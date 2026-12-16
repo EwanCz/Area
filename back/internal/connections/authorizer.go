@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"golang.org/x/oauth2"
 	"gorm.io/gorm/clause"
 
+	"github.com/EwanCz/Area/back/internal/envvar"
 	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
@@ -97,21 +97,13 @@ func CheckAddresses(configs map[string]*oauth2.Config, returnURL string) error {
 	for service, config := range configs {
 		if config.RedirectURL != "" {
 			connectable = true
-			errs = append(errs, checkAddress("the redirect URL of "+service, config.RedirectURL))
+			errs = append(errs, envvar.CheckAddress("the redirect URL of "+service, config.RedirectURL))
 		}
 	}
 	if connectable {
-		errs = append(errs, checkAddress("CONNECTIONS_RETURN_URL", returnURL))
+		errs = append(errs, envvar.CheckAddress("CONNECTIONS_RETURN_URL", returnURL))
 	}
 	return errors.Join(errs...)
-}
-
-func checkAddress(name, address string) error {
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(address, "?#") {
-		return fmt.Errorf("%s is %q: want an http or https address without a query", name, address)
-	}
-	return nil
 }
 
 // Connectable reports whether users can connect service.
