@@ -89,7 +89,7 @@ func (s *WorkflowsServer) Connect(name, service string) {
 	}
 	refresh := "refresh-secret"
 	c := connections.Connection{UserID: user.ID, Service: service, AccessToken: AccessToken, RefreshToken: &refresh}
-	if err := dbtest.Connections(s.t, s.db).Save(s.t.Context(), c); err != nil {
+	if _, err := dbtest.Connections(s.t, s.db).Save(s.t.Context(), c); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -102,6 +102,17 @@ func (s *WorkflowsServer) Watches() []string {
 	err := s.db.Raw(`SELECT w.name || ': ' || s.service || ' ' || s.subscription || ' ' || s.resource
 		FROM workflow_watches s JOIN workflows w ON w.id = s.workflow_id ORDER BY 1`).Scan(&rows).Error
 	if err != nil {
+		s.t.Fatal(err)
+	}
+	return rows
+}
+
+// Cursors returns the keys that have a poll cursor, one "<service> <subscription>"
+// per row, sorted.
+func (s *WorkflowsServer) Cursors() []string {
+	s.t.Helper()
+	var rows []string
+	if err := s.db.Raw("SELECT service || ' ' || subscription FROM poll_cursors ORDER BY 1").Scan(&rows).Error; err != nil {
 		s.t.Fatal(err)
 	}
 	return rows

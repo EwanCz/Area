@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +40,14 @@ var (
 	// ErrScopesMissing is returned when the user allowed only a part of what
 	// the service asks for.
 	ErrScopesMissing = errors.New("scopes missing")
+	// ErrWebhookMissing is returned when the provider created no usable
+	// webhook although the scope asked for one.
+	ErrWebhookMissing = errors.New("webhook missing")
 )
+
+// scopeWebhook is the scope that makes the provider create a webhook with the
+// consent and send it in the token response (Discord's webhook.incoming).
+const scopeWebhook = "webhook.incoming"
 
 // authorization is a connection a user started, as stored in the table
 // authorizations.
@@ -131,13 +140,14 @@ func (a *Authorizer) Start(ctx context.Context, userID uuid.UUID, service string
 }
 
 // Finish saves the connection of the user userID to service that its provider
-// sent back as got, in place of the one they had. userID must come from the
-// session of the request: a user who followed the address another one got from
-// Start must not give that other one their account.
-func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service string, got Callback) error {
+// sent back as got, in place of the one they had, which it returns (see
+// Store.Save). userID must come from the session of the request: a user who
+// followed the address another one got from Start must not give that other
+// one their account.
+func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service string, got Callback) (replaced *Connection, err error) {
 	config, ok := a.configs[service]
 	if !ok {
-		return ErrNotConnectable
+		return nil, ErrNotConnectable
 	}
 	// A code works once: a browser that leaves must not lose its tokens.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishBudget)
@@ -146,17 +156,17 @@ func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service strin
 	verifier, err := a.take(ctx, userID, service, got.State)
 	switch {
 	case err != nil:
-		return err
+		return nil, err
 	case got.Error == "access_denied":
-		return ErrConsentRefused
+		return nil, ErrConsentRefused
 	case got.Error != "" || got.Code == "":
-		return fmt.Errorf("connecting %s: the provider sent no code and the error %.64q", service, got.Error)
+		return nil, fmt.Errorf("connecting %s: the provider sent no code and the error %.64q", service, got.Error)
 	}
 
 	callCtx := context.WithValue(ctx, oauth2.HTTPClient, a.provider)
 	token, err := config.Exchange(callCtx, got.Code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return providerError("connecting "+service, httpclient.Explain(ctx, a.provider, err))
+		return nil, providerError("connecting "+service, httpclient.Explain(ctx, a.provider, err))
 	}
 	c := Connection{UserID: userID, Service: service, AccessToken: token.AccessToken}
 	if token.RefreshToken != "" {
@@ -168,9 +178,30 @@ func (a *Authorizer) Finish(ctx context.Context, userID uuid.UUID, service strin
 	asked := strings.Join(config.Scopes, " ")
 	c.Scopes = grantedScopes(token, asked)
 	if !includesScopes(c.Scopes, asked) {
-		return ErrScopesMissing
+		return nil, ErrScopesMissing
+	}
+	if slices.Contains(config.Scopes, scopeWebhook) {
+		webhook, ok := webhookOf(token)
+		if !ok {
+			return nil, ErrWebhookMissing
+		}
+		c.Webhook = &webhook
 	}
 	return a.store.Save(ctx, c)
+}
+
+// webhookOf returns the webhook object of the token response as JSON, when it
+// holds the id and the token of a webhook.
+func webhookOf(token *oauth2.Token) (string, bool) {
+	object, _ := token.Extra("webhook").(map[string]any)
+	if id, _ := object["id"].(string); id == "" {
+		return "", false
+	}
+	if secret, _ := object["token"].(string); secret == "" {
+		return "", false
+	}
+	encoded, err := json.Marshal(object)
+	return string(encoded), err == nil
 }
 
 // take deletes the authorization of state, which must be live and started by

@@ -25,13 +25,14 @@ import (
 
 // spy counts its calls and records what its last call received.
 type spy struct {
-	def    node.Definition
-	out    node.Values
-	err    error // returned together with out
-	calls  int
-	params node.Values
-	token  func(ctx context.Context) (string, error)
-	onCall func() // runs inside Execute, e.g. to cancel the run
+	def     node.Definition
+	out     node.Values
+	err     error // returned together with out
+	calls   int
+	params  node.Values
+	token   func(ctx context.Context) (string, error)
+	webhook func(ctx context.Context) (string, error)
+	onCall  func() // runs inside Execute, e.g. to cancel the run
 }
 
 func (s *spy) Definition() node.Definition            { return s.def }
@@ -40,6 +41,7 @@ func (s *spy) Execute(ctx context.Context, in node.Input) (node.Values, error) {
 	s.calls++
 	s.params = in.Params
 	s.token = in.Token
+	s.webhook = in.Webhook
 	if s.onCall != nil {
 		s.onCall()
 	}
@@ -388,6 +390,52 @@ func TestTokenWithoutSourceErrors(t *testing.T) {
 	}
 }
 
+func TestWebhookByAuthMode(t *testing.T) {
+	plain := reaction("plain")
+	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
+	var asked string
+	var askedFor uuid.UUID
+	e := &Engine{
+		Registry: registry(t, trigger(), plain, secure),
+		Webhooks: func(_ context.Context, user uuid.UUID, service string) (string, error) {
+			asked, askedFor = service, user
+			return `{"id":"1"}`, nil
+		},
+	}
+	res := e.Run(context.Background(), bob, workflows.Definition{
+		Trigger:   step("trigger", "fake.trig"),
+		Reactions: []workflows.Step{step("n1", "fake.plain"), step("n2", "secure.send")},
+	}, node.Values{})
+	if res.Status != StatusSucceeded {
+		t.Fatalf("got %+v", res)
+	}
+	if plain.webhook != nil || secure.webhook == nil {
+		t.Fatalf("webhook: none-auth %v, oauth2 %v", plain.webhook != nil, secure.webhook != nil)
+	}
+	if asked != "" {
+		t.Fatalf("the source was asked for %q before the node asked", asked)
+	}
+	got, err := secure.webhook(context.Background())
+	if err != nil || got != `{"id":"1"}` || asked != "secure" || askedFor != bob {
+		t.Fatalf("webhook %q err %v service %q of the user %s", got, err, asked, askedFor)
+	}
+}
+
+func TestWebhookWithoutSourceErrors(t *testing.T) {
+	secure := &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
+	e := &Engine{Registry: registry(t, trigger(), secure)}
+	e.Run(context.Background(), bob, workflows.Definition{
+		Trigger:   step("trigger", "fake.trig"),
+		Reactions: []workflows.Step{step("n1", "secure.send")},
+	}, node.Values{})
+	if secure.webhook == nil {
+		t.Fatal("oauth2 node got no Webhook func")
+	}
+	if _, err := secure.webhook(context.Background()); !errors.Is(err, ErrNoCredentialSource) {
+		t.Fatalf("Webhook() error = %v, want ErrNoCredentialSource", err)
+	}
+}
+
 // The first reaction needs no connection: it must not run either.
 func TestABlockedWorkflowRunsNoNodeUntilItsServiceIsConnected(t *testing.T) {
 	plain, secure := reaction("plain"), &spy{def: def("secure.send", node.KindReaction), out: node.Values{}}
@@ -434,7 +482,7 @@ func TestAWorkflowOfADisconnectedServiceFailsWithItsReason(t *testing.T) {
 	store := dbtest.Connections(t, db)
 	connect := func() {
 		t.Helper()
-		if err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}); err != nil {
+		if _, err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "x"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -465,7 +513,7 @@ func TestAReactionGetsARefreshedTokenUntilTheUserRevokesIt(t *testing.T) {
 	user := dbtest.User(t, db, "bob")
 	store := dbtest.Connections(t, db)
 	refresh, expired := "refresh-old", time.Now().Add(-time.Hour)
-	if err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "access-old", RefreshToken: &refresh, ExpiresAt: &expired}); err != nil {
+	if _, err := store.Save(t.Context(), connections.Connection{UserID: user, Service: "secure", AccessToken: "access-old", RefreshToken: &refresh, ExpiresAt: &expired}); err != nil {
 		t.Fatal(err)
 	}
 	revoked := false

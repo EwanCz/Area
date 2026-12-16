@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime/quotedprintable"
 	"net/http"
 	"net/mail"
@@ -15,7 +14,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -25,8 +23,6 @@ const (
 	paramBody    = "body"
 	keyMessageID = "message_id"
 
-	// maxAnswer bounds what is read of Gmail's answer: an id, or an error.
-	maxAnswer = 64 << 10
 	// maxWordBytes is the text one encoded word of the subject carries: its
 	// line stays far under the 998 bytes RFC 5322 allows.
 	maxWordBytes = 45
@@ -58,7 +54,7 @@ type SendEmail struct {
 
 // NewSendEmail returns the node that calls Gmail's users.messages.send.
 func NewSendEmail() SendEmail {
-	return SendEmail{endpoint: "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"}
+	return SendEmail{endpoint: defaultBaseURL + "/messages/send"}
 }
 
 func (SendEmail) Definition() node.Definition { return sendDefinition }
@@ -115,12 +111,9 @@ func (s SendEmail) Execute(ctx context.Context, in node.Input) (node.Values, err
 	if err != nil {
 		return nil, fmt.Errorf("gmail: %s is not one email address: %w", paramTo, err)
 	}
-	if in.Token == nil {
-		return nil, errors.New("gmail: no access token for the user")
-	}
-	token, err := in.Token(ctx)
+	token, err := accessToken(ctx, in)
 	if err != nil {
-		return nil, fmt.Errorf("gmail: %w", err)
+		return nil, err
 	}
 	raw := base64.URLEncoding.EncodeToString(message(to, texts[paramSubject], texts[paramBody]))
 	payload, err := json.Marshal(map[string]string{"raw": raw})
@@ -132,18 +125,9 @@ func (s SendEmail) Execute(ctx context.Context, in node.Input) (node.Values, err
 		return nil, fmt.Errorf("gmail: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token) // never in the url: a *url.Error holds it
-	res, err := in.HTTP.Do(req)
+	answer, err := call(ctx, in.HTTP, token, req)
 	if err != nil {
-		return nil, fmt.Errorf("gmail: %w", httpclient.Explain(ctx, in.HTTP, err))
-	}
-	defer func() { _ = res.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
-	if err != nil {
-		return nil, fmt.Errorf("gmail: reading its answer: %w", httpclient.Explain(ctx, in.HTTP, err))
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("gmail answered %d (%s)", res.StatusCode, reason(answer))
+		return nil, err
 	}
 	var sent struct {
 		ID string `json:"id"`

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useListWorkflowRuns } from '../api/generated/runs/runs'
 import { useGetWorkflow } from '../api/generated/workflows/workflows'
 import { ApiError } from '../api/problem'
+import { english } from '../i18n/english'
 import { LoadState } from '../components/LoadState'
 import { Pager } from '../components/Pager'
 import { usePage } from '../components/usePage'
@@ -62,7 +63,7 @@ export function WorkflowPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{shown.name}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {t('workflows.when', { trigger: nodeName(shown.definition.trigger.type) })}
+            <Trans i18nKey="workflows.when" values={{ trigger: nodeName(shown.definition.trigger.type) }} components={english} />
           </p>
           <Blockers blocks={shown.blockedBy} serviceName={serviceName} />
         </div>

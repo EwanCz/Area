@@ -54,7 +54,7 @@ var conditionDefinition = node.Definition{
 	Description: "Compares two values and sends the run down the then or the else branch.",
 	Params: []node.Param{
 		{Name: paramLeft, Type: node.TypeAny, Required: true, Description: "The value to test."},
-		{Name: paramOperator, Type: node.TypeString, Required: true, Description: "How to compare: " + strings.Join(operators, ", ") + "."},
+		{Name: paramOperator, Type: node.TypeString, Required: true, Description: "How to compare the two values.", Options: operators},
 		// Required by Validate for every operator but is_empty, so not here.
 		{Name: paramRight, Type: node.TypeAny, Description: "The value to compare with; unused by is_empty."},
 	},
@@ -67,21 +67,14 @@ type Condition struct{}
 
 func (Condition) Definition() node.Definition { return conditionDefinition }
 
-// Validate refuses an unknown operator and a missing right operand, but not two
-// operands of different types: either may still be a {{ }} reference at save
-// time.
+// Validate refuses an unknown operator (one not in the options of the
+// parameter) and a missing right operand, but not two operands of different
+// types: either may still be a {{ }} reference at save time.
 func (Condition) Validate(params node.Values) []node.FieldError {
 	errs := node.CheckParams(conditionDefinition, params)
-	if node.Missing(params, paramOperator) {
-		return errs // CheckParams already said it is required
-	}
-	op := params[paramOperator]
-	name, _ := op.(string)
+	name, _ := params[paramOperator].(string)
 	if !slices.Contains(operators, name) {
-		return append(errs, node.FieldError{
-			Param:   paramOperator,
-			Message: fmt.Sprintf("%v is not one of %s", op, strings.Join(operators, ", ")),
-		})
+		return errs // CheckParams already refused it: missing or not an option
 	}
 	if name != OpIsEmpty && node.Missing(params, paramRight) {
 		errs = append(errs, node.FieldError{Param: paramRight, Message: "is required"})

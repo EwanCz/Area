@@ -18,6 +18,8 @@ func TestRevokersNeedTheWholeCredentialsOfTheirApp(t *testing.T) {
 		{"no GitHub secret", map[string]string{"GITHUB_CLIENT_ID": "id"}, []string{"gmail"}},
 		{"no GitHub id", map[string]string{"GITHUB_CLIENT_SECRET": "s"}, []string{"gmail"}},
 		{"everything set", map[string]string{"GITHUB_CLIENT_ID": "id", "GITHUB_CLIENT_SECRET": "s"}, []string{"github", "gmail"}},
+		{"no Discord secret", map[string]string{"DISCORD_CLIENT_ID": "id"}, []string{"gmail"}},
+		{"Discord", map[string]string{"DISCORD_CLIENT_ID": "id", "DISCORD_CLIENT_SECRET": "s"}, []string{"discord", "gmail"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

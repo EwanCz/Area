@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../api/problem'
+import { Alert } from './Alert'
 
 const describe = (error: unknown, t: TFunction, exists: (key: string) => boolean): string => {
   if (error instanceof ApiError) {
@@ -28,12 +29,9 @@ export function ErrorMessage({ error, prefix }: { error: unknown; prefix?: strin
     return null
   }
   return (
-    <p
-      role="alert"
-      className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm"
-    >
+    <Alert>
       {prefix !== undefined && `${prefix} `}
       {describe(error, t, (key) => i18n.exists(key))}
-    </p>
+    </Alert>
   )
 }

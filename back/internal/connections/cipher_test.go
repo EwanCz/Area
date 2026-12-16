@@ -152,7 +152,7 @@ func TestSavingAConnectionAgainReplacesItsTokensAndRepairsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The new connection gives neither a refresh token nor an expiry.
-	if err := store.Save(t.Context(), connections.Connection{UserID: bob, Service: "github", AccessToken: "access-new", Scopes: "write"}); err != nil {
+	if _, err := store.Save(t.Context(), connections.Connection{UserID: bob, Service: "github", AccessToken: "access-new", Scopes: "write"}); err != nil {
 		t.Fatal(err)
 	}
 	c := stored(t, db, bob)

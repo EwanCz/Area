@@ -52,22 +52,23 @@ Owned by `back/internal/connections`. One row per user and service, holding the 
 | `service` | `text` | the service id, e.g. `github`; the primary key is `(user_id, service)`, so a user has one connection per service |
 | `access_token` | `text` | the token, encrypted ([below](#how-the-tokens-are-encrypted)) |
 | `refresh_token` | `text` | encrypted too; `NULL` when the provider issued none |
+| `webhook` | `text` | the webhook the provider created with the consent, as JSON, encrypted too; `NULL` for a service that creates none. Discord's `webhook.incoming` is the only one ([connecting a service](connecting-a-service.md#discord-a-webhook-in-one-channel)) |
 | `expires_at` | `timestamptz` | when the access token expires, `NULL` when it does not |
 | `scopes` | `text` | what the user granted |
 | `broken_reason` | `text` | `NULL` while the connection works, otherwise a code clients translate |
 | `created_at`, `updated_at` | `timestamptz` | filled by GORM when a row is inserted; `updated_at` again when it is refreshed or breaks |
 
-The tokens never leave the back end: `Connection` leaves both out of its JSON.
+The tokens and the webhook never leave the back end: `Connection` leaves them out of its JSON, and `Store.List` does not read them.
 
 ### How the tokens are encrypted
 
-`connections.Cipher` encrypts both tokens with AES-256-GCM and a random nonce, under `TOKEN_ENCRYPTION_KEY`, so a copy of the database without that key gives no access to anyone's account ([ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)). The user, the service and the column are authenticated with each token, so one copied to the row of another user is refused. `api` and `worker` refuse to start without a valid key.
+`connections.Cipher` encrypts both tokens and the webhook with AES-256-GCM and a random nonce, under `TOKEN_ENCRYPTION_KEY`, so a copy of the database without that key gives no access to anyone's account ([ADR 0010](../decisions/0010-encrypt-the-tokens-of-the-connected-services.md)). The user, the service and the column are authenticated with each token, so one copied to the row of another user is refused. `api` and `worker` refuse to start without a valid key.
 
 With another key, a token cannot be read: the run fails with an error that names `TOKEN_ENCRYPTION_KEY`, the connection is not marked as broken, and everything works again once the right key is back. Disconnecting still deletes the row, but logs that the token was not revoked.
 
 ### Life of a connection
 
-A connector never reads a token here: `node.Input.Token` asks `connections.Tokens.Token` (`back/internal/connections/tokens.go`) for a valid one.
+A connector never reads a token here: `node.Input.Token` asks `connections.Tokens.Token` (`back/internal/connections/tokens.go`) for a valid one. The webhook of a connection, if the provider created one, reaches a node the same way as `node.Input.Webhook`, served by `connections.Store.Webhook`: it reads the stored webhook and refreshes nothing, so it works whatever the state of the access token. Only a missing or broken connection refuses it.
 
 | State | How a connection gets there | What a run gets |
 |---|---|---|
@@ -81,6 +82,7 @@ A connector never reads a token here: `node.Input.Token` asks `connections.Token
 |---|---|
 | `connection.refresh_refused` | the provider answered a refresh with the error `invalid_grant` or, for GitHub, `bad_refresh_token`: the user revoked the access, or the refresh token expired |
 | `connection.expired` | the access token expired and the provider issued no refresh token; until that moment the token is used |
+| `connection.token_refused` | the provider answered `401` to an access token that had not expired, in a call a user waits for (the builder listing the repositories of GitHub): the user revoked it; only a connection that still holds that token is marked |
 | `connection.scopes_reduced` | the provider answered a refresh with fewer scopes than `scopes` held; the new tokens are kept, so that disconnecting revokes them |
 
 Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `HTTP_REQUEST_TIMEOUT` (15 s) to answer, or a service whose client id and secret are not set. The run fails and the next call tries again.
@@ -90,11 +92,11 @@ Any other failure of a refresh breaks nothing: a provider that is unavailable, a
 - **The caller gives up during a refresh:** the new tokens are saved all the same, since the old refresh token may already be dead. A back end killed between the provider's answer and the save loses them: the next refresh is refused and the user must connect the service again.
 - **A connection whose provider gives no expiry** is never refreshed. A user who revokes it at the provider is not noticed here.
 
-`Store.Delete` deletes a connection and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub and Google are the providers it can revoke at (`connectors.Revokers`). Connecting a service again goes through `Store.Save`, which replaces the tokens and clears `broken_reason`.
+`Store.Delete` deletes a connection and returns it in one statement, so of two simultaneous calls only one gets the token. `DELETE /api/connections/{service}` calls it, then revokes the token at the provider for at most `revokeTimeout` (5 s); a failure is logged, without the token, and the user is disconnected all the same. GitHub, Google and Discord are the providers it can revoke at (`connectors.Revokers`); Discord's deletes the webhook and revokes the tokens. Connecting a service again goes through `Store.Save`, which replaces the tokens and the webhook, clears `broken_reason` and returns the connection it replaced, so that a provider that can ([`connections.Discarder`](connecting-a-service.md)) frees what the old one left.
 
 ### Observe it
 
-- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the nine columns, the primary key and the foreign key.
+- `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d connections'` lists the ten columns, the primary key and the foreign key.
 - `TEST_DATABASE_URL=… go test -v ./internal/connections/` (from `back/`): a user lists only their own connections (`TestListReturnsTheConnectionsOfItsUserSortedByService`), a delete returns the connection once (`TestDeleteReturnsTheConnectionItDeletedThenNothing`, `TestSimultaneousDeletesReturnTheConnectionOnce`) and never another user's (`TestDeleteLeavesTheConnectionOfAnotherUser`), and no token is encoded (`TestAConnectionIsEncodedWithoutItsTokens`).
 - The same command shows the refresh: an expired token is refreshed and saved (`TestTokenOfAnExpiredConnectionIsRefreshedAndSaved`), eight simultaneous refreshes ask the provider once (`TestSimultaneousRefreshesAskTheProviderOnce`), each cause breaks the connection (`TestAConnectionThatCannotBeRefreshedIsMarkedBroken`), a temporary failure does not and shows no token (`TestATemporaryFailureBreaksNothingAndShowsNoToken`), a deletion wins over a refresh (`TestAConnectionDeletedDuringItsRefreshStaysDeleted`), the caller may give up (`TestARefreshIsSavedEvenWhenItsCallerGivesUp`), and a failed save logs no token (`TestAFailedSaveLogsNoToken`). It shows the encryption too: the table holds no token in clear (`TestTheTableHoldsNoTokenInClear`), and a token opens only in its place and with its key (`TestATokenOpensOnlyInItsPlaceAndWithItsKey`).
 - `TEST_DATABASE_URL=… go test -v -run TestAReactionGetsARefreshedToken ./internal/engine/`: a reaction runs with a refreshed token, then fails with the reason once the user revoked the access.
@@ -147,7 +149,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-`core.condition`, `github.pull_request_opened` and `github.comment_pull_request` are registered; `gmail.send_email` is planned, not yet registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition`, `github.pull_request_opened`, `github.comment_pull_request`, `gmail.send_email`, `gmail.email_received` and `discord.post_message` are registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 
@@ -170,8 +172,26 @@ Owned by `back/internal/workflows`. One row per enabled workflow whose trigger w
 
 ### Observe it
 
-- `docker compose exec db psql -U area -d area -c '\d workflow_watches'` lists the five columns above and the index `workflow_watches_resource_idx`.
+- `docker compose exec db psql -U area -d area -c '\d workflow_watches'` lists the five columns above and the indexes `workflow_watches_resource_idx` and `workflow_watches_subscription_idx` (the latter serves the polls, which look a key up by service and subscription).
 - `TEST_DATABASE_URL=… go test -v -run 'Watching|Enable|Disable|Rebinds|DeletingAnEnabled|WrittenSince' ./internal/workflows/` (from `back/`): `Enable` then `Disable` adds then removes the row (`TestEnableRecordsWhatTheWorkflowWatchesAndDisableRemovesIt`); two users' workflows on one resource, and one recorded under another installation, are all found, while another resource, service or trigger type and a disabled workflow with a stale row are not (`TestWatchingFindsEveryWorkflowOfTheResourceAndNoOther`); `Enable` and `Replace` of a workflow written since it was read answer `ErrChanged` and write nothing (`TestAWriteAfterACheckRefusesAWorkflowWrittenSince`); a `Replace` rebinds an enabled workflow (`TestReplaceRebindsAnEnabledWorkflow`); deleting the workflow deletes the row (`TestDeletingAnEnabledWorkflowDeletesWhatItWatches`).
+
+## `poll_cursors`
+
+Owned by `back/internal/polls`. One row per key that an enabled workflow watches by polling, the `(service, subscription)` that [`workflow_watches`](#workflow_watches) records (for `gmail.email_received`, the Gmail account and the search: [Gmail, what an enabled workflow watches](gmail-email-received.md#what-an-enabled-workflow-watches)). The row says from when the poll of that key reads ([polling](polling.md), [decision 0011](../decisions/0011-poll-with-a-scheduler-process-and-a-date-cursor.md)).
+
+| Column | Type | Holds |
+|---|---|---|
+| `service` | `text` | the service of the trigger; with `subscription`, the primary key |
+| `subscription` | `text` | the key of the poll, as `workflow_watches` records it |
+| `since` | `timestamptz` | the date the next poll reads from; it only moves forward |
+
+Enabling a workflow whose trigger is polled creates the row at that moment (`now()`), unless another workflow already watches the key, so nothing older than the enabling starts it. Disabling a workflow, deleting it or changing what it watches deletes the row of the key it stopped watching when no other workflow watches it, in the same transaction. `polls.Track` and `polls.Release` do both, under an advisory lock of the key, so an enabling and a disabling at the same time never leave a watched key without a cursor. A poll moves `since` in the transaction that stores the events it found, never before.
+
+### Observe it
+
+- `TEST_DATABASE_URL=… go test -count=1 -v -run 'Cursor|NotPolled' ./internal/workflows/` (from `back/`): the row exists while a workflow watches the key and goes with the last one (`TestTheCursorOfAPolledKeyLivesAsLongAsAWorkflowWatchesIt`), follows a changed watch (`TestChangingWhatAPolledWorkflowWatchesMovesItsCursor`), and a webhook trigger creates none (`TestAWatchThatIsNotPolledCreatesNoCursor`).
+- `go test -count=1 -v ./internal/polls/`: `since` never goes back (`TestAdvanceMovesACursorForwardOnly`); `Release` deletes the row of its key only, and only when nothing watches it (`TestReleaseDeletesOnlyTheCursorOfItsKeyAndOnlyWhenNothingWatchesIt`).
+- `go test -count=1 -v -run TestDeleting ./internal/workflows/`: deleting an enabled workflow keeps the row while another one watches the key and deletes it with the last one (`TestDeletingAnEnabledPolledWorkflowKeepsTheCursorUntilTheLastOneIsGone`).
 
 ## `events`
 
@@ -186,14 +206,14 @@ Owned by `back/internal/events`. One row per occurrence a service reported.
 | `provider_id` | `text` | the id the service gives the occurrence; for GitHub, `pull_request.id`, read in the signed body |
 | `type` | `text` | the type of the trigger it fires |
 | `data` | `jsonb` | the values of the trigger's keys only, never the whole payload; for a pull request: `repository`, `number`, `title`, `author`, `base_branch`, `url`, `draft` |
-| `received_at` | `timestamptz` | set by the database at insert |
+| `received_at` | `timestamptz` | set by the database at insert; indexed (`events_received_at_idx`), since the purge deletes by this column |
 
-`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. Events are not deleted yet; [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) plans 30 days.
+`(service, subscription, provider_id)` is unique, so an occurrence received twice keeps one row and one job. The row and its `process-event` job are written in one transaction. An event belongs to no user. The worker deletes an event once it was received more than `EVENT_RETENTION` ago (720 h, 30 days, **provisional**; see [Retention of events](workflow-model.md#retention-of-events)). The runs it started stay, with `runs.event_id` set to null, so the history stays readable.
 
 ### Observe it
 
 - `docker compose up -d --build --wait`, then `docker compose exec db psql -U area -d area -c '\d events'` lists the eight columns above and the unique constraint.
-- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass.
+- `TEST_DATABASE_URL=… go test -v ./internal/events/` (from `back/`): `TestSaveStoresTheEventAndQueuesItsJob`, `TestSaveIgnoresTheSameOccurrence`, `TestSaveCreatesOneEventForConcurrentDeliveries` and `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` pass, and so do the purge tests, `TestDeleteBefore…` (the cutoff, the empty table, a backlog of one batch and of one batch plus one).
 
 ## `runs`
 

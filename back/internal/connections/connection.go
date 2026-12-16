@@ -13,10 +13,13 @@ import (
 // Connection is a service a user connected, as stored in the table
 // connections. Its tokens are never sent to a client nor logged.
 type Connection struct {
-	UserID       uuid.UUID  `gorm:"type:uuid;primaryKey"`
-	Service      string     `gorm:"primaryKey"` // a service id of the node registry
-	AccessToken  string     `json:"-"`
-	RefreshToken *string    `json:"-"` // nil when the provider issued none
+	UserID       uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Service      string    `gorm:"primaryKey"` // a service id of the node registry
+	AccessToken  string    `json:"-"`
+	RefreshToken *string   `json:"-"` // nil when the provider issued none
+	// Webhook is the object the provider created with the consent, as JSON; nil
+	// when it created none. Its token is a credential, like the other tokens.
+	Webhook      *string    `json:"-"`
 	ExpiresAt    *time.Time // of the access token; nil when it does not expire
 	Scopes       string
 	BrokenReason *string // a code clients translate; nil while the connection works

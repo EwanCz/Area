@@ -22,25 +22,45 @@ type Store struct {
 func NewStore(db *gorm.DB, cipher *Cipher) *Store { return &Store{db: db, cipher: cipher} }
 
 // Save stores c, a connection the user just made, in place of the one they had
-// to the same service: what was broken works again.
-func (s *Store) Save(ctx context.Context, c Connection) error {
+// to the same service: what was broken works again. It returns the connection
+// it replaced, with its tokens and webhook decrypted, or nil when there was
+// none or when it cannot be decrypted (logged): the save must succeed.
+func (s *Store) Save(ctx context.Context, c Connection) (*Connection, error) {
 	c.BrokenReason = nil
 	s.cipher.sealTokens(&c)
-	err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}, {Name: "service"}},
-		DoUpdates: clause.AssignmentColumns([]string{columnAccess, columnRefresh, "expires_at", "scopes", "broken_reason", "updated_at"}),
-	}).Create(&c).Error
+	var replaced *Connection
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var old []Connection
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND service = ?", c.UserID, c.Service).Find(&old).Error
+		if err != nil {
+			return err
+		}
+		if len(old) > 0 {
+			replaced = &old[0]
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "service"}},
+			DoUpdates: clause.AssignmentColumns([]string{columnAccess, columnRefresh, columnWebhook, "expires_at", "scopes", "broken_reason", "updated_at"}),
+		}).Create(&c).Error
+	})
 	if err != nil {
-		return fmt.Errorf("saving a connection: %w", err)
+		return nil, fmt.Errorf("saving a connection: %w", err)
 	}
-	return nil
+	if replaced != nil {
+		if err := s.cipher.openTokens(replaced); err != nil {
+			slog.WarnContext(ctx, "replaced connection not returned", "service", c.Service, "user", c.UserID, "err", err)
+			return nil, nil
+		}
+	}
+	return replaced, nil
 }
 
 // List returns the connections of the user userID, sorted by service, without
 // their tokens: no reader of a list needs them.
 func (s *Store) List(ctx context.Context, userID uuid.UUID) ([]Connection, error) {
 	var list []Connection
-	if err := s.db.WithContext(ctx).Omit("AccessToken", "RefreshToken").
+	if err := s.db.WithContext(ctx).Omit("AccessToken", "RefreshToken", "Webhook").
 		Where("user_id = ?", userID).Order("service").Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("listing connections: %w", err)
 	}

@@ -1,6 +1,6 @@
 # Connecting a service
 
-A user connects a service (GitHub, Gmail) so that the product can act on their account later, with no client open. The product uses the OAuth2 authorization code flow with PKCE, in `connections.Authorizer` (`back/internal/connections/authorizer.go`). What happens to the tokens afterwards: [life of a connection](persistence-model.md#life-of-a-connection).
+A user connects a service (GitHub, Gmail, Discord) so that the product can act on their account later, with no client open. The product uses the OAuth2 authorization code flow with PKCE, in `connections.Authorizer` (`back/internal/connections/authorizer.go`). What happens to the tokens afterwards: [life of a connection](persistence-model.md#life-of-a-connection).
 
 Which requests connect a service?
 
@@ -23,7 +23,7 @@ sequenceDiagram
 
 1. `POST /api/connections` draws a random `state` and a PKCE secret, stores them in [`authorizations`](persistence-model.md#authorizations), and answers the address of the provider.
 2. The provider sends the browser to `GET /api/connections/{service}/callback`, whether the user consented or refused.
-3. The API deletes the `state`, so it works once, then exchanges the code for tokens and stores the connection, in 8 s at most (`finishBudget`; the call itself has the 15 s of `HTTP_REQUEST_TIMEOUT` at most, [calls to third parties](overview.md#calls-to-third-parties)). It replaces the one the user had to the same service; the old tokens are not revoked, since revoking them at Google would end the new ones too.
+3. The API deletes the `state`, so it works once, then exchanges the code for tokens and stores the connection, in 8 s at most (`finishBudget`; the call itself has the 15 s of `HTTP_REQUEST_TIMEOUT` at most, [calls to third parties](overview.md#calls-to-third-parties)). It replaces the one the user had to the same service. The old tokens are not revoked, since revoking them at Google would end the new ones too; only a provider whose revoker can free what the old connection left without touching the new one is asked to (`connections.Discarder`, which Discord's revoker implements): the callback calls it after saving the new connection, for at most 5 s (`revokeTimeout`), and a failure is only logged.
 4. It always sends the browser to the services screen, with `?service=<id>` and, when the service was not connected, an `error` code ([`openapi.yaml`](../../back/openapi.yaml) lists them). With an `error`, the connection the user had is unchanged.
 
 ## What stops an attack
@@ -38,9 +38,21 @@ sequenceDiagram
 
 A user who unticks one of the permissions at Google is not connected (`connection.scopes_missing`): the workflows would fail later, with no one watching.
 
+## Discord: a webhook in one channel
+
+Discord is connected with the scope `webhook.incoming` (`back/internal/connectors/internal/discord`). The user picks a server and a channel on Discord's page, and Discord answers the exchange of the code with, besides the tokens, a `webhook` object: the id and the token of a webhook of that channel. Every post of the product will go through it, so the connection needs no bot and the builder needs no list of channels.
+
+- **The webhook is stored with the connection**, in the column `webhook`, encrypted like the tokens ([persistence model](persistence-model.md#how-the-tokens-are-encrypted)) and never sent to a client. A scope `webhook.incoming` whose answer holds no webhook with a string `id` and `token` connects nothing (`ErrWebhookMissing`); the callback then answers like for any other failure of the provider, `error=connection.failed`.
+- **One connection, one channel.** To post in another channel, the user connects again and picks it; the first webhook is then deleted at Discord (`DELETE /webhooks/{id}/{token}`), since each consent creates a new one and the old would keep accepting posts.
+- **Disconnecting deletes the webhook** and revokes the tokens (`POST /oauth2/token/revoke`), each even when the other fails. A webhook Discord does not know any more counts as deleted.
+- **The access token lives 7 days, and nothing depends on it.** The webhook does not expire, and no node asks for the access token, so a connection is never marked **Not working** when it expires. A node that asked for it would get it refreshed.
+- **The webhook reaches the reaction as `Input.Webhook`**, not as the token: [`discord.post_message`](discord-post-message.md) posts through it.
+- **Not yet done: the check of a real consent:** no Discord application was registered for these tests, so the answers of Discord are simulated from its documentation, and whether its token endpoint accepts the PKCE challenge for this scope is not tried.
+- **A webhook that Discord created but the product could not save** (the database failing after the exchange) is not deleted: it stays in the channel's settings until someone removes it there.
+
 ## The addresses
 
-Whoever controls the environment of the server controls the list: `GITHUB_REDIRECT_URL` and `GMAIL_REDIRECT_URL` are where each provider sends the browser back, and `CONNECTIONS_RETURN_URL` where it ends. Each provider compares the first two, character for character, with those registered in its app ([README](../../README.md#services-and-their-oauth-apps)). `api` refuses to start when one is not an `http` or `https` address, or when a service can be connected without `CONNECTIONS_RETURN_URL`.
+Whoever controls the environment of the server controls the list: `GITHUB_REDIRECT_URL`, `GMAIL_REDIRECT_URL` and `DISCORD_REDIRECT_URL` are where each provider sends the browser back, and `CONNECTIONS_RETURN_URL` where it ends. Each provider compares the first two, character for character, with those registered in its app ([README](../../README.md#services-and-their-oauth-apps)). `api` refuses to start when one is not an `http` or `https` address, or when a service can be connected without `CONNECTIONS_RETURN_URL`.
 
 The browser must reach the callback under the same host name as the web client, such as `localhost` for both, otherwise it does not send the session cookie and the answer is `connection.state_invalid`.
 
@@ -62,6 +74,12 @@ curl -i -b cookies 'http://localhost:8080/api/connections/github/callback?state=
                                   # 303, Location: http://localhost:5173/services?error=connection.state_invalid&service=github
 ```
 
+Discord, from `back/`: the webhook is stored encrypted and never listed (`TestAWebhookIsStoredEncryptedAndNeverListed`), a callback without a usable webhook connects nothing (`TestADiscordCallbackWithoutAUsableWebhookConnectsNothing`), connecting again returns the replaced webhook (`TestConnectingDiscordAgainReturnsTheWebhookItReplaced`) and the callback deletes it at Discord, without revoking the new grant (`TestConnectingAgainFreesWhatTheReplacedConnectionLeft`), a Gmail-like revoker is not asked to (`TestAServiceWhoseRevocationEndsTheGrantIsNotAskedToFreeAReplacedConnection`), the expired token breaks nothing (`TestAnExpiredDiscordAccessTokenDoesNotBreakTheConnection`), and no error holds the token of the webhook (`TestNoErrorHoldsACredential`):
+
+```bash
+TEST_DATABASE_URL=… go test -v -run 'Discord|Webhook|Replaced|FreesWhat|NoErrorHolds' ./internal/connections/ ./internal/connectors/... ./cmd/api/internal/routes/connections/
+```
+
 From the browser: [connecting a service in the web client](../../README.md#connecting-and-disconnecting-a-service).
 
-A real consent at GitHub and at Google was tried on 2026-12-12. Registering the two apps and checking a real connection, step by step: [setting up GitHub and Gmail](setting-up-github-and-gmail.md).
+A real consent at GitHub and at Google was tried on 2026-12-12; none was tried at Discord yet. Registering the apps and checking a real connection, step by step: [setting up GitHub and Gmail](setting-up-github-and-gmail.md), and [Discord](setting-up-github-and-gmail.md#7-add-discord-optional).

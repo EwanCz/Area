@@ -243,6 +243,12 @@ func TestValidate(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a reference as operator", func(t *testing.T) {
+		errs := (Condition{}).Validate(node.Values{"left": "a", "operator": "{{ trigger.op }}", "right": "b"})
+		if len(errs) != 1 || errs[0].Param != "operator" {
+			t.Fatalf("errs = %v, want one error on operator", errs)
+		}
+	})
 	t.Run("missing operator", func(t *testing.T) {
 		errs := (Condition{}).Validate(node.Values{"left": "a", "right": "b"})
 		if len(errs) != 1 || errs[0].Param != "operator" {
@@ -273,7 +279,7 @@ func TestDefinition(t *testing.T) {
 	}
 	want := map[string]node.Param{
 		"left":     {Name: "left", Type: node.TypeAny, Required: true},
-		"operator": {Name: "operator", Type: node.TypeString, Required: true},
+		"operator": {Name: "operator", Type: node.TypeString, Required: true, Options: operators},
 		"right":    {Name: "right", Type: node.TypeAny},
 	}
 	if len(d.Params) != len(want) {
@@ -281,8 +287,8 @@ func TestDefinition(t *testing.T) {
 	}
 	for _, p := range d.Params {
 		w := want[p.Name]
-		if p.Type != w.Type || p.Required != w.Required {
-			t.Errorf("param %s = %+v, want type %s required %v", p.Name, p, w.Type, w.Required)
+		if p.Type != w.Type || p.Required != w.Required || !slices.Equal(p.Options, w.Options) {
+			t.Errorf("param %s = %+v, want type %s required %v options %v", p.Name, p, w.Type, w.Required, w.Options)
 		}
 	}
 	if Service.ID != "core" || Service.Auth != node.AuthNone || Service.Name == "" || Service.Description == "" {

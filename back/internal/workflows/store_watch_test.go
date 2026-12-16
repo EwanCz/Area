@@ -2,6 +2,7 @@ package workflows_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -200,4 +201,143 @@ func countWatches(t *testing.T, db *gorm.DB, id uuid.UUID) int64 {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// polledKey is what a polled trigger of the service "fake" watches: the key of
+// a poll, as subscription and resource.
+func polledKey(key string) *workflows.Source {
+	return &workflows.Source{Service: "fake", Watch: node.Watch{Subscription: key, Resource: key}, Polled: true}
+}
+
+// cursors returns the keys that have a cursor, sorted.
+func cursors(t *testing.T, db *gorm.DB) []string {
+	t.Helper()
+	var keys []string
+	if err := db.Raw("SELECT service || ':' || subscription FROM poll_cursors ORDER BY 1").Scan(&keys).Error; err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+func TestTheCursorOfAPolledKeyLivesAsLongAsAWorkflowWatchesIt(t *testing.T) {
+	t.Parallel()
+	store, db, ids := storeAndDB(t, "owner")
+	first, second := create(t, store, ids[0], "first"), create(t, store, ids[0], "second")
+
+	enable(t, store, first, polledKey("a/1"))
+	var created string
+	if err := db.Raw("SELECT since::text FROM poll_cursors").Scan(&created).Error; err != nil || created == "" {
+		t.Fatalf("cursor of a/1 not created: %q, %v", created, err)
+	}
+	if got := cursors(t, db); !reflect.DeepEqual(got, []string{"fake:a/1"}) {
+		t.Fatalf("cursors after the first Enable = %v, want [fake:a/1]", got)
+	}
+
+	// A second workflow on the same key shares its cursor, and leaves it where it stands.
+	enable(t, store, second, polledKey("a/1"))
+	var again string
+	if err := db.Raw("SELECT since::text FROM poll_cursors").Scan(&again).Error; err != nil || again != created {
+		t.Errorf("cursor after the second Enable = %q, %v, want %q unchanged", again, err, created)
+	}
+
+	if _, err := store.Disable(t.Context(), first.UserID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(t, db); !reflect.DeepEqual(got, []string{"fake:a/1"}) {
+		t.Errorf("cursors with one workflow left = %v, want [fake:a/1]", got)
+	}
+	if _, err := store.Disable(t.Context(), second.UserID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(t, db); len(got) != 0 {
+		t.Errorf("cursors with no workflow left = %v, want none", got)
+	}
+}
+
+func TestChangingWhatAPolledWorkflowWatchesMovesItsCursor(t *testing.T) {
+	t.Parallel()
+	store, db, ids := storeAndDB(t, "owner")
+	w := enable(t, store, create(t, store, ids[0], "mine"), polledKey("a/1"))
+
+	// Replace records the new key and drops the cursor nothing watches now.
+	if _, err := store.Replace(t.Context(), w, "mine", w.Definition, polledKey("a/2")); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(t, db); !reflect.DeepEqual(got, []string{"fake:a/2"}) {
+		t.Errorf("cursors = %v, want [fake:a/2]", got)
+	}
+}
+
+func TestAWatchThatIsNotPolledCreatesNoCursor(t *testing.T) {
+	t.Parallel()
+	store, db, ids := storeAndDB(t, "owner")
+	enable(t, store, create(t, store, ids[0], "mine"), repo("7"))
+	if got := cursors(t, db); len(got) != 0 {
+		t.Errorf("cursors = %v, want none for a webhook trigger", got)
+	}
+}
+
+func TestWatchingKeyListsTheEnabledWorkflowsOfOneKeyOldestFirst(t *testing.T) {
+	t.Parallel()
+	store, ids := newStoreWithUsers(t, "owner")
+	older := enable(t, store, create(t, store, ids[0], "older"), polledKey("a/1"))
+	enable(t, store, create(t, store, ids[0], "other key"), polledKey("a/2"))
+	enable(t, store, create(t, store, ids[0], "newer"), polledKey("a/1"))
+	create(t, store, ids[0], "not enabled")
+
+	got, err := store.WatchingKey(t.Context(), "fake", "a/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "older" || got[1].Name != "newer" || got[0].ID != older.ID || got[0].Resource != "a/1" {
+		t.Errorf("WatchingKey = %+v, want older then newer, with the resource a/1", got)
+	}
+	if none, err := store.WatchingKey(t.Context(), "fake", "nothing"); err != nil || len(none) != 0 {
+		t.Errorf("WatchingKey of a key nothing watches = %v, %v, want none", none, err)
+	}
+}
+
+func TestWatchingKeyReturnsAtMostTwentyWorkflows(t *testing.T) {
+	t.Parallel()
+	store, ids := newStoreWithUsers(t, "owner")
+	for i := range 21 {
+		enable(t, store, create(t, store, ids[0], fmt.Sprintf("w%02d", i)), polledKey("a/1"))
+	}
+	got, err := store.WatchingKey(t.Context(), "fake", "a/1")
+	if err != nil || len(got) != 20 || got[0].Name != "w00" || got[19].Name != "w19" {
+		t.Errorf("WatchingKey of 21 workflows returned %d, %v: want the 20 oldest, w00 to w19", len(got), err)
+	}
+}
+
+func TestDeletingAnEnabledPolledWorkflowKeepsTheCursorUntilTheLastOneIsGone(t *testing.T) {
+	t.Parallel()
+	store, db, ids := storeAndDB(t, "owner")
+	first := enable(t, store, create(t, store, ids[0], "first"), polledKey("a/1"))
+	second := enable(t, store, create(t, store, ids[0], "second"), polledKey("a/1"))
+
+	if err := store.Delete(t.Context(), first.UserID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(t, db); !reflect.DeepEqual(got, []string{"fake:a/1"}) {
+		t.Errorf("cursors with one workflow left = %v, want [fake:a/1]", got)
+	}
+	if err := store.Delete(t.Context(), second.UserID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(t, db); len(got) != 0 {
+		t.Errorf("cursors after the last workflow was deleted = %v, want none: the scheduler would poll a key nobody watches", got)
+	}
+}
+
+func TestDeletingAWorkflowOfAnotherUserLeavesItsCursor(t *testing.T) {
+	t.Parallel()
+	store, db, ids := storeAndDB(t, "owner", "other")
+	mine := enable(t, store, create(t, store, ids[0], "mine"), polledKey("a/1"))
+
+	if err := store.Delete(t.Context(), ids[1], mine.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(t, db); !reflect.DeepEqual(got, []string{"fake:a/1"}) {
+		t.Errorf("cursors after another user's delete = %v, want [fake:a/1]: the workflow still exists", got)
+	}
 }

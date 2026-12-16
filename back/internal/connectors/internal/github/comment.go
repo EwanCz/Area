@@ -24,7 +24,7 @@ var commentDefinition = node.Definition{
 	Name:        "Comment on a pull request",
 	Description: "Posts a comment on a pull request, as you.",
 	Params: []node.Param{
-		{Name: paramRepository, Type: node.TypeString, Required: true, Description: "The repository, as owner/name."},
+		repositoryParam,
 		{Name: paramNumber, Type: node.TypeNumber, Required: true, Description: "The number of the pull request."},
 		{Name: paramText, Type: node.TypeString, Required: true, Description: "The comment, in Markdown."},
 	},

@@ -4,6 +4,7 @@ package about
 import (
 	"bytes"
 	"context"
+	"slices"
 
 	"github.com/EwanCz/Area/back"
 	"github.com/EwanCz/Area/back/internal/api"
@@ -79,13 +80,24 @@ func describe(d node.Definition) api.AboutNode {
 		Keys:        append(make([]string, 0, len(d.Keys)), d.Keys...),
 	}
 	for _, p := range d.Params {
-		described.Params = append(described.Params, api.AboutParam{
+		param := api.AboutParam{
 			Name:        p.Name,
 			Type:        api.AboutParamType(p.Type),
 			Required:    p.Required,
 			Secret:      p.Secret,
 			Description: p.Description,
-		})
+		}
+		// The contract makes options absent for free text, never empty.
+		if p.Options != nil {
+			options := slices.Clone(p.Options)
+			param.Options = &options
+		}
+		// Absent for a parameter the builder offers nothing for.
+		if p.Picker != "" {
+			picker := api.AboutParamPicker(p.Picker)
+			param.Picker = &picker
+		}
+		described.Params = append(described.Params, param)
 	}
 	// Only a trigger announces how it learns that its event happened; the
 	// contract makes the member absent for the other kinds, and the registry

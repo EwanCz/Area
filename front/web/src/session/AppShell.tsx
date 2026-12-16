@@ -31,10 +31,10 @@ export function AppShell({ user }: { user: User }) {
 
   return (
     <div className="min-h-svh">
-      <header className="flex h-14 items-center justify-between border-b px-6">
+      <header className="flex h-14 items-center justify-between gap-4 border-b px-6">
         <span className="text-lg font-bold tracking-tight">AREA</span>
-        <div className="flex items-center gap-4">
-          <span className="text-sm">{t('shell.loggedInAs', { username: user.username })}</span>
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="min-w-0 text-right text-sm wrap-anywhere">{t('shell.loggedInAs', { username: user.username })}</span>
           <Button variant="outline" size="sm" disabled={leaving} onClick={() => void logOut()}>
             {leaving ? t('shell.loggingOut') : t('shell.logOut')}
           </Button>

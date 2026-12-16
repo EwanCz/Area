@@ -60,3 +60,25 @@ func TestSendDoesNotFollowARedirect(t *testing.T) {
 		t.Errorf("Send() = %v, followed %v; want an error and no second request", err, followed)
 	}
 }
+
+func TestSendAcceptsAnyOfTheStatusesWanted(t *testing.T) {
+	for status, wantErr := range map[int]bool{http.StatusNoContent: false, http.StatusNotFound: false, http.StatusOK: true, http.StatusInternalServerError: true} {
+		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		err := Send(httpclient.New(httpclient.Defaults), request(t, t.Context(), provider.URL), http.StatusNoContent, http.StatusNotFound)
+		provider.Close()
+		if (err != nil) != wantErr {
+			t.Errorf("the provider answering %d: Send() = %v, want an error: %v", status, err, wantErr)
+		}
+	}
+}
+
+// A credential in the path of the address, such as a webhook token, must not
+// reach the logs through the error of a call that failed.
+func TestSendKeepsTheAddressOutOfItsErrors(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close() // connections to its address are refused
+	err := Send(httpclient.New(httpclient.Defaults), request(t, t.Context(), closed.URL+"/webhooks/1/secret-token"), http.StatusOK)
+	if err == nil || strings.Contains(err.Error(), "secret-token") || strings.Contains(err.Error(), closed.URL) {
+		t.Errorf("Send() = %v, want an error without the address", err)
+	}
+}

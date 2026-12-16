@@ -315,7 +315,7 @@ export interface Connection {
   service: string;
   /** `broken` when the connection stopped working: the user must connect the service again. */
   status: ConnectionStatus;
-  /** Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. */
+  /** Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. `connection.token_refused`: the provider refused an access token that had not expired, which the user revoked. */
   reason?: string;
   connectedAt: string;
 }
@@ -332,6 +332,24 @@ export interface ConnectionInput {
 export interface ConnectionStart {
   /** The page of the provider to send the browser to. */
   authorizationUrl: string;
+}
+
+/**
+ * A repository the GitHub App is installed on and the session's user can see.
+ */
+export interface GithubRepository {
+  /** `owner/name`, as GitHub spells it: what a GitHub node takes as its `repository` parameter. */
+  fullName: string;
+  /** The id of the repository at GitHub, which an enabled workflow watches. */
+  repositoryId: number;
+  /** The id of the installation of the GitHub App that gives access to the repository. */
+  installationId: number;
+}
+
+export interface GithubRepositoryPage {
+  items: GithubRepository[];
+  /** How many repositories the first 100 installations give access to, on every page. */
+  total: number;
 }
 
 /**
@@ -385,6 +403,16 @@ export const AboutParamType = {
   any: 'any',
 } as const;
 
+/**
+ * What the builder offers to fill the parameter, besides typing it; absent when it offers nothing. `github.repositories`: the repositories of the user at GitHub, listed by `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`. The parameter stays free text for the server: it accepts a value the list does not hold, and the client leaves the field a text field. It reads with the user's connection to the service of the node, so a client offers it only while that connection works. A client that does not know a value offers nothing.
+ */
+export type AboutParamPicker = typeof AboutParamPicker[keyof typeof AboutParamPicker];
+
+
+export const AboutParamPicker = {
+  githubrepositories: 'github.repositories',
+} as const;
+
 export interface AboutParam {
   /** Identifier of the parameter, as sent when saving a workflow. */
   name: string;
@@ -396,6 +424,14 @@ export interface AboutParam {
   secret: boolean;
   /** What the user should put in it. */
   description: string;
+  /**
+     * The only values the parameter accepts, for a parameter of type `string`; absent for free text. The builder offers them as a choice. A workflow whose value is not one of them, a `{{ }}` reference included, is refused at save time.
+     * @minItems 1
+     * @items.minLength 1
+     */
+  options?: string[];
+  /** What the builder offers to fill the parameter, besides typing it; absent when it offers nothing. `github.repositories`: the repositories of the user at GitHub, listed by `GET /connections/github/repositories`, for a parameter of type `string` that takes `owner/name`. The parameter stays free text for the server: it accepts a value the list does not hold, and the client leaves the field a text field. It reads with the user's connection to the service of the node, so a client offers it only while that connection works. A client that does not know a value offers nothing. */
+  picker?: AboutParamPicker;
 }
 
 /**
@@ -475,7 +511,7 @@ export type WorkflowNotFoundResponse = Problem;
 export type WorkflowInvalidResponse = Problem;
 
 /**
- * Enabling the workflow needs a working connection to the service of its trigger, to check what the trigger watches, and the session's user has none, or a broken one (`code` is `connection.required`). `detail` names the service; `blockedBy` of the workflow says the same. Nothing changed.
+ * The operation needs a working connection to a service, and the session's user has none, or a broken one (`code` is `connection.required`). `detail` names the service. Nothing changed. Enabling a workflow needs one to the service of its trigger, to check what the trigger watches (`blockedBy` of the workflow says the same); listing the repositories of GitHub needs one to GitHub.
  */
 export type ConnectionRequiredResponse = Problem;
 
@@ -485,7 +521,7 @@ export type ConnectionRequiredResponse = Problem;
 export type SourceUnreachableResponse = Problem;
 
 /**
- * The service of the trigger did not answer the check in time, or failed, or refused the user's token (`code` is `service.unavailable`). Nothing changed; trying again later may succeed.
+ * The service did not answer in time, or failed, or answered what the server could not use (`code` is `service.unavailable`). For a workflow, it was checking what the trigger watches and nothing changed. Trying again later may succeed.
  */
 export type ServiceUnavailableResponse = Problem;
 
@@ -530,6 +566,20 @@ export type ListWorkflowRunsParams = {
   limit?: number;
   /**
    * How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
+   * @minimum 0
+   */
+  offset?: number;
+};
+
+export type ListGithubRepositoriesParams = {
+  /**
+   * How many repositories the page holds, from 1 to 100; 20 when left out.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * How many repositories to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
    * @minimum 0
    */
   offset?: number;

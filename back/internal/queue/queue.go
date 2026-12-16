@@ -42,26 +42,32 @@ func NewInserter(db *gorm.DB) (*Inserter, error) {
 // same conflict columns already exists, CreateOnce reports false without an
 // error: nothing is written or queued then.
 func (q *Inserter) CreateOnce(ctx context.Context, db *gorm.DB, row any, conflict []string, job func() river.JobArgs) (bool, error) {
+	created := false
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) (err error) {
+		created, err = q.CreateOnceTx(ctx, tx, row, conflict, job)
+		return err
+	})
+	return created, err
+}
+
+// CreateOnceTx is CreateOnce in tx, a transaction the caller already holds:
+// it opens none, so a caller that creates many rows pays no savepoint for each.
+func (q *Inserter) CreateOnceTx(ctx context.Context, tx *gorm.DB, row any, conflict []string, job func() river.JobArgs) (bool, error) {
 	columns := make([]clause.Column, len(conflict))
 	for i, name := range conflict {
 		columns[i] = clause.Column{Name: name}
 	}
-	created := false
-	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		insert := tx.Clauses(clause.OnConflict{Columns: columns, DoNothing: true}).Create(row)
-		if insert.Error != nil {
-			return fmt.Errorf("inserting the row: %w", insert.Error)
-		}
-		if insert.RowsAffected == 0 {
-			return nil
-		}
-		if err := q.InsertTx(ctx, tx, job()); err != nil {
-			return err
-		}
-		created = true
-		return nil
-	})
-	return created, err
+	insert := tx.Clauses(clause.OnConflict{Columns: columns, DoNothing: true}).Create(row)
+	if insert.Error != nil {
+		return false, fmt.Errorf("inserting the row: %w", insert.Error)
+	}
+	if insert.RowsAffected == 0 {
+		return false, nil
+	}
+	if err := q.InsertTx(ctx, tx, job()); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // InsertTx queues args in tx, a GORM transaction.

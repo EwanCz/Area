@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -303,5 +304,37 @@ func TestNoRedirectSharesTheLimitsAndAnswersTheRedirectItself(t *testing.T) {
 		t.Errorf("the shared client itself: %v, %v; want it to follow the redirect", res, err)
 	} else {
 		_ = res.Body.Close()
+	}
+}
+
+func TestWithoutAddressKeepsTheCauseAndDropsTheAddress(t *testing.T) {
+	t.Parallel()
+	const secret = "webhook-token-1234"
+	// Nothing listens on port 1: the call fails, and net/http names the address.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:1/webhooks/42/"+secret, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err == nil {
+		_ = res.Body.Close()
+		t.Fatal("the call to a closed port succeeded")
+	}
+	if !strings.Contains(err.Error(), secret) {
+		t.Fatalf("the error of net/http no longer holds the address (%q): the test proves nothing", err)
+	}
+	got := httpclient.WithoutAddress(err)
+	if strings.Contains(got.Error(), secret) {
+		t.Errorf("WithoutAddress() = %q, it holds the address", got)
+	}
+	if !errors.Is(got, syscall.ECONNREFUSED) {
+		t.Errorf("WithoutAddress() = %q, the cause (connection refused) is lost", got)
+	}
+	plain := errors.New("plain")
+	if got := httpclient.WithoutAddress(plain); got != plain {
+		t.Errorf("WithoutAddress(plain) = %v, want it unchanged", got)
+	}
+	if got := httpclient.WithoutAddress(nil); got != nil {
+		t.Errorf("WithoutAddress(nil) = %v, want nil", got)
 	}
 }

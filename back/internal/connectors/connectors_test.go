@@ -41,6 +41,19 @@ func TestRegistryHoldsTheCondition(t *testing.T) {
 	}
 }
 
+// A user connects Discord from the services screen, which lists the services
+// of about.json that ask for an account.
+func TestRegistryListsDiscordAsAnOAuth2Service(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := r.Service("discord")
+	if !ok || s.Auth != node.AuthOAuth2 || s.Name != "Discord" || s.Description == "" {
+		t.Errorf("Service(discord) = %+v, %v; want Discord, with a description, connected with OAuth2", s, ok)
+	}
+}
+
 func TestRegistryHoldsTheGmailReaction(t *testing.T) {
 	r, err := Registry()
 	if err != nil {
@@ -52,6 +65,44 @@ func TestRegistryHoldsTheGmailReaction(t *testing.T) {
 	}
 	if d := n.Definition(); d.Kind != node.KindReaction || d.Service() != "gmail" {
 		t.Errorf("gmail.send_email is a %s of %q, want a reaction of gmail", d.Kind, d.Service())
+	}
+}
+
+func TestRegistryHoldsTheGmailTriggerThatIsPolled(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("gmail.email_received")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Kind != node.KindAction || d.Service() != "gmail" || d.Detection != node.DetectionPolling {
+		t.Errorf("gmail.email_received is a %s of %q found by %v, want a trigger of gmail found by polling", d.Kind, d.Service(), d.Detection)
+	}
+	if _, ok := n.(node.Poller); !ok {
+		t.Error("gmail.email_received does not implement node.Poller: no poll would ever read it")
+	}
+}
+
+// The reaction posts in the channel of the connection: it takes the text only,
+// and publishes the address of the message.
+func TestRegistryHoldsTheDiscordReaction(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("discord.post_message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Kind != node.KindReaction || d.Service() != "discord" {
+		t.Errorf("discord.post_message is a %s of %q, want a reaction of discord", d.Kind, d.Service())
+	}
+	if len(d.Params) != 1 || d.Params[0].Name != "text" || !d.Params[0].Required || !slices.Equal(d.Keys, []string{"message_url"}) {
+		t.Errorf("params %+v, keys %v; want the required text, and message_url", d.Params, d.Keys)
 	}
 }
 

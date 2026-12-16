@@ -10,8 +10,12 @@
       "title": "Page not found"
     },
     "builder": {
-      "title": "Workflow builder",
-      "unavailable": "Building and editing a workflow is not available yet."
+      "title": "Workflow builder"
+    },
+    "routeError": {
+      "title": "This page could not be shown.",
+      "body": "It may come from a new version of the application, or from the network. Reload the page to try again.",
+      "reload": "Reload the page"
     }
   },
   "errors": {
@@ -164,6 +168,7 @@
       "refresh_refused": "You removed AREA's access, or it ended at the provider. Reconnect to run your workflows again.",
       "expired": "AREA's access has expired. Reconnect to run your workflows again.",
       "scopes_reduced": "AREA lost some of the permissions it needs. Reconnect and allow them all to run your workflows again.",
+      "token_refused": "The service refused AREA's access, which you probably removed there. Reconnect to run your workflows again.",
       "other": "The connection stopped working. Reconnect to run your workflows again."
     },
     "connectError": {
@@ -199,9 +204,10 @@
       "missing": "Blocked: {{service}} is not connected.",
       "broken": "Blocked: the connection to {{service}} no longer works."
     },
-    "when": "When: {{trigger}}",
+    "when": "When: <en>{{trigger}}</en>",
     "edit": "Edit",
-    "notFound": "Workflow not found"
+    "notFound": "Workflow not found",
+    "new": "New workflow"
   },
   "runs": {
     "title": "Runs",
@@ -215,13 +221,13 @@
     },
     "summary": {
       "queued": "Not executed yet",
-      "failedAt": "Failed at “{{node}}”",
+      "failedAt": "Failed at “<en>{{node}}</en>”",
       "stoppedBefore": "Failed before its first node",
       "stopped": "Stopped on its way"
     },
     "pending": "Its nodes show here once the run ends.",
-    "stoppedBefore": "The run executed no node: {{error}}",
-    "stopped": "The run stopped on its way: {{error}}",
+    "stoppedBefore": "The run executed no node: <en>{{error}}</en>",
+    "stopped": "The run stopped on its way: <en>{{error}}</en>",
     "branch": {
       "then": "then",
       "else": "else"
@@ -230,10 +236,86 @@
       "succeeded": "Succeeded",
       "chose": "Succeeded · took the “{{branch}}” branch",
       "failed": "Failed",
-      "failedWith": "Failed: {{error}}",
+      "failedWith": "Failed: <en>{{error}}</en>",
       "notTaken": "Not executed: on the branch not taken",
       "notRun": "Not executed: the run stopped before it"
     },
     "params": "Parameters received"
+  },
+  "builder": {
+    "back": "Workflows",
+    "name": "Name",
+    "save": "Save",
+    "saving": "Saving…",
+    "needsTrigger": "Choose a trigger first.",
+    "canvas": "Steps of the workflow",
+    "chooseTrigger": "Choose a trigger",
+    "addStep": "Add a step",
+    "addReaction": "Add a reaction",
+    "addReaction_then": "Add a reaction if true",
+    "addReaction_else": "Add a reaction otherwise",
+    "insertHere": "Add a step here",
+    "insertHere_then": "Add a step here, if true",
+    "insertHere_else": "Add a step here, otherwise",
+    "condition": {
+      "onlyOne": "A workflow holds one condition at most.",
+      "atEnd": "The condition comes after the last reaction."
+    },
+    "kind": {
+      "action": "Trigger",
+      "reaction": "Reaction",
+      "reaction_then": "Reaction if true",
+      "reaction_else": "Reaction otherwise",
+      "condition": "Condition"
+    },
+    "then": "If true",
+    "else": "Otherwise",
+    "remove": "Remove {{name}}",
+    "removeStep": "Remove this step",
+    "unknownNode": "The server no longer offers this node: remove it.",
+    "panel": "Settings of the step",
+    "nothingSelected": "Choose a step to fill in its settings.",
+    "required": "required",
+    "optional": "optional",
+    "choose": "Choose…",
+    "insertValue": "Insert a value",
+    "insertValueOf": "Insert a value in {{name}}",
+    "noValue": "No step before this one publishes a value.",
+    "notConnected": "{{name}} is not connected. The workflow can be saved, but it will not run until {{name}} is connected.",
+    "repositories": {
+      "pick": "Pick a repository",
+      "count": "Your repositories ({{shown}} of {{total}})",
+      "loading": "Loading your repositories…",
+      "loadingMore": "Loading more…",
+      "more": "Show more",
+      "none": "No repository found. Install the GitHub App of this server on the repositories you want to use, on GitHub, then open this list again. You can type owner/name meanwhile.",
+      "failed": "Your repositories could not be loaded. Type owner/name instead, or try again.",
+      "notConnected": "GitHub is not connected any more. Reconnect it above, or type owner/name.",
+      "retry": "Try again"
+    },
+    "keptDraft": "Your draft is kept while you connect.",
+    "keptWithoutSecrets": "Secret values are not kept: type them again when you come back.",
+    "errors": {
+      "workflow": "The server refuses the workflow.",
+      "name": "The server refuses this name:",
+      "step": "The server refuses this step:",
+      "field": "The server refuses this parameter:",
+      "count_one": "{{count}} error",
+      "count_other": "{{count}} errors",
+      "summary_one": "The server refuses the workflow: {{count}} error is marked where it applies.",
+      "summary_other": "The server refuses the workflow: {{count}} errors are marked where they apply."
+    },
+    "flow": {
+      "nodeDescription": "Each step is a group of buttons: Tab moves from one to the next.",
+      "edgeDescription": "A link between two steps.",
+      "controls": "Canvas controls",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fitView": "Show the whole workflow",
+      "interactive": "Lock the canvas",
+      "minimap": "Overview of the canvas",
+      "handle": "Link point",
+      "moved": "Moved to x {{x}}, y {{y}}"
+    }
   }
 }
