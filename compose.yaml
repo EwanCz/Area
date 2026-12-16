@@ -82,6 +82,8 @@ services:
       WORKER_RESCUE_AFTER: ${WORKER_RESCUE_AFTER:-}
       # Empty: 4 jobs at once per worker container.
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-}
+      # Empty: events are kept 720h (30 days), then deleted.
+      EVENT_RETENTION: ${EVENT_RETENTION:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -97,6 +99,13 @@ services:
   scheduler:
     <<: *back
     command: ["scheduler"]
+    environment:
+      <<: *database-env
+      # Empty: the scheduler's default, 60s (README, Setup).
+      POLL_PERIOD: ${POLL_PERIOD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     pull_policy: never
 
   # The web client, built into static files and served by nginx, which also sends

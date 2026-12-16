@@ -1,14 +1,19 @@
 package workflows_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	server "github.com/EwanCz/Area/back/cmd/api/internal"
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
 	"github.com/EwanCz/Area/back/cmd/api/internal/routes/workflows"
 	"github.com/EwanCz/Area/back/internal/api"
+	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/node/nodetest"
 )
 
 func enabled(t *testing.T, h http.Handler, path string) bool {
@@ -165,5 +170,49 @@ func TestReplacingAnEnabledWorkflowRebindsIt(t *testing.T) {
 	}
 	if calls.Load() != before || s.Watches() != nil {
 		t.Errorf("PUT of a disabled workflow called Watch %d times, watches %v; want none", calls.Load()-before, s.Watches())
+	}
+}
+
+// polledTrigger is secure.polled: a trigger found by polling, which watches
+// what its parameter source says as secure.watched does.
+type polledTrigger struct{ nodetest.Watcher }
+
+func (polledTrigger) Poll(context.Context, node.Input, node.Watch, time.Time) (node.PollResult, error) {
+	return node.PollResult{Complete: true}, nil
+}
+
+func TestEnablingAWorkflowWhoseTriggerIsPolledCreatesTheCursorOfItsKey(t *testing.T) {
+	t.Parallel()
+	trigger := polledTrigger{nodetest.Watcher{Token: apitest.AccessToken, Calls: new(atomic.Int32), Fake: nodetest.Fake{Def: node.Definition{
+		Type: "secure.polled", Kind: node.KindAction, Name: "polled", Description: "A trigger that exists only in tests.",
+		Params: []node.Param{{Name: "source", Type: node.TypeString, Required: true}}, Keys: []string{"author"},
+		Detection: node.DetectionPolling,
+	}}}}
+	base := nodetest.OAuth2Registry(t)
+	nodes, err := node.NewRegistry(base.Services(), append(base.Nodes(), trigger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := apitest.ServeWorkflows(t, server.Server{Nodes: nodes})
+	bob := s.As("bob")
+	s.Connect("bob", "secure")
+	body := `{"name":"polled","definition":{"trigger":{"id":"trigger","type":"secure.polled","params":{"source":"repo-7"}},` +
+		`"reactions":[{"id":"node_1","type":"fake.send","params":{"to":"x"}}]}}`
+	rec := apitest.Send(t, bob, http.MethodPost, apitest.WorkflowsPath, body, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: status = %d, %s", rec.Code, rec.Body)
+	}
+	path := rec.Header().Get("Location")
+	if got := s.Cursors(); len(got) != 0 {
+		t.Fatalf("before enabling, cursors = %v, want none", got)
+	}
+
+	apitest.Send(t, bob, http.MethodPatch, path, `{"enabled":true}`, nil)
+	if want := []string{"secure inst"}; !slices.Equal(s.Cursors(), want) {
+		t.Errorf("after enabling, cursors = %v, want %v: the key the trigger gave", s.Cursors(), want)
+	}
+	apitest.Send(t, bob, http.MethodPatch, path, `{"enabled":false}`, nil)
+	if got := s.Cursors(); len(got) != 0 {
+		t.Errorf("after disabling, cursors = %v, want none", got)
 	}
 }

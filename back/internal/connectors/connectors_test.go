@@ -68,6 +68,24 @@ func TestRegistryHoldsTheGmailReaction(t *testing.T) {
 	}
 }
 
+func TestRegistryHoldsTheGmailTriggerThatIsPolled(t *testing.T) {
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.Node("gmail.email_received")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := n.Definition()
+	if d.Kind != node.KindAction || d.Service() != "gmail" || d.Detection != node.DetectionPolling {
+		t.Errorf("gmail.email_received is a %s of %q found by %v, want a trigger of gmail found by polling", d.Kind, d.Service(), d.Detection)
+	}
+	if _, ok := n.(node.Poller); !ok {
+		t.Error("gmail.email_received does not implement node.Poller: no poll would ever read it")
+	}
+}
+
 // The reaction posts in the channel of the connection: it takes the text only,
 // and publishes the address of the message.
 func TestRegistryHoldsTheDiscordReaction(t *testing.T) {
