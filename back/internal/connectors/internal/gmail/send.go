@@ -7,13 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime/quotedprintable"
 	"net/http"
 	"net/mail"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
+	areamail "github.com/EwanCz/Area/back/internal/mail"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -22,10 +21,6 @@ const (
 	paramSubject = "subject"
 	paramBody    = "body"
 	keyMessageID = "message_id"
-
-	// maxWordBytes is the text one encoded word of the subject carries: its
-	// line stays far under the 998 bytes RFC 5322 allows.
-	maxWordBytes = 45
 )
 
 var sendDefinition = node.Definition{
@@ -157,14 +152,7 @@ func reason(answer []byte) string {
 // body.
 func message(to *mail.Address, subject, body string) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "To: %s\r\n", to.String())
-	fmt.Fprintf(&b, "Subject: %s\r\n", encodeWords(oneLine(subject)))
-	b.WriteString("MIME-Version: 1.0\r\n" +
-		"Content-Type: text/plain; charset=utf-8\r\n" +
-		"Content-Transfer-Encoding: quoted-printable\r\n\r\n")
-	w := quotedprintable.NewWriter(&b)
-	_, _ = w.Write([]byte(body)) // a bytes.Buffer does not fail
-	_ = w.Close()
+	areamail.WriteMessage(&b, to.String(), oneLine(subject), body)
 	return b.Bytes()
 }
 
@@ -172,25 +160,4 @@ func message(to *mail.Address, subject, body string) []byte {
 // included, by one space: a value substituted at run time cannot add a header.
 func oneLine(s string) string {
 	return strings.Join(strings.FieldsFunc(s, unicode.IsControl), " ")
-}
-
-// encodeWords writes s as RFC 2047 encoded words of at most maxWordBytes
-// bytes, never cutting a character, one per folded line, whatever s holds:
-// mime.QEncoding leaves ASCII as it is, so a long ASCII subject would stay on
-// one line longer than RFC 5322 allows.
-func encodeWords(s string) string {
-	var words []string
-	for s != "" {
-		n := 0
-		for n < len(s) {
-			_, size := utf8.DecodeRuneInString(s[n:])
-			if n+size > maxWordBytes {
-				break
-			}
-			n += size
-		}
-		words = append(words, "=?utf-8?b?"+base64.StdEncoding.EncodeToString([]byte(s[:n]))+"?=")
-		s = s[n:]
-	}
-	return strings.Join(words, "\r\n ")
 }

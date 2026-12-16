@@ -99,11 +99,12 @@ func TestAPIRefusesAnInvalidLimitOfTheCallsToThirdParties(t *testing.T) {
 	}
 }
 
-// The API says at start-up whether it lets unconfirmed accounts log in.
+// The API says at start-up whether it lets unconfirmed accounts log in, and
+// requires a confirmation unless told otherwise.
 func TestAPILogsWhetherItRequiresAccountConfirmation(t *testing.T) {
 	url := dbtest.MigratedLikeThisBuild(t, dbtest.BaseURL(t))
 	for _, tt := range []struct{ value, want string }{
-		{"", "required=false"},
+		{"", "required=true"},
 		{"false", "required=false"},
 		{"true", "required=true"},
 		{"1", "required=true"},

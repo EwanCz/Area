@@ -67,6 +67,9 @@
       },
       "server": {
         "internal": "The server failed. Try again later."
+      },
+      "confirmation": {
+        "not_found": "This confirmation link no longer works."
       }
     }
   },
@@ -91,7 +94,8 @@
     "submit": "Log in",
     "submitting": "Logging in…",
     "noAccount": "No account yet?",
-    "signUpLink": "Sign up"
+    "signUpLink": "Sign up",
+    "unconfirmedLink": "Get a new confirmation link"
   },
   "signup": {
     "title": "Sign up",
@@ -117,15 +121,32 @@
     "logInLink": "Log in"
   },
   "signupDone": {
-    "title": "Account created",
-    "ready": "The account {{email}} is created. You can log in with it now.",
-    "readyAnonymous": "Your account is created. You can log in with it now.",
-    "noEmailYet": "Confirmation emails are not sent yet: the link will come in a later version."
+    "title": "Check your email",
+    "sent": "We sent a confirmation link to {{email}}. Open it within {{minutes}} minutes to confirm your account, then log in.",
+    "sentAnonymous": "We sent you a confirmation link. Open it within {{minutes}} minutes to confirm your account, then log in.",
+    "noEmail": "No email after a few minutes? Check your spam folder, or ask for a new link.",
+    "resend": "Send a new link",
+    "askNewLink": "Ask for a new link"
   },
   "confirm": {
     "title": "Confirm your account",
-    "unavailable": "Confirming an account through its link is not available yet.",
-    "incomplete": "This confirmation link is incomplete. Open the whole link from the email."
+    "confirming": "Confirming your account…",
+    "incomplete": "This confirmation link is incomplete. Open the whole link from the email.",
+    "confirmedTitle": "Account confirmed",
+    "confirmed": "Your account is confirmed. You can log in now.",
+    "refusedTitle": "This link no longer works",
+    "refused": "It is not valid, it was already used, it expired after {{minutes}} minutes, or a newer link replaced it.",
+    "newLink": "Get a new link",
+    "retry": "Try again",
+    "logIn": "Log in"
+  },
+  "resend": {
+    "title": "Get a new confirmation link",
+    "subtitle": "Enter the email of your account. Only the newest link works.",
+    "email": "Email",
+    "submit": "Send the link",
+    "sending": "Sending…",
+    "sent": "If this account still waits for a confirmation, a new link is on its way: at most one every {{seconds}} seconds."
   },
   "shell": {
     "loggedInAs": "Logged in as {{username}}",

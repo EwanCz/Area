@@ -12,7 +12,7 @@ Owned by `back/internal/users`. One row per local account, created by `POST /api
 | `username` | `text` | 3 to 32 characters (`CHECK`), unique whatever its case (unique index on `lower(username)`) |
 | `email` | `text` | 3 to 254 characters (`CHECK`), unique whatever its case (unique index on `lower(email)`) |
 | `password_hash` | `text` | the argon2id hash of the password as a PHC string, never the password ([ADR 0007](../decisions/0007-store-passwords-as-argon2id-hashes.md)) |
-| `confirmed_at` | `timestamptz` | `NULL` until the user confirms the account; a new account is unconfirmed |
+| `confirmed_at` | `timestamptz` | `NULL` until the user confirms the account with the link of its email; a new account is unconfirmed |
 | `created_at`, `updated_at` | `timestamptz` | filled by GORM when `Store.SignUp` inserts the row |
 
 `Store.SignUp` removes the spaces around the username and the email, then checks the three fields before it inserts anything. A username is letters `A-Z` and `a-z`, digits and `_ . -`; an email is one bare address. The unique indexes, not a read before the insert, decide that a username or an email is taken, so two sign-ups racing for the same name cannot both pass: the second gets `ErrUsernameTaken` or `ErrEmailTaken`, which the API answers `409`.
@@ -22,6 +22,25 @@ Owned by `back/internal/users`. One row per local account, created by `POST /api
 - `docker compose exec db psql -U area -d area -c '\d users'` lists the seven columns and the two unique indexes `users_username_key` and `users_email_key`.
 - After `curl -X POST localhost:8080/api/users -H 'Content-Type: application/json' -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'` (answer `201`), `docker compose exec db psql -U area -d area -c 'SELECT username, left(password_hash, 31), confirmed_at FROM users'` shows `tristan | $argon2id$v=19$m=19456,t=2,p=1$ |` with an empty `confirmed_at`.
 - `TEST_DATABASE_URL=… go test -v ./internal/users/` (from `back/`): a new account is unconfirmed and stores only the hash (`TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash`); `BOB` after `bob`, and an email in another case, are refused (`TestSignUpRefusesATakenUsernameOrEmailWhateverItsCase`); an invalid field stores nothing (`TestSignUpRefusesAnInvalidFieldBeforeStoringAnything`).
+
+## `account_confirmations`
+
+Owned by `back/internal/users`. At most one row per unconfirmed account: the link of its confirmation email ([Confirmation emails](../../README.md#confirmation-emails)).
+
+| Column | Type | Holds |
+|---|---|---|
+| `user_id` | `uuid` | primary key, a foreign key to [`users`](#users); deleting a user deletes its row (`ON DELETE CASCADE`) |
+| `requested_at` | `timestamptz` | when the last email was queued; a request less than `users.confirmationSpacing` (60 s) later queues nothing |
+| `token_hash` | `bytea` | the SHA-256 of the token of the newest link, unique; the token itself is only in the email |
+| `expires_at` | `timestamptz` | the database's `now()` plus `users.ConfirmationLifetime` (15 minutes) when the worker drew the token |
+
+The row is written with `requested_at` alone when the email is queued, in the transaction of the sign-up or of `POST /api/confirmation-emails`; `token_hash` and `expires_at` follow when the worker draws the token, and a `CHECK` keeps them both set or both empty. Each new token overwrites the hash, so only the newest link works. Confirming deletes the row and sets `users.confirmed_at` in one statement, so a token works once even when two requests carry it at the same moment. Both the expiry and its check use the database's clock.
+
+### Observe it
+
+- `docker compose exec db psql -U area -d area -c '\d account_confirmations'` lists the four columns, the unique constraint `account_confirmations_token_hash_key` and the `CHECK`.
+- After the sign-up of [Running the stack](../../README.md#running-the-stack), `docker compose exec db psql -U area -d area -c 'SELECT length(token_hash), expires_at - now() FROM account_confirmations'` shows `32` and about 15 minutes; after the `204` of the confirmation, the table is empty.
+- `TEST_DATABASE_URL=… go test -v -run 'TestALinkConfirmsTheAccountOnceAndStoresOnlyTheHashOfItsToken|TestTwoConfirmationsWithTheSameTokenAtOnceConfirmOnce' ./internal/users/` (from `back/`): `PASS` for each.
 
 ## `sessions`
 

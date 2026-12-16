@@ -67,6 +67,9 @@
       },
       "server": {
         "internal": "Le serveur a échoué. Réessayez plus tard."
+      },
+      "confirmation": {
+        "not_found": "Ce lien de confirmation ne fonctionne plus."
       }
     }
   },
@@ -91,7 +94,8 @@
     "submit": "Se connecter",
     "submitting": "Connexion…",
     "noAccount": "Pas encore de compte ?",
-    "signUpLink": "S'inscrire"
+    "signUpLink": "S'inscrire",
+    "unconfirmedLink": "Recevoir un nouveau lien de confirmation"
   },
   "signup": {
     "title": "Inscription",
@@ -117,15 +121,32 @@
     "logInLink": "Se connecter"
   },
   "signupDone": {
-    "title": "Compte créé",
-    "ready": "Le compte {{email}} est créé. Vous pouvez vous y connecter dès maintenant.",
-    "readyAnonymous": "Votre compte est créé. Vous pouvez vous y connecter dès maintenant.",
-    "noEmailYet": "Les emails de confirmation ne sont pas encore envoyés : le lien arrivera dans une prochaine version."
+    "title": "Consultez vos emails",
+    "sent": "Nous avons envoyé un lien de confirmation à {{email}}. Ouvrez-le dans les {{minutes}} minutes pour confirmer votre compte, puis connectez-vous.",
+    "sentAnonymous": "Nous vous avons envoyé un lien de confirmation. Ouvrez-le dans les {{minutes}} minutes pour confirmer votre compte, puis connectez-vous.",
+    "noEmail": "Pas d'email après quelques minutes ? Regardez dans vos spams, ou demandez un nouveau lien.",
+    "resend": "Envoyer un nouveau lien",
+    "askNewLink": "Demander un nouveau lien"
   },
   "confirm": {
     "title": "Confirmer votre compte",
-    "unavailable": "La confirmation d'un compte par son lien n'est pas encore disponible.",
-    "incomplete": "Ce lien de confirmation est incomplet. Ouvrez le lien entier depuis l'email."
+    "confirming": "Confirmation de votre compte…",
+    "incomplete": "Ce lien de confirmation est incomplet. Ouvrez le lien entier depuis l'email.",
+    "confirmedTitle": "Compte confirmé",
+    "confirmed": "Votre compte est confirmé. Vous pouvez vous connecter.",
+    "refusedTitle": "Ce lien ne fonctionne plus",
+    "refused": "Il n'est pas valide, il a déjà servi, il a expiré au bout de {{minutes}} minutes, ou un lien plus récent l'a remplacé.",
+    "newLink": "Recevoir un nouveau lien",
+    "retry": "Réessayer",
+    "logIn": "Se connecter"
+  },
+  "resend": {
+    "title": "Recevoir un nouveau lien de confirmation",
+    "subtitle": "Saisissez l'email de votre compte. Seul le lien le plus récent fonctionne.",
+    "email": "Email",
+    "submit": "Envoyer le lien",
+    "sending": "Envoi…",
+    "sent": "Si ce compte attend encore sa confirmation, un nouveau lien est en route : un toutes les {{seconds}} secondes au plus."
   },
   "shell": {
     "loggedInAs": "Connecté en tant que {{username}}",

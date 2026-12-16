@@ -24,6 +24,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether error is an answer of the server whose problem carries code. */
+export const hasProblemCode = (error: unknown, code: ProblemCode): error is ApiError =>
+  error instanceof ApiError && error.problem.code === code
+
 const contractCodes: ReadonlySet<string> = new Set(Object.values(ProblemCode))
 
 // The code becomes a translation key: only a code the contract lists may

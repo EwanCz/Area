@@ -128,12 +128,22 @@ func MigratedDB(t testing.TB) *gorm.DB {
 	return db
 }
 
+// UserStore returns a store of the accounts of db, as the API builds it.
+func UserStore(t testing.TB, db *gorm.DB) *users.Store {
+	t.Helper()
+	store, err := users.NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
 // User stores in db a user named name who cannot log in, for a test of what
 // belongs to a user, and returns its id.
 func User(t testing.TB, db *gorm.DB, name string) uuid.UUID {
 	t.Helper()
 	u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by the tests"}
-	if err := users.NewStore(db).Create(t.Context(), &u); err != nil {
+	if err := UserStore(t, db).Create(t.Context(), &u); err != nil {
 		t.Fatal(err)
 	}
 	return u.ID
@@ -204,7 +214,7 @@ func Count(t testing.TB, db *gorm.DB, query string, args ...any) int {
 // returns their ids in the order of names.
 func Users(t testing.TB, db *gorm.DB, names ...string) []uuid.UUID {
 	t.Helper()
-	store := users.NewStore(db)
+	store := UserStore(t, db)
 	ids := make([]uuid.UUID, len(names))
 	for i, name := range names {
 		u := users.User{Username: name, Email: name + "@example.com", PasswordHash: "not read by these tests"}

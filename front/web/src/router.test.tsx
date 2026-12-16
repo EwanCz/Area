@@ -21,7 +21,8 @@ describe('routing and the session', () => {
   it.each([
     ['/login', 'Log in'],
     ['/signup', 'Sign up'],
-    ['/signup/done', 'Account created'],
+    ['/signup/done', 'Check your email'],
+    ['/confirm/resend', 'Get a new confirmation link'],
   ])('renders the public page %s without a session', async (path, heading) => {
     fakeServer({ 'GET /api/users/me': anonymous })
     renderApp(path)
@@ -135,15 +136,14 @@ describe('routing and the session', () => {
     expect(screen.getByRole('button', { name: 'Log out' })).toBeEnabled()
   })
 
-  it.each([
-    ['/confirm?token=abc', 'Confirming an account through its link is not available yet.'],
-    ['/confirm', 'This confirmation link is incomplete. Open the whole link from the email.'],
-    ['/confirm?token=', 'This confirmation link is incomplete. Open the whole link from the email.'],
-  ])('says on %s why it cannot confirm, without calling the server', async (path, message) => {
+  it.each(['/confirm', '/confirm?token='])('says on %s that the link is incomplete, without calling the server', async (path) => {
     const server = fakeServer({ 'GET /api/users/me': anonymous })
     renderApp(path)
 
-    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(
+      await screen.findByText('This confirmation link is incomplete. Open the whole link from the email.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Get a new link' })).toHaveAttribute('href', '/confirm/resend')
     expect(requestsOf(server)).toEqual(['GET /api/users/me'])
   })
 

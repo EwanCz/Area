@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import i18n from '../i18n'
 import { apiFetch } from './fetcher'
 import { getHealth } from './generated/health/health'
 import { ApiError, readProblem } from './problem'
@@ -130,6 +131,27 @@ describe('apiFetch and generated client', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
 
     await expect(apiFetch('/api/workflows/1', { method: 'DELETE' })).resolves.toBeUndefined()
+  })
+
+  it('returns undefined on 202 Accepted without a body', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 202 }))
+
+    await expect(apiFetch('/api/confirmation-emails', { method: 'POST' })).resolves.toBeUndefined()
+  })
+
+  it('names the language of the screen, not the browser, in Accept-Language', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ status: 'pass' }), { status: 200 }))
+    await i18n.changeLanguage('fr')
+    try {
+      await getHealth()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(new Headers(init?.headers).get('Accept-Language')).toBe('fr')
   })
 
   it('throws an ApiError carrying the problem document on non-2xx responses', async () => {

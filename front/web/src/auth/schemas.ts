@@ -35,3 +35,8 @@ export const logInSchema = z.object({
 })
 
 export type LogInValues = z.input<typeof logInSchema>
+
+/** Asking for a new confirmation link takes the email, checked as at sign-up. */
+export const resendSchema = z.object({ email: signUpSchema.shape.email })
+
+export type ResendValues = z.input<typeof resendSchema>

@@ -11,16 +11,19 @@ import (
 )
 
 // signUp creates the account bob, with the password "correct horse", confirmed
-// or not. The confirmation route belongs to another issue: the test sets the
-// column it will set.
+// through his link or not.
 func signUp(t *testing.T, store *users.Store, db *gorm.DB, confirmed bool) users.User {
 	t.Helper()
-	u, err := store.SignUp(t.Context(), "bob", "bob@example.com", "correct horse")
+	u, err := store.SignUp(t.Context(), "bob", "bob@example.com", "correct horse", users.English)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if confirmed {
-		if err := db.Exec("UPDATE users SET confirmed_at = now() WHERE id = ?", u.ID).Error; err != nil {
+		c, err := store.IssueConfirmation(t.Context(), u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Confirm(t.Context(), c.Token); err != nil {
 			t.Fatal(err)
 		}
 	}

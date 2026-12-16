@@ -4,8 +4,25 @@ package envvar
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 )
+
+// Bool reads the variable name with getenv (os.Getenv outside tests) as a
+// boolean, as strconv.ParseBool reads it ("true", "false", "1", "0"…). An
+// unset or empty variable gives def; any other value is an error naming the
+// variable, never def.
+func Bool(getenv func(string) string, name string, def bool) (bool, error) {
+	text := getenv(name)
+	if text == "" {
+		return def, nil
+	}
+	b, err := strconv.ParseBool(text)
+	if err != nil {
+		return false, fmt.Errorf("%s: %q is not true or false", name, text)
+	}
+	return b, nil
+}
 
 // Duration reads the variable name with getenv (os.Getenv outside tests) as a
 // Go duration ("5s", "90s", "5m"). An unset or empty variable gives def. A

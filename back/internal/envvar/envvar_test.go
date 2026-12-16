@@ -7,6 +7,35 @@ import (
 	"github.com/EwanCz/Area/back/internal/envvar"
 )
 
+func TestBoolReadsTrueOrFalseAndRefusesAnythingElse(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, value string
+		def, want   bool
+		wantErr     string
+	}{
+		{"unset gives the default true", "", true, true, ""},
+		{"unset gives the default false", "", false, false, ""},
+		{"false against a default true", "false", true, false, ""},
+		{"true against a default false", "true", false, true, ""},
+		{"a word that is neither", "yes", true, false, `FLAG: "yes" is not true or false`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := envvar.Bool(func(string) string { return tt.value }, "FLAG", tt.def)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Bool(%q) error = %v, want %q", tt.value, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("Bool(%q) = %v, %v; want %v", tt.value, got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestDurationReadsAPositiveGoDuration(t *testing.T) {
 	t.Parallel()
 	const def = 7 * time.Second

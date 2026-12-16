@@ -8,7 +8,7 @@
 /**
  * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
  * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
- * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+ * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `confirmation.not_found` 404, `route.not_found` 404,
  * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
  * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
  * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
@@ -25,6 +25,7 @@ export const ProblemCode = {
   CodeAuthSessionRequired: 'auth.session_required',
   CodeAuthInvalidCredentials: 'auth.invalid_credentials',
   CodeAuthAccountUnconfirmed: 'auth.account_unconfirmed',
+  CodeConfirmationNotFound: 'confirmation.not_found',
   CodeRouteNotFound: 'route.not_found',
   CodeMethodNotAllowed: 'method.not_allowed',
   CodeUserUsernameTaken: 'user.username_taken',
@@ -75,7 +76,7 @@ export interface Problem {
   /**
      * Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
      * `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
-     * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+     * `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `confirmation.not_found` 404, `route.not_found` 404,
      * `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
      * `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
      * `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
@@ -101,6 +102,16 @@ export interface SignUp {
      * @maxLength 64
      */
   password: string;
+}
+
+export interface AccountConfirmation {
+  /** The `token` query parameter of the link of the confirmation email. */
+  token: string;
+}
+
+export interface ConfirmationEmail {
+  /** The email of the account, whatever its case; spaces around it are removed. A value that is not one address is answered like an unknown account. */
+  email: string;
 }
 
 export interface LogIn {
@@ -529,6 +540,11 @@ export type ServiceUnavailableResponse = Problem;
  * The server failed (`code` is `server.internal`); `detail` gives no internal reason.
  */
 export type InternalErrorResponse = Problem;
+
+/**
+ * The language of the confirmation email: French when French is the best match, English otherwise, and when the header is missing or unreadable.
+ */
+export type AcceptLanguageParameter = string;
 
 export type GetDescription200Info = { [key: string]: unknown };
 

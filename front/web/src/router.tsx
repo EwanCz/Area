@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 import { AuthLayout } from './auth/AuthLayout'
 import { ConfirmPage } from './auth/ConfirmPage'
 import { LoginPage } from './auth/LoginPage'
+import { ResendConfirmationPage } from './auth/ResendConfirmationPage'
 import { SignUpDonePage } from './auth/SignUpDonePage'
 import { SignUpPage } from './auth/SignUpPage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -31,6 +32,7 @@ export const routes: RouteObject[] = [
       },
       { path: '/signup/done', element: <SignUpDonePage /> },
       { path: '/confirm', element: <ConfirmPage /> },
+      { path: '/confirm/resend', element: <ResendConfirmationPage /> },
     ],
   },
   {

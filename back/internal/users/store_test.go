@@ -14,14 +14,14 @@ import (
 func newStore(t *testing.T) (*users.Store, *gorm.DB) {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	return users.NewStore(db), db
+	return dbtest.UserStore(t, db), db
 }
 
 func TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash(t *testing.T) {
 	t.Parallel()
 	store, db := newStore(t)
 	password := "correct horse"
-	u, err := store.SignUp(t.Context(), "  Tristan ", "\tTristan@Example.com\n", password)
+	u, err := store.SignUp(t.Context(), "  Tristan ", "\tTristan@Example.com\n", password, users.English)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestSignUpStoresAnUnconfirmedAccountAndOnlyTheHash(t *testing.T) {
 func TestSignUpRefusesATakenUsernameOrEmailWhateverItsCase(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
-	if _, err := store.SignUp(t.Context(), "bob", "bob@example.com", "password1"); err != nil {
+	if _, err := store.SignUp(t.Context(), "bob", "bob@example.com", "password1", users.English); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -61,7 +61,7 @@ func TestSignUpRefusesATakenUsernameOrEmailWhateverItsCase(t *testing.T) {
 		{"email in another case", "alice", "Bob@Example.COM", users.ErrEmailTaken},
 	}
 	for _, c := range cases {
-		if _, err := store.SignUp(t.Context(), c.username, c.email, "password1"); !errors.Is(err, c.want) {
+		if _, err := store.SignUp(t.Context(), c.username, c.email, "password1", users.English); !errors.Is(err, c.want) {
 			t.Errorf("%s: SignUp() error = %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -71,7 +71,7 @@ func TestSignUpRefusesAnInvalidFieldBeforeStoringAnything(t *testing.T) {
 	t.Parallel()
 	store, db := newStore(t)
 	var v *users.ValidationError
-	if _, err := store.SignUp(t.Context(), "bob", "bob@example.com", "short"); !errors.As(err, &v) || v.Field != "password" {
+	if _, err := store.SignUp(t.Context(), "bob", "bob@example.com", "short", users.English); !errors.As(err, &v) || v.Field != "password" {
 		t.Fatalf("SignUp() error = %v, want a ValidationError on password", err)
 	}
 	var n int64

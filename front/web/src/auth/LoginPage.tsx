@@ -3,7 +3,9 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { ProblemCode } from '../api/generated/areaApi.schemas'
 import { createSession } from '../api/generated/sessions/sessions'
+import { hasProblemCode } from '../api/problem'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { FormField } from '../components/FormField'
 import { Button } from '../components/ui/button'
@@ -39,7 +41,16 @@ export function LoginPage() {
       <h1 className="text-2xl font-semibold tracking-tight">{t('login.title')}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{t('login.subtitle')}</p>
       <div className="mt-5 empty:hidden">
-        <ErrorMessage error={failure} />
+        <ErrorMessage error={failure}>
+          {hasProblemCode(failure, ProblemCode.CodeAuthAccountUnconfirmed) && (
+            <>
+              {' '}
+              <Link className="font-medium underline underline-offset-4" to="/confirm/resend">
+                {t('login.unconfirmedLink')}
+              </Link>
+            </>
+          )}
+        </ErrorMessage>
       </div>
       <form className="mt-5 space-y-4" noValidate onSubmit={(event) => void onSubmit(event)}>
         <FormField

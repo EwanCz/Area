@@ -3,11 +3,11 @@ import '@xyflow/react/dist/style.css'
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import type { ProblemField } from '../../api/generated/areaApi.schemas'
+import { ProblemCode, type ProblemField } from '../../api/generated/areaApi.schemas'
 import { useListConnections } from '../../api/generated/connections/connections'
 import { useSWRConfig } from 'swr'
 import { createWorkflow, getGetWorkflowKey, replaceWorkflow, useGetWorkflow } from '../../api/generated/workflows/workflows'
-import { ApiError } from '../../api/problem'
+import { hasProblemCode } from '../../api/problem'
 import { Alert } from '../../components/Alert'
 import { ErrorMessage } from '../../components/ErrorMessage'
 import { FormField } from '../../components/FormField'
@@ -182,7 +182,7 @@ function BuilderScreen({ id, initial }: { id: string | undefined; initial: Draft
       await mutate(getGetWorkflowKey(saved.id), saved, { revalidate: false })
       await navigate(`/workflows/${saved.id}`)
     } catch (error) {
-      const errors = error instanceof ApiError && error.problem.code === 'workflow.invalid' ? error.problem.errors : undefined
+      const errors = hasProblemCode(error, ProblemCode.CodeWorkflowInvalid) ? error.problem.errors : undefined
       if (errors !== undefined && errors.length > 0) {
         setRefused(errors)
       } else {

@@ -153,6 +153,7 @@ const (
 	CodeAuthAccountUnconfirmed    ProblemCode = "auth.account_unconfirmed"
 	CodeAuthInvalidCredentials    ProblemCode = "auth.invalid_credentials"
 	CodeAuthSessionRequired       ProblemCode = "auth.session_required"
+	CodeConfirmationNotFound      ProblemCode = "confirmation.not_found"
 	CodeConnectionRequired        ProblemCode = "connection.required"
 	CodeConnectionServiceUnknown  ProblemCode = "connection.service_unknown"
 	CodeMethodNotAllowed          ProblemCode = "method.not_allowed"
@@ -183,6 +184,8 @@ func (e ProblemCode) Valid() bool {
 	case CodeAuthInvalidCredentials:
 		return true
 	case CodeAuthSessionRequired:
+		return true
+	case CodeConfirmationNotFound:
 		return true
 	case CodeConnectionRequired:
 		return true
@@ -389,6 +392,20 @@ type AboutService struct {
 // AboutServiceAuth How the product acts for a user on this service; `none` when it needs no credentials.
 type AboutServiceAuth string
 
+// AccountConfirmation defines model for AccountConfirmation.
+type AccountConfirmation struct {
+	// Token The `token` query parameter of the link of the confirmation email.
+	Token string `json:"token"`
+}
+
+// ConfirmationEmail defines model for ConfirmationEmail.
+type ConfirmationEmail struct {
+	// Email The email of the account, whatever its case; spaces around it are removed. A value that is not one address is answered like an unknown account.
+	//
+	// Example: tristan@example.com
+	Email string `json:"email"`
+}
+
 // Connection A service the session's user connected.
 type Connection struct {
 	ConnectedAt time.Time `json:"connectedAt"`
@@ -490,7 +507,7 @@ type LogIn struct {
 type Problem struct {
 	// Code Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
 	// `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
-	// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+	// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `confirmation.not_found` 404, `route.not_found` 404,
 	// `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 	// `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 	// `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
@@ -528,7 +545,7 @@ type Problem struct {
 
 // ProblemCode Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
 // `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
-// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+// `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `confirmation.not_found` 404, `route.not_found` 404,
 // `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
 // `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
 // `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
@@ -744,6 +761,9 @@ type WorkflowStep struct {
 	Type string `json:"type"`
 }
 
+// AcceptLanguage Example: fr-FR,fr;q=0.9,en;q=0.8
+type AcceptLanguage = string
+
 // ConnectionRequired Every error of the API, an RFC 9457 problem document sent as `application/problem+json`.
 // Clients choose what to show from `code`, never from `title` or `detail`.
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
@@ -789,6 +809,12 @@ type WorkflowInvalid = Problem
 // An unknown route (404) and a method the route does not have (405, with an `Allow` header) answer the same shape.
 type WorkflowNotFound = Problem
 
+// SendConfirmationEmailParams defines parameters for SendConfirmationEmail.
+type SendConfirmationEmailParams struct {
+	// AcceptLanguage The language of the confirmation email: French when French is the best match, English otherwise, and when the header is missing or unreadable.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
 // ListGithubRepositoriesParams defines parameters for ListGithubRepositories.
 type ListGithubRepositoriesParams struct {
 	// Limit How many repositories the page holds, from 1 to 100; 20 when left out.
@@ -815,6 +841,12 @@ type DeleteSessionParams struct {
 	AreaSession *string `form:"area_session,omitempty" json:"area_session,omitempty"`
 }
 
+// CreateUserParams defines parameters for CreateUser.
+type CreateUserParams struct {
+	// AcceptLanguage The language of the confirmation email: French when French is the best match, English otherwise, and when the header is missing or unreadable.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
 // ListWorkflowsParams defines parameters for ListWorkflows.
 type ListWorkflowsParams struct {
 	// Limit How many workflows the page holds, from 1 to 100; 20 when left out.
@@ -832,6 +864,12 @@ type ListWorkflowRunsParams struct {
 	// Offset How many runs to skip before the page, 0 or more; 0 when left out. Past the last one, the page is empty.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// ConfirmAccountJSONRequestBody defines body for ConfirmAccount for application/json ContentType.
+type ConfirmAccountJSONRequestBody = AccountConfirmation
+
+// SendConfirmationEmailJSONRequestBody defines body for SendConfirmationEmail for application/json ContentType.
+type SendConfirmationEmailJSONRequestBody = ConfirmationEmail
 
 // StartConnectionJSONRequestBody defines body for StartConnection for application/json ContentType.
 type StartConnectionJSONRequestBody = ConnectionInput
@@ -856,6 +894,12 @@ type ServerInterface interface {
 	// GetAbout Services + Nodes informations
 	// (GET /about.json)
 	GetAbout(w http.ResponseWriter, r *http.Request)
+	// ConfirmAccount Confirm an account with the token of its link
+	// (POST /account-confirmations)
+	ConfirmAccount(w http.ResponseWriter, r *http.Request)
+	// SendConfirmationEmail Send a new confirmation link
+	// (POST /confirmation-emails)
+	SendConfirmationEmail(w http.ResponseWriter, r *http.Request, params SendConfirmationEmailParams)
 	// ListConnections List the services the session's user connected
 	// (GET /connections)
 	ListConnections(w http.ResponseWriter, r *http.Request)
@@ -888,7 +932,7 @@ type ServerInterface interface {
 	DeleteSession(w http.ResponseWriter, r *http.Request, params DeleteSessionParams)
 	// CreateUser Sign up with a username, an email and a password
 	// (POST /users)
-	CreateUser(w http.ResponseWriter, r *http.Request)
+	CreateUser(w http.ResponseWriter, r *http.Request, params CreateUserParams)
 	// GetMe Read the account of the session
 	// (GET /users/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -932,6 +976,61 @@ func (siw *ServerInterfaceWrapper) GetAbout(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAbout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmAccount operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendConfirmationEmail operation middleware
+func (siw *ServerInterfaceWrapper) SendConfirmationEmail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SendConfirmationEmailParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Accept-Language" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Accept-Language")]; found {
+		var AcceptLanguage AcceptLanguage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Accept-Language", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Accept-Language", valueList[0], &AcceptLanguage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Accept-Language", Err: err})
+			return
+		}
+
+		params.AcceptLanguage = &AcceptLanguage
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendConfirmationEmail(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1215,8 +1314,35 @@ func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.
 // CreateUser operation middleware
 func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateUserParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Accept-Language" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Accept-Language")]; found {
+		var AcceptLanguage AcceptLanguage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Accept-Language", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Accept-Language", valueList[0], &AcceptLanguage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Accept-Language", Err: err})
+			return
+		}
+
+		params.AcceptLanguage = &AcceptLanguage
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateUser(w, r)
+		siw.Handler.CreateUser(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1612,6 +1738,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/sessions", wrapper.CreateSession)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/sessions/current", wrapper.DeleteSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/account-confirmations", wrapper.ConfirmAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/confirmation-emails", wrapper.SendConfirmationEmail)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows", wrapper.ListWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows", wrapper.CreateWorkflow)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/workflows/{id}", wrapper.DeleteWorkflow)
@@ -1665,6 +1793,117 @@ func (response GetAbout200JSONResponse) VisitGetAboutResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmAccountRequestObject struct {
+	Body *ConfirmAccountJSONRequestBody
+}
+
+type ConfirmAccountResponseObject interface {
+	VisitConfirmAccountResponse(w http.ResponseWriter) error
+}
+
+type ConfirmAccount204Response struct {
+}
+
+func (response ConfirmAccount204Response) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ConfirmAccount400ApplicationProblemPlusJSONResponse struct {
+	MalformedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ConfirmAccount400ApplicationProblemPlusJSONResponse) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MalformedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmAccount404ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmAccount404ApplicationProblemPlusJSONResponse) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmAccount500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ConfirmAccount500ApplicationProblemPlusJSONResponse) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendConfirmationEmailRequestObject struct {
+	Params SendConfirmationEmailParams
+	Body   *SendConfirmationEmailJSONRequestBody
+}
+
+type SendConfirmationEmailResponseObject interface {
+	VisitSendConfirmationEmailResponse(w http.ResponseWriter) error
+}
+
+type SendConfirmationEmail202Response struct {
+}
+
+func (response SendConfirmationEmail202Response) VisitSendConfirmationEmailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type SendConfirmationEmail400ApplicationProblemPlusJSONResponse struct {
+	MalformedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SendConfirmationEmail400ApplicationProblemPlusJSONResponse) VisitSendConfirmationEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MalformedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendConfirmationEmail500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response SendConfirmationEmail500ApplicationProblemPlusJSONResponse) VisitSendConfirmationEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2314,7 +2553,8 @@ func (response DeleteSession500ApplicationProblemPlusJSONResponse) VisitDeleteSe
 }
 
 type CreateUserRequestObject struct {
-	Body *CreateUserJSONRequestBody
+	Params CreateUserParams
+	Body   *CreateUserJSONRequestBody
 }
 
 type CreateUserResponseObject interface {
@@ -3227,6 +3467,12 @@ type StrictServerInterface interface {
 	// GetAbout Services + Nodes informations
 	// (GET /about.json)
 	GetAbout(ctx context.Context, request GetAboutRequestObject) (GetAboutResponseObject, error)
+	// ConfirmAccount Confirm an account with the token of its link
+	// (POST /account-confirmations)
+	ConfirmAccount(ctx context.Context, request ConfirmAccountRequestObject) (ConfirmAccountResponseObject, error)
+	// SendConfirmationEmail Send a new confirmation link
+	// (POST /confirmation-emails)
+	SendConfirmationEmail(ctx context.Context, request SendConfirmationEmailRequestObject) (SendConfirmationEmailResponseObject, error)
 	// ListConnections List the services the session's user connected
 	// (GET /connections)
 	ListConnections(ctx context.Context, request ListConnectionsRequestObject) (ListConnectionsResponseObject, error)
@@ -3348,6 +3594,70 @@ func (sh *strictHandler) GetAbout(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAboutResponseObject); ok {
 		if err := validResponse.VisitGetAboutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmAccount operation middleware
+func (sh *strictHandler) ConfirmAccount(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmAccountRequestObject
+
+	var body ConfirmAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConfirmAccount(ctx, request.(ConfirmAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmAccountResponseObject); ok {
+		if err := validResponse.VisitConfirmAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendConfirmationEmail operation middleware
+func (sh *strictHandler) SendConfirmationEmail(w http.ResponseWriter, r *http.Request, params SendConfirmationEmailParams) {
+	var request SendConfirmationEmailRequestObject
+
+	request.Params = params
+
+	var body SendConfirmationEmailJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendConfirmationEmail(ctx, request.(SendConfirmationEmailRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendConfirmationEmail")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendConfirmationEmailResponseObject); ok {
+		if err := validResponse.VisitSendConfirmationEmailResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3621,8 +3931,10 @@ func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request, p
 }
 
 // CreateUser operation middleware
-func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request, params CreateUserParams) {
 	var request CreateUserRequestObject
+
+	request.Params = params
 
 	var body CreateUserJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

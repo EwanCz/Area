@@ -18,6 +18,7 @@ import (
 	"github.com/EwanCz/Area/back/internal/events"
 	"github.com/EwanCz/Area/back/internal/polls"
 	"github.com/EwanCz/Area/back/internal/runs"
+	"github.com/EwanCz/Area/back/internal/users"
 	"github.com/EwanCz/Area/back/internal/workflows"
 )
 
@@ -41,6 +42,15 @@ func main() {
 	if err != nil {
 		slog.Error("events retention", "err", err)
 		os.Exit(1)
+	}
+
+	sender, confirmationURL, err := readMail(os.Getenv)
+	if err != nil {
+		slog.Error("confirmation emails", "err", err)
+		os.Exit(1)
+	}
+	if sender == nil {
+		slog.Warn("SMTP_HOST is not set: no confirmation email is sent, and an account that must be confirmed cannot log in")
 	}
 
 	dbURL := os.Getenv("DATABASE_URL")
@@ -82,6 +92,11 @@ func main() {
 		os.Exit(1)
 	}
 	workflowStore := workflows.NewStore(db)
+	accounts, err := users.NewStore(db)
+	if err != nil {
+		slog.Error("accounts", "err", err)
+		os.Exit(1)
+	}
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &processWorker{
@@ -92,6 +107,9 @@ func main() {
 	})
 	river.AddWorker(workers, &executeWorker{
 		runs: runStore, workflows: workflowStore, engine: eng, logger: slog.Default(),
+	})
+	river.AddWorker(workers, &confirmationWorker{
+		accounts: accounts, sender: sender, link: confirmationURL, logger: slog.Default(),
 	})
 	river.AddWorker(workers, &purgeWorker{
 		events: eventStore, retention: retention, now: time.Now, logger: slog.Default(),
