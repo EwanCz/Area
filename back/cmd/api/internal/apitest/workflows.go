@@ -61,7 +61,7 @@ func ServeWorkflows(t *testing.T, s server.Server) *WorkflowsServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Users, s.Workflows, s.Runs, s.Connections = users.NewStore(db), workflows.NewStore(db), runStore, dbtest.Connections(t, db)
+	s.Users, s.Workflows, s.Runs, s.Connections = dbtest.UserStore(t, db), workflows.NewStore(db), runStore, dbtest.Connections(t, db)
 	return &WorkflowsServer{t: t, db: db, runs: runStore, h: server.NewHandler(&s)}
 }
 
@@ -132,8 +132,8 @@ func (s *WorkflowsServer) As(name string) http.Handler {
 	if rec := PostUsers(s.t, s.h, signUp); rec.Code != http.StatusCreated {
 		s.t.Fatalf("sign-up of %s: status = %d; body %s", name, rec.Code, rec.Body)
 	}
-	// The confirmation route belongs to another issue: the test sets the
-	// column it will set.
+	// These tests are about workflows: the column the link sets is set
+	// directly, rather than through an email.
 	s.Exec("UPDATE users SET confirmed_at = now() WHERE username = ?", name)
 	logIn := fmt.Sprintf(`{"username":%q,"password":"password1"}`, name)
 	rec := Send(s.t, s.h, http.MethodPost, "/api/sessions", logIn, nil)

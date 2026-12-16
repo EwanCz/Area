@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -145,6 +146,70 @@ func TestGetMeAnswers401WithoutALiveSession(t *testing.T) {
 		p := apitest.DecodeProblem(t, apitest.Send(t, h, http.MethodGet, "/api/users/me", "", cookie), http.StatusUnauthorized)
 		if p.Type != "urn:area:problem:auth.session_required" || p.Code != "auth.session_required" {
 			t.Errorf("%s: problem = %+v, want auth.session_required", name, p)
+		}
+	}
+}
+
+func TestTheLinkConfirmsTheAccountOnceThenItsUserLogsIn(t *testing.T) {
+	t.Parallel()
+	h, _ := apitest.PendingConfirmation(t)
+	logIn := func() int { return apitest.Send(t, h, http.MethodPost, "/api/sessions", apitest.LogInBody, nil).Code }
+	if got := logIn(); got != http.StatusForbidden {
+		t.Fatalf("login before confirming: status = %d, want 403", got)
+	}
+
+	rec := apitest.Send(t, h, http.MethodPost, "/api/account-confirmations", apitest.ConfirmationBody, nil)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("confirmation: status = %d, body %q; want 204 and no body", rec.Code, rec.Body)
+	}
+	if got := logIn(); got != http.StatusCreated {
+		t.Errorf("login after confirming: status = %d, want 201", got)
+	}
+	again := apitest.Send(t, h, http.MethodPost, "/api/account-confirmations", apitest.ConfirmationBody, nil)
+	if p := apitest.DecodeProblem(t, again, http.StatusNotFound); p.Code != "confirmation.not_found" {
+		t.Errorf("second confirmation: code %q, want confirmation.not_found", p.Code)
+	}
+}
+
+func TestANewLinkIsAnsweredTheSameForAnyAccount(t *testing.T) {
+	t.Parallel()
+	h, db := apitest.SignedUp(t, true)
+	for _, email := range []string{"bob@example.com", "nobody@example.com", "not an address"} {
+		rec := apitest.Send(t, h, http.MethodPost, "/api/confirmation-emails", fmt.Sprintf(`{"email":%q}`, email), nil)
+		if rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
+			t.Errorf("%s: status = %d, body %q; want 202 and no body", email, rec.Code, rec.Body)
+		}
+	}
+	// bob asked within a minute of his sign-up: only its email is queued.
+	var n int64
+	if err := db.Table("river_job").Where("kind = 'send-confirmation'").Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("%d confirmation emails queued, want 1", n)
+	}
+}
+
+func TestTheEmailOfTheSignUpIsInTheLanguageOfTheRequest(t *testing.T) {
+	t.Parallel()
+	for header, want := range map[string]string{"": "en", "fr-FR,fr;q=0.9,en;q=0.8": "fr", "de": "en"} {
+		h, db := apitest.Database(t)
+		req := httptest.NewRequest(http.MethodPost, "/api/users", strings.NewReader(apitest.SignUpBody))
+		req.Header.Set("Content-Type", "application/json")
+		if header != "" {
+			req.Header.Set("Accept-Language", header)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("Accept-Language %q: status = %d; body %s", header, rec.Code, rec.Body)
+		}
+		var languages []string
+		if err := db.Raw("SELECT args->>'language' FROM river_job WHERE kind = 'send-confirmation'").Scan(&languages).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(languages) != 1 || languages[0] != want {
+			t.Errorf("Accept-Language %q: languages of the jobs = %q, want [%s]", header, languages, want)
 		}
 	}
 }

@@ -25,6 +25,9 @@ var publicOperations = map[string]bool{
 	"CreateUser":     true,
 	"CreateSession":  true,
 	"DeleteSession":  true,
+	// The link of the email is the proof: the account cannot log in yet.
+	"ConfirmAccount":        true,
+	"SendConfirmationEmail": true,
 	// A service calls it, authenticated by the signature of its body.
 	"ReceiveWebhook": true,
 }

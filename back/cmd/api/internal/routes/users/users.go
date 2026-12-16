@@ -23,7 +23,7 @@ type Handler struct {
 
 // CreateUser signs a visitor up; the account starts unconfirmed.
 func (h Handler) CreateUser(ctx context.Context, req api.CreateUserRequestObject) (api.CreateUserResponseObject, error) {
-	u, err := h.Store.SignUp(ctx, req.Body.Username, req.Body.Email, req.Body.Password)
+	u, err := h.Store.SignUp(ctx, req.Body.Username, req.Body.Email, req.Body.Password, languageOf(req.Params.AcceptLanguage))
 
 	var invalid *users.ValidationError
 	switch {
@@ -41,6 +41,38 @@ func (h Handler) CreateUser(ctx context.Context, req api.CreateUserRequestObject
 		Body:    Body(u),
 		Headers: api.CreateUser201ResponseHeaders{Location: new(meLocation)},
 	}, nil
+}
+
+// ConfirmAccount confirms the account the token of a confirmation link names.
+func (h Handler) ConfirmAccount(ctx context.Context, req api.ConfirmAccountRequestObject) (api.ConfirmAccountResponseObject, error) {
+	err := h.Store.Confirm(ctx, req.Body.Token)
+	if errors.Is(err, users.ErrNoConfirmation) {
+		return nil, problem.New(http.StatusNotFound, api.CodeConfirmationNotFound,
+			"This link is unknown, already used, expired or replaced by a newer one.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.ConfirmAccount204Response{}, nil
+}
+
+// SendConfirmationEmail queues a new confirmation link for an account that
+// waits for one, and answers the same whether it did or not.
+func (h Handler) SendConfirmationEmail(ctx context.Context, req api.SendConfirmationEmailRequestObject) (api.SendConfirmationEmailResponseObject, error) {
+	if err := h.Store.RequestConfirmation(ctx, req.Body.Email, languageOf(req.Params.AcceptLanguage)); err != nil {
+		return nil, err
+	}
+	return api.SendConfirmationEmail202Response{}, nil
+}
+
+// languageOf is the language of the emails a request asks for in its
+// Accept-Language header.
+func languageOf(acceptLanguage *api.AcceptLanguage) users.Language {
+	var header string
+	if acceptLanguage != nil {
+		header = *acceptLanguage
+	}
+	return users.LanguageOf(header)
 }
 
 // GetMe answers the account of the session.

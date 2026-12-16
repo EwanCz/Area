@@ -29,7 +29,7 @@ const LogInBody = `{"username":"bob","password":"password1"}`
 func SignedUp(t *testing.T, requireConfirmation bool) (http.Handler, *gorm.DB) {
 	t.Helper()
 	db := dbtest.MigratedDB(t)
-	accounts := users.NewStore(db)
+	accounts := dbtest.UserStore(t, db)
 	accounts.RequireConfirmation = requireConfirmation
 	h := server.NewHandler(&server.Server{Users: accounts})
 	if rec := PostUsers(t, h, SignUpBody); rec.Code != http.StatusCreated {
@@ -38,15 +38,36 @@ func SignedUp(t *testing.T, requireConfirmation bool) (http.Handler, *gorm.DB) {
 	return h, db
 }
 
-// LoggedIn serves a database holding bob, confirmed, and returns the
-// answer to bob's login.
-func LoggedIn(t *testing.T) (http.Handler, *httptest.ResponseRecorder) {
+// ConfirmationToken is the token of the link PendingConfirmation gives bob.
+const ConfirmationToken = "BOBSCONFIRMATIONTOKEN23456"
+
+// PendingConfirmation serves a database holding bob, unconfirmed, from a
+// server that requires confirmation, whose link carries ConfirmationToken
+// and works for users.ConfirmationLifetime: what the worker writes once it
+// sent the email. The token is fixed, not drawn by IssueConfirmation, so that
+// the table of the contract test can carry ConfirmationBody.
+func PendingConfirmation(t *testing.T) (http.Handler, *gorm.DB) {
 	t.Helper()
 	h, db := SignedUp(t, true)
-	// The confirmation route belongs to another issue: the test sets the
-	// column it will set.
-	if err := db.Exec("UPDATE users SET confirmed_at = now()").Error; err != nil {
+	err := db.Exec(`UPDATE account_confirmations
+		SET token_hash = sha256(convert_to(?, 'UTF8')), expires_at = now() + make_interval(secs => ?)`,
+		ConfirmationToken, users.ConfirmationLifetime.Seconds()).Error
+	if err != nil {
 		t.Fatal(err)
+	}
+	return h, db
+}
+
+// ConfirmationBody confirms bob's account with the token of his link.
+const ConfirmationBody = `{"token":"` + ConfirmationToken + `"}`
+
+// LoggedIn serves a database holding bob, confirmed through his link, and
+// returns the answer to bob's login.
+func LoggedIn(t *testing.T) (http.Handler, *httptest.ResponseRecorder) {
+	t.Helper()
+	h, _ := PendingConfirmation(t)
+	if rec := Send(t, h, http.MethodPost, "/api/account-confirmations", ConfirmationBody, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("confirmation: status = %d; body %s", rec.Code, rec.Body)
 	}
 	rec := Send(t, h, http.MethodPost, "/api/sessions", LogInBody, nil)
 	if rec.Code != http.StatusCreated {
@@ -94,13 +115,23 @@ func WithSessionCookie(h http.Handler, value string) http.Handler {
 // TEST_DATABASE_URL=postgres://user:pw@127.0.0.1:5432/db?sslmode=disable
 func EmptyDatabase(t *testing.T) http.Handler {
 	t.Helper()
-	return server.NewHandler(&server.Server{Users: users.NewStore(dbtest.MigratedDB(t))})
+	h, _ := Database(t)
+	return h
+}
+
+// Database is EmptyDatabase, with the database it serves.
+func Database(t *testing.T) (http.Handler, *gorm.DB) {
+	t.Helper()
+	db := dbtest.MigratedDB(t)
+	return server.NewHandler(&server.Server{Users: dbtest.UserStore(t, db)}), db
 }
 
 // NoDatabase serves a request that must be refused before the store
-// touches the database: one that reaches it panics on the nil connection.
-func NoDatabase(*testing.T) http.Handler {
-	return server.NewHandler(&server.Server{Users: users.NewStore(nil)})
+// touches the database. It is ClosedDatabase: a request that reaches the
+// database answers 500, which the status a case expects catches.
+func NoDatabase(t *testing.T) http.Handler {
+	t.Helper()
+	return ClosedDatabase(t)
 }
 
 // PostUsers signs up with body.
@@ -156,7 +187,7 @@ func ClosedDatabase(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	dbtest.Close(db)
-	return server.NewHandler(&server.Server{Users: users.NewStore(db)})
+	return server.NewHandler(&server.Server{Users: dbtest.UserStore(t, db)})
 }
 
 // Problem decodes rec as a problem document, failing t unless it is sent as

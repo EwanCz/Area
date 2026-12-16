@@ -87,10 +87,13 @@ paths:
       operationId: createUser
       summary: Sign up with a username, an email and a password
       description: >-
-        Creates a local account, unconfirmed until its user confirms it. The password is stored
+        Creates a local account, unconfirmed until its user confirms it, and queues the email that
+        carries its confirmation link (see `POST /account-confirmations`). The password is stored
         only as an argon2id hash and never appears in an answer.
       tags: [users]
       security: []
+      parameters:
+        - $ref: "#/components/parameters/AcceptLanguage"
       requestBody:
         required: true
         content:
@@ -151,8 +154,8 @@ paths:
       operationId: createSession
       summary: Log in with a username and a password
       description: >-
-        Opens a session of 7 days, whatever the activity. An unconfirmed account is let in unless
-        the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION`, off by default). The
+        Opens a session of 7 days, whatever the activity. An unconfirmed account is refused while
+        the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION`, on by default). The
         session token is sent only in the `area_session` cookie, which scripts cannot read.
       tags: [sessions]
       security: []
@@ -225,6 +228,66 @@ paths:
               required: true
               schema:
                 type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /account-confirmations:
+    post:
+      operationId: confirmAccount
+      summary: Confirm an account with the token of its link
+      description: >-
+        Confirms the account the token of a confirmation link names, and consumes the token: a link
+        works once, for 15 minutes after its email was sent, and only the last link sent to an
+        account works. The confirmation is not kept as a resource of its own, so nothing is created
+        to locate: the account shows it in `confirmed`.
+      tags: [users]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountConfirmation"
+      responses:
+        "204":
+          description: The account is confirmed; its user can log in.
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "404":
+          description: >-
+            The token names no pending confirmation: it is unknown, already used, expired, or a newer
+            link replaced it (`code` is `confirmation.not_found`). The answer is the same for each,
+            and `POST /confirmation-emails` sends a new link.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /confirmation-emails:
+    post:
+      operationId: sendConfirmationEmail
+      summary: Send a new confirmation link
+      description: >-
+        Queues an email with a new confirmation link to the account of this email, whatever its
+        case; once it is sent, the earlier links of the account stop working. Nothing is sent for
+        an unknown or already confirmed account, nor within 60 seconds of the last link asked for
+        the same account, the sign-up included. The answer is the same in every case, so it does
+        not tell which accounts exist.
+      tags: [users]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/AcceptLanguage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmationEmail"
+      responses:
+        "202":
+          description: Accepted; an email is on its way if the account waits for a confirmation.
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
         "500":
           $ref: "#/components/responses/InternalError"
   /workflows:
@@ -774,6 +837,17 @@ components:
       description: >-
         The session token `POST /sessions` sets. An operation without `security: []` answers 401
         without a live session.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      required: false
+      description: >-
+        The language of the confirmation email: French when French is the best match, English
+        otherwise, and when the header is missing or unreadable.
+      schema:
+        type: string
+        example: fr-FR,fr;q=0.9,en;q=0.8
   responses:
     Unauthenticated:
       description: >-
@@ -876,7 +950,7 @@ components:
           description: |
             Stable, machine-readable cause, the key clients translate: lowercase words, a domain then a cause, joined by dots.
             `request.malformed` and `request.invalid_parameter` answer 400, `auth.session_required` and
-            `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `route.not_found` 404,
+            `auth.invalid_credentials` 401, `auth.account_unconfirmed` 403, `confirmation.not_found` 404, `route.not_found` 404,
             `method.not_allowed` 405, `user.username_taken` and `user.email_taken` 409, `user.invalid` 422,
             `webhook.signature_invalid` 401, `webhook.not_configured` 404, `webhook.body_too_large` 413,
             `webhook.unreadable` 400, `webhook.unavailable` 503, `workflow.not_found` 404, `workflow.invalid` 422,
@@ -889,6 +963,7 @@ components:
             - auth.session_required
             - auth.invalid_credentials
             - auth.account_unconfirmed
+            - confirmation.not_found
             - route.not_found
             - method.not_allowed
             - user.username_taken
@@ -913,6 +988,7 @@ components:
             - CodeAuthSessionRequired
             - CodeAuthInvalidCredentials
             - CodeAuthAccountUnconfirmed
+            - CodeConfirmationNotFound
             - CodeRouteNotFound
             - CodeMethodNotAllowed
             - CodeUserUsernameTaken
@@ -982,6 +1058,23 @@ components:
           minLength: 8
           maxLength: 64
           description: 8 to 64 characters, kept as sent (spaces included). No other rule.
+    AccountConfirmation:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: The `token` query parameter of the link of the confirmation email.
+    ConfirmationEmail:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: >-
+            The email of the account, whatever its case; spaces around it are removed. A value that
+            is not one address is answered like an unknown account.
+          example: tristan@example.com
     LogIn:
       type: object
       required: [username, password]
