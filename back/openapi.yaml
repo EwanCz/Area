@@ -237,8 +237,9 @@ paths:
       description: >-
         Confirms the account the token of a confirmation link names, and consumes the token: a link
         works once, for 15 minutes after its email was sent, and only the last link sent to an
-        account works. The confirmation is not kept as a resource of its own, so nothing is created
-        to locate: the account shows it in `confirmed`.
+        account works. It consumes the pending link rather than creating anything to locate, so it
+        answers `204` without `Location`; the token travels in the body, never in the path, so access
+        logs and the `Referer` header never see it. The account then shows `confirmed`.
       tags: [users]
       security: []
       requestBody:
@@ -271,8 +272,8 @@ paths:
         Queues an email with a new confirmation link to the account of this email, whatever its
         case; once it is sent, the earlier links of the account stop working. Nothing is sent for
         an unknown or already confirmed account, nor within 60 seconds of the last link asked for
-        the same account, the sign-up included. The answer is the same in every case, so it does
-        not tell which accounts exist.
+        the same account, the sign-up included. The answer is the same in every case: it does not
+        say whether the address names an unconfirmed account.
       tags: [users]
       security: []
       parameters:
