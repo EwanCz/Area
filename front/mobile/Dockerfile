@@ -3,6 +3,8 @@
 FROM node:26.15.0-bookworm-slim AS build
 
 # JDK 17 is the one the Expo documentation asks for (docs.expo.dev, "Install JDK").
+# A pinned Debian package version breaks the build as soon as Debian replaces it.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openjdk-17-jdk-headless unzip curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -22,6 +24,9 @@ RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" \
 # Versions come from react-native 0.88.2 (gradle/libs.versions.toml: compileSdk 37,
 # buildTools 37.0.0, ndkVersion 27.1.12297006) and its ReactAndroid/build.gradle.kts (cmake 3.30.5).
 # Running sdkmanager --licenses accepts the Android SDK license for this image.
+# `yes` ends with the exit code 141 (SIGPIPE) once its reader stops, so `pipefail` would fail
+# this step.
+# hadolint ignore=DL4006
 RUN yes | sdkmanager --licenses > /dev/null \
     && sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.30.5"
 
@@ -31,12 +36,13 @@ RUN npm ci
 COPY . .
 # The generated API client is committed, like the web client's.
 RUN npx expo prebuild --platform android --no-install
+WORKDIR /app/android
 # Only arm64: the target phone is arm64, and each added architecture multiplies the native build.
 # --no-parallel and the in-process Kotlin compiler (kotlinlang.org, "Compiler execution strategy")
 # aim at a lower peak memory (one JVM, one task at a time). With the project's parallel
 # setting, the build daemon disappeared during R8 and lint inside a 5 GB container; memory was
 # the suspected cause, not proven.
-RUN cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a \
+RUN ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a \
     --no-daemon --no-parallel -Pkotlin.compiler.execution.strategy=in-process
 
 FROM scratch AS apk
