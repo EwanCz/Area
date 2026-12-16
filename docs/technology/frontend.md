@@ -232,13 +232,13 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 | **Kotlin + Jetpack Compose** | Native, Android's own accessibility | Nothing shared; client generated with openapi-generator; translations duplicated |
 | **Flutter** | One UI code base, fast | Dart; nothing shared with the web client |
 
-**Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client. The prototype below measured two of its four go/no-go criteria and half of a third; the choice stays proposed until the cookie is measured over HTTPS and the accessibility audit is done.
+**Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client. The prototype below measured three of its four go/no-go criteria; for the fourth, TalkBack read the screen and its details are left to the accessibility audit. The choice stays proposed until that audit is done.
 
 **What the prototype measured (2026-12-16).** The prototype of ARE-178 is one screen in `front/mobile/` (Expo 58.1.3, React Native 0.88.2, React 19.3.0). It takes the server address, logs in, asks who the session is, lists the workflows, switches one, and prints every answer in a probe log. It ran on one phone, a Fairphone 6 with /e/OS (Android 16), over USB. Four criteria were set before it was built:
 
 | Criterion | Result |
 |---|---|
-| 1. The session cookie holds | Half measured: over `http` it holds without `Secure` and is not sent back with it; over HTTPS, not measured |
+| 1. The session cookie holds | Met over HTTPS, on the deployment: kept, sent back, survives the app process being killed, refused after the logout. Over `http`, with `Secure`, it is not sent back |
 | 2. An APK builds in Docker, without EAS | Met for the build; the Compose service is not written |
 | 3. TalkBack reads the list screen | It reads the screen; the details (labels, reading order, states) are left to the accessibility audit |
 | 4. The orval client works unchanged | Met |
@@ -247,7 +247,8 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 
 - **Over `http` with the real server, the cookie is not sent back.** The app was pointed at `http://localhost:8080`, which the phone reaches through `adb reverse tcp:8080 tcp:8080`. The login succeeds, and `GET /api/users/me` answers `401 auth.session_required` right after it. The cookie of [decision 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md) carries `Secure`, which asks the client to send it over HTTPS only.
 - **Without `Secure`, it holds.** In an isolated copy of the server where `Secure: true` of `back/cmd/api/internal/routes/sessions/sessions.go` is `false` (the only difference between the two runs), the same sequence gives `200`. After the app process is killed (`adb shell am force-stop dev.area.mobile`) and the app reopened, the check made at launch, `GET /api/users/me`, still gives `200`. After **Log out** and another kill and reopening, it gives `401`.
-- **Not measured: the same test over HTTPS with the real cookie.** It needs the HTTPS entry of ARE-180. Until then, what holds on the phone is the variant without `Secure`, which the server must not ship.
+- **Over HTTPS, it holds.** The app was pointed at `https://area.eperoz.fr`, the deployment of the README. Its certificate is issued by Let's Encrypt, so Android trusts it with nothing installed on the phone. The login succeeds and `GET /api/users/me` answers `200` right after it. After the app process is killed (`adb shell am force-stop dev.area.mobile`; no process is left, and the reopened app has a new one) the check made at launch, `LAUNCH GET /api/users/me`, still gives `200`. After **Log out**, another kill and reopening, it gives `401 auth.session_required`. This is the cookie of `sessions.go`, with `Secure`; the `Set-Cookie` header of the deployment itself was not read, because the login was made by the app.
+- **Not measured: a session of 7 days on the phone.** The answer of the login gives an `expiresAt` 7 days after the login, as the `Max-Age=604800` of the cookie does; whether the phone keeps the cookie that long was not tested.
 - **Limits.** One phone and one Android version. The React Native documentation warns that "Cookie based authentication is currently unstable" ([Networking](https://reactnative.dev/docs/network)); it did not show here, on Android, in these steps.
 - **Prototype only.** `front/mobile/app.json` allows clear text traffic (`usesCleartextTraffic`) so that `http://localhost` works; the app that ships must not.
 
@@ -257,6 +258,7 @@ How to observe it:
 2. Open the app, enter `http://localhost:8080`, touch **Save address and check**, enter the account, touch **Log in**, then **Who am I**.
 3. Read the answers with `adb logcat -d -s ReactNativeJS:V | grep PROBE`: the `GET /api/users/me` line ends with `401`.
 4. For the variant, change `Secure: true` to `Secure: false` in `sessions.go`, run `docker compose up -d --build api`, and repeat step 2. After `adb shell am force-stop dev.area.mobile` and reopening the app, the line `LAUNCH GET /api/users/me` ends with `200`. Put the line back afterwards, and never commit it.
+5. For HTTPS, no local stack, no `adb reverse` and no change of the server: create an account on `https://area.eperoz.fr`, open the app, enter that address, touch **Save address and check**, enter the account, touch **Log in**, then **Who am I**. Run `adb shell am force-stop dev.area.mobile`, reopen the app, and read `adb logcat -d -s ReactNativeJS:V | grep PROBE`: the line `LAUNCH GET /api/users/me` ends with `200`. Touch **Log out**, kill and reopen again: it ends with `401`. The probe writes `200` for any successful answer, not the real status (`describe` in `App.tsx`). For `GET /api/users/me` the contract gives `200` as its only success, so that line is exact; the `POST /api/sessions` and `DELETE /api/sessions/current` lines say `200` where the contract gives `201` and `204`. The `401` lines are real statuses.
 
 **2. The APK.** Gradle ended with `BUILD SUCCESSFUL in 7m 9s` with the Android SDK layer cached, for a release APK of about 21 MB (20,981,400 bytes in the build measured), arm64 only, signed with the debug key of the Expo template, which installs and runs on the phone. The JDK is 17 and the SDK pieces are `platforms;android-37`, `build-tools;37.0.0`, `ndk;27.1.12297006` and `cmake;3.30.5` (see `front/mobile/Dockerfile`). Three limits:
 
@@ -415,7 +417,7 @@ The linter (§16) was measured on a throwaway benchmark and the workflow editor 
 - The canvas features the builder turns off (dragging, drawing edges) are paid for in the bundle without being used.
 - Oxlint has fewer plugins than ESLint: a rule found only in an ESLint plugin is loaded through `jsPlugins`, or goes without.
 - The Android client needs the Android SDK, JDK 17 and about 7 minutes of Gradle to build an APK (§15, 4 cores and 5 GB), so a change reaches the phone only after a rebuild; a development build that reloads the code is not tried.
-- The Android client keeps the session cookie of [decision 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md), which is `Secure`: the phone needs an HTTPS address of the server (ARE-180), and a release build allows clear text only in the prototype.
+- The Android client keeps the session cookie of [decision 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md), which is `Secure`: the phone needs an HTTPS address of the server, which the deployment at `https://area.eperoz.fr` has (ARE-180); the local stack answers in plain `http` on `127.0.0.1`, where the cookie is not sent back, so the screens are developed against the deployment; and a release build allows clear text only in the prototype.
 
 ## Revisions
 
@@ -425,3 +427,4 @@ The linter (§16) was measured on a throwaway benchmark and the workflow editor 
 - 2026-12-14 – Workflow editor (§10) decided: React Flow instead of a custom component, at the team's request for the canvas look; dragging and drawing edges stay off, so the model's limits and keyboard access hold. Bundle sizes measured.
 - 2026-12-16 – Android client (§15): a prototype in `front/mobile/`, run on a Fairphone 6, shows that the orval client works unchanged and that an APK builds in Docker without EAS. The session cookie is not sent back over `http` while it is `Secure`, and holds without `Secure`; HTTPS and TalkBack are not measured yet, so the choice stays Proposed.
 - 2026-12-16 – Android client (§15), later the same day: TalkBack read the screen on the phone, and its details are left to the accessibility audit. SWR 2.5.1 polling measured in Node (§15, point 5): a function returning 0 stops it, it must not return 0 while the data is `undefined`, and the default deduplication halves a one-second poll. The app in the background is not measured. The choice stays Proposed until the HTTPS test and the audit are done.
+- 2026-12-16 – Android client (§15), HTTPS: on the deployment `https://area.eperoz.fr` the real `Secure` cookie is kept, sent back, survives the app process being killed and is refused after the logout (point 1). The local stack stays in plain `http`, where the cookie is not sent back. The choice stays Proposed until the accessibility audit is done.
