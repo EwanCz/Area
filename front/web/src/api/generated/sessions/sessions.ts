@@ -60,7 +60,7 @@ import { apiFetch } from '../../fetcher';
 }
 
 /**
- * Opens a session of 7 days, whatever the activity. An unconfirmed account is let in unless the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION`, off by default). The session token is sent only in the `area_session` cookie, which scripts cannot read.
+ * Opens a session of 7 days, whatever the activity. An unconfirmed account is refused while the server requires confirmation (`REQUIRE_ACCOUNT_CONFIRMATION`, on by default). The session token is sent only in the `area_session` cookie, which scripts cannot read.
  * @summary Log in with a username and a password
  */
 export const createSession = async (logIn: LogIn, options?: Parameters<typeof apiFetch>[1]): Promise<Session> => {

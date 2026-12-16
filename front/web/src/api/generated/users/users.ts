@@ -17,6 +17,8 @@ import type {
 } from 'swr/mutation';
 
 import type {
+  AccountConfirmation,
+  ConfirmationEmail,
   InternalErrorResponse,
   MalformedRequestResponse,
   Problem,
@@ -62,7 +64,7 @@ import { apiFetch } from '../../fetcher';
 }
 
 /**
- * Creates a local account, unconfirmed until its user confirms it. The password is stored only as an argon2id hash and never appears in an answer.
+ * Creates a local account, unconfirmed until its user confirms it, and queues the email that carries its confirmation link (see `POST /account-confirmations`). The password is stored only as an argon2id hash and never appears in an answer.
  * @summary Sign up with a username, an email and a password
  */
 export const createUser = async (signUp: SignUp, options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
@@ -149,6 +151,114 @@ export const useGetMe = <TError = UnauthenticatedResponse | InternalErrorRespons
   const swrFn = () => getMe(requestOptions)
 
   const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+export const getConfirmAccountUrl = () => {
+
+
+
+
+  return `/api/account-confirmations`
+}
+
+/**
+ * Confirms the account the token of a confirmation link names, and consumes the token: a link works once, for 15 minutes after its email was sent, and only the last link sent to an account works. The confirmation is not kept as a resource of its own, so nothing is created to locate: the account shows it in `confirmed`.
+ * @summary Confirm an account with the token of its link
+ */
+export const confirmAccount = async (accountConfirmation: AccountConfirmation, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getConfirmAccountUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(accountConfirmation)
+  }
+);}
+
+
+
+
+export const getConfirmAccountMutationFetcher = ( options?: SecondParameter<typeof apiFetch>) => {
+  return (_: Key, { arg }: { arg: AccountConfirmation }) => {
+    return confirmAccount(arg, options);
+  }
+}
+export const getConfirmAccountMutationKey = () => [`/api/account-confirmations`] as const;
+
+export type ConfirmAccountMutationResult = NonNullable<Awaited<ReturnType<typeof confirmAccount>>>
+
+/**
+ * @summary Confirm an account with the token of its link
+ */
+export const useConfirmAccount = <TError = MalformedRequestResponse | Problem | InternalErrorResponse>(
+   options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof confirmAccount>>, TError, Key, AccountConfirmation, Awaited<ReturnType<typeof confirmAccount>>> & { swrKey?: string }, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const swrKey = swrOptions?.swrKey ?? getConfirmAccountMutationKey();
+  const swrFn = getConfirmAccountMutationFetcher(requestOptions);
+
+  const query = useSWRMutation(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+export const getSendConfirmationEmailUrl = () => {
+
+
+
+
+  return `/api/confirmation-emails`
+}
+
+/**
+ * Queues an email with a new confirmation link to the account of this email, whatever its case; once it is sent, the earlier links of the account stop working. Nothing is sent for an unknown or already confirmed account, nor within 60 seconds of the last link asked for the same account, the sign-up included. The answer is the same in every case, so it does not tell which accounts exist.
+ * @summary Send a new confirmation link
+ */
+export const sendConfirmationEmail = async (confirmationEmail: ConfirmationEmail, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getSendConfirmationEmailUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(confirmationEmail)
+  }
+);}
+
+
+
+
+export const getSendConfirmationEmailMutationFetcher = ( options?: SecondParameter<typeof apiFetch>) => {
+  return (_: Key, { arg }: { arg: ConfirmationEmail }) => {
+    return sendConfirmationEmail(arg, options);
+  }
+}
+export const getSendConfirmationEmailMutationKey = () => [`/api/confirmation-emails`] as const;
+
+export type SendConfirmationEmailMutationResult = NonNullable<Awaited<ReturnType<typeof sendConfirmationEmail>>>
+
+/**
+ * @summary Send a new confirmation link
+ */
+export const useSendConfirmationEmail = <TError = MalformedRequestResponse | InternalErrorResponse>(
+   options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof sendConfirmationEmail>>, TError, Key, ConfirmationEmail, Awaited<ReturnType<typeof sendConfirmationEmail>>> & { swrKey?: string }, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const swrKey = swrOptions?.swrKey ?? getSendConfirmationEmailMutationKey();
+  const swrFn = getSendConfirmationEmailMutationFetcher(requestOptions);
+
+  const query = useSWRMutation(swrKey, swrFn, swrOptions)
 
   return {
     swrKey,

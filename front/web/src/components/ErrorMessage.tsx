@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../api/problem'
 import { Alert } from './Alert'
@@ -21,9 +22,10 @@ const describe = (error: unknown, t: TFunction, exists: (key: string) => boolean
 /**
  * The one place a server error reaches the screen: the message comes from the
  * `code` of its problem document, translated, never from the server's English
- * `title` or `detail`. `prefix` says what failed, before why.
+ * `title` or `detail`. `prefix` says what failed, before why; `children`, what
+ * to do about it.
  */
-export function ErrorMessage({ error, prefix }: { error: unknown; prefix?: string }) {
+export function ErrorMessage({ error, prefix, children }: { error: unknown; prefix?: string; children?: ReactNode }) {
   const { t, i18n } = useTranslation()
   if (error === undefined || error === null) {
     return null
@@ -32,6 +34,7 @@ export function ErrorMessage({ error, prefix }: { error: unknown; prefix?: strin
     <Alert>
       {prefix !== undefined && `${prefix} `}
       {describe(error, t, (key) => i18n.exists(key))}
+      {children}
     </Alert>
   )
 }
