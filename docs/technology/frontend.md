@@ -232,7 +232,7 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 | **Kotlin + Jetpack Compose** | Native, Android's own accessibility | Nothing shared; client generated with openapi-generator; translations duplicated |
 | **Flutter** | One UI code base, fast | Dart; nothing shared with the web client |
 
-**Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client. The prototype below measured two of its four go/no-go criteria and half of a third; the choice stays proposed until the rest is measured.
+**Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client. The prototype below measured two of its four go/no-go criteria and half of a third; the choice stays proposed until the cookie is measured over HTTPS and the accessibility audit is done.
 
 **What the prototype measured (2026-12-16).** The prototype of ARE-178 is one screen in `front/mobile/` (Expo 58.1.3, React Native 0.88.2, React 19.3.0). It takes the server address, logs in, asks who the session is, lists the workflows, switches one, and prints every answer in a probe log. It ran on one phone, a Fairphone 6 with /e/OS (Android 16), over USB. Four criteria were set before it was built:
 
@@ -240,7 +240,7 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 |---|---|
 | 1. The session cookie holds | Half measured: over `http` it holds without `Secure` and is not sent back with it; over HTTPS, not measured |
 | 2. An APK builds in Docker, without EAS | Met for the build; the Compose service is not written |
-| 3. TalkBack reads the list screen | Not measured |
+| 3. TalkBack reads the list screen | It reads the screen; the details (labels, reading order, states) are left to the accessibility audit |
 | 4. The orval client works unchanged | Met |
 
 **1. The session cookie.**
@@ -276,7 +276,7 @@ adb install -r app-release.apk
 
 The build ends with `BUILD SUCCESSFUL`, and `adb install` prints `Success`.
 
-**3. TalkBack.** Not measured. TalkBack (`app.talkbackfoss`) was turned on and spoke on the phone, but the voice installed (eSpeak) made it impossible to check what it said against the screen. To do: read what the app exposes to TalkBack from the accessibility tree (`adb shell uiautomator dump`, then the `text`, `content-desc` and `checked` of each node), and listen with an intelligible voice.
+**3. TalkBack.** TalkBack (`app.talkbackfoss`) was turned on and read the screen on the phone, as observed by the author of the prototype. The details were not checked: the voice installed (eSpeak) was too poor to compare what it said with the screen, and the prototype is not the screen that ships. They are left to the accessibility audit of the real screens (`docs/accessibility/audit.md`), which can read what the app exposes to TalkBack from the accessibility tree (`adb shell uiautomator dump`: the `text`, `content-desc` and `checked` of each node) and listen with an intelligible voice.
 
 **4. The orval client.** The 10 files orval generates from `back/openapi.yaml` are the same, byte for byte, as those of the web client. The only code added is `front/mobile/src/api/fetcher.ts`, 43 lines, which puts the server address before each path (`servers: [{url: /api}]` is relative) and throws an error carrying the problem document on a response outside 2xx. Login, `GET /api/users/me`, the list and `PATCH /api/workflows/{id}` went through it on the phone.
 
@@ -285,6 +285,34 @@ How to observe it:
 ```sh
 diff -r front/web/src/api/generated front/mobile/src/api/generated   # prints nothing
 cd front/mobile && npm install && npm run typecheck                    # exits 0, TypeScript 6.0.3
+```
+
+**5. SWR polling.** The design polls the list every 5 seconds, and a run every second while its status is `queued` or `running`, and stops when it is `succeeded` or `failed`. SWR 2.5.1, the version of the prototype and of the web client, was run in Node with a simulated browser (React 19.3.1, jsdom 31.0.1, Node v26.15.0). What it does on a phone is **not measured**.
+
+- **A function that returns 0 stops the polling.** With a status that goes `queued`, `running`, `running`, `succeeded`, there were 4 requests in one second and none after the last one. The function is called with `undefined` before the first answer, then with the latest data after each request.
+- **A re-render does not restart it.** After the stop, re-rendering with the same function, with a new function and with a new options object made 0 new requests.
+- **The function must not return 0 while the data is `undefined`.** One returning 50 gave 12 requests in 600 ms; one returning 0 for `undefined` and 50 afterwards gave 1: the polling never started. The function returns the interval while the data is `undefined`.
+- **At one second, SWR's deduplication halves the rate.** With `refreshInterval: 1000` and the default `dedupingInterval` (2000 ms), the requests went at +2, 2006, 4011 and 6015 ms, one every two seconds. With `dedupingInterval: 0` they went at +3, 1005, 2007, 3008 and 4011 ms. The run screen needs a `dedupingInterval` under 1000 ms; the 5 seconds of the list are not affected.
+- **Not measured: the app in the background.** In SWR 2.5.1 the default `isVisible` (`config-context-ext53wcz.mjs`) returns `true` unless `document.visibilityState` is `hidden`, so outside a browser, where there is no `document`, it returns `true`. Read from that code, nothing stops the polling when the app goes to the background, and the app must tell SWR when it does (the `isVisible` option) and when it comes back (`initFocus`, [SWR on React Native](https://swr.vercel.app/docs/advanced/react-native)). To measure on a phone, with the real list screen.
+
+How to observe it, from the root of the repository (the script loads React, SWR and jsdom from `front/web/node_modules`):
+
+```sh
+cd front/web && npm install && cd ../..
+node front/mobile/measurements/swr-polling.cjs
+```
+
+It prints, within a few milliseconds:
+
+```text
+1. A function returning 0 stops the polling
+   requests in 1000 ms: 4 (statuses queued, running, running, succeeded)
+   data given to the function, in order: undefined | running | running | succeeded
+2. Three re-renders after the stop (same function, new function, new options): new requests = 0
+3. function returning 50 for undefined and for running: requests in 600 ms = 12
+3. function returning 0 for undefined, 50 afterwards: requests in 600 ms = 1
+4. refreshInterval 1000, default dedupingInterval: requests in 6500 ms = 4 at +ms 2, 2006, 4011, 6015
+4. refreshInterval 1000, dedupingInterval 0: requests in 4500 ms = 5 at +ms 3, 1005, 2007, 3008, 4011
 ```
 
 ### 16. Linter
@@ -396,3 +424,4 @@ The linter (§16) was measured on a throwaway benchmark and the workflow editor 
 - 2026-12-09 – Forms, validation and components in use on the sign-up and login screens: React Hook Form 7.93.0 with Zod 4.6.7, imported from `zod/mini` (the production bundle is 495 kB instead of 559 kB with the full `zod`), and the shadcn/ui `Button`, `Input` and `Label` on its neutral theme. Two values of that theme failed WCAG AA 1.4.11 against white and are darkened in `front/web/src/index.css`: the outline of an input (1.26:1, now 3.36:1) and the focus ring (1.54:1, now 3.71:1).
 - 2026-12-14 – Workflow editor (§10) decided: React Flow instead of a custom component, at the team's request for the canvas look; dragging and drawing edges stay off, so the model's limits and keyboard access hold. Bundle sizes measured.
 - 2026-12-16 – Android client (§15): a prototype in `front/mobile/`, run on a Fairphone 6, shows that the orval client works unchanged and that an APK builds in Docker without EAS. The session cookie is not sent back over `http` while it is `Secure`, and holds without `Secure`; HTTPS and TalkBack are not measured yet, so the choice stays Proposed.
+- 2026-12-16 – Android client (§15), later the same day: TalkBack read the screen on the phone, and its details are left to the accessibility audit. SWR 2.5.1 polling measured in Node (§15, point 5): a function returning 0 stops it, it must not return 0 while the data is `undefined`, and the default deduplication halves a one-second poll. The app in the background is not measured. The choice stays Proposed until the HTTPS test and the audit are done.
