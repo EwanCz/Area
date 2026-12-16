@@ -232,7 +232,60 @@ The Android client is required. It must meet WCAG AA and the two languages too, 
 | **Kotlin + Jetpack Compose** | Native, Android's own accessibility | Nothing shared; client generated with openapi-generator; translations duplicated |
 | **Flutter** | One UI code base, fast | Dart; nothing shared with the web client |
 
-**Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client.
+**Decision (proposed):** React Native, which reuses the orval client, SWR, react-i18next and the translation files of the web client. The prototype below measured two of its four go/no-go criteria and half of a third; the choice stays proposed until the rest is measured.
+
+**What the prototype measured (2026-12-16).** The prototype of ARE-178 is one screen in `front/mobile/` (Expo 58.1.3, React Native 0.88.2, React 19.3.0). It takes the server address, logs in, asks who the session is, lists the workflows, switches one, and prints every answer in a probe log. It ran on one phone, a Fairphone 6 with /e/OS (Android 16), over USB. Four criteria were set before it was built:
+
+| Criterion | Result |
+|---|---|
+| 1. The session cookie holds | Half measured: over `http` it holds without `Secure` and is not sent back with it; over HTTPS, not measured |
+| 2. An APK builds in Docker, without EAS | Met for the build; the Compose service is not written |
+| 3. TalkBack reads the list screen | Not measured |
+| 4. The orval client works unchanged | Met |
+
+**1. The session cookie.**
+
+- **Over `http` with the real server, the cookie is not sent back.** The app was pointed at `http://localhost:8080`, which the phone reaches through `adb reverse tcp:8080 tcp:8080`. The login succeeds, and `GET /api/users/me` answers `401 auth.session_required` right after it. The cookie of [decision 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md) carries `Secure`, which asks the client to send it over HTTPS only.
+- **Without `Secure`, it holds.** In an isolated copy of the server where `Secure: true` of `back/cmd/api/internal/routes/sessions/sessions.go` is `false` (the only difference between the two runs), the same sequence gives `200`. After the app process is killed (`adb shell am force-stop dev.area.mobile`) and the app reopened, the check made at launch, `GET /api/users/me`, still gives `200`. After **Log out** and another kill and reopening, it gives `401`.
+- **Not measured: the same test over HTTPS with the real cookie.** It needs the HTTPS entry of ARE-180. Until then, what holds on the phone is the variant without `Secure`, which the server must not ship.
+- **Limits.** One phone and one Android version. The React Native documentation warns that "Cookie based authentication is currently unstable" ([Networking](https://reactnative.dev/docs/network)); it did not show here, on Android, in these steps.
+- **Prototype only.** `front/mobile/app.json` allows clear text traffic (`usesCleartextTraffic`) so that `http://localhost` works; the app that ships must not.
+
+How to observe it:
+
+1. Start the stack as the README says, create an account, run `adb reverse tcp:8080 tcp:8080`, and install the APK (point 2 below).
+2. Open the app, enter `http://localhost:8080`, touch **Save address and check**, enter the account, touch **Log in**, then **Who am I**.
+3. Read the answers with `adb logcat -d -s ReactNativeJS:V | grep PROBE`: the `GET /api/users/me` line ends with `401`.
+4. For the variant, change `Secure: true` to `Secure: false` in `sessions.go`, run `docker compose up -d --build api`, and repeat step 2. After `adb shell am force-stop dev.area.mobile` and reopening the app, the line `LAUNCH GET /api/users/me` ends with `200`. Put the line back afterwards, and never commit it.
+
+**2. The APK.** Gradle ended with `BUILD SUCCESSFUL in 7m 9s` with the Android SDK layer cached, for a release APK of about 21 MB (20,981,400 bytes in the build measured), arm64 only, signed with the debug key of the Expo template, which installs and runs on the phone. The JDK is 17 and the SDK pieces are `platforms;android-37`, `build-tools;37.0.0`, `ndk;27.1.12297006` and `cmake;3.30.5` (see `front/mobile/Dockerfile`). Three limits:
+
+- A first attempt with no limit made the computer run out of memory. The build that works limits the container (`--memory 5g --memory-swap 7g --cpuset-cpus 0-3`) and Gradle (`--no-parallel`, Kotlin compiler in the Gradle process). A second attempt lost its Gradle daemon during the R8 step; the options above avoid it, and the cause was not established.
+- The Dockerfile accepts the Android SDK license for the image (`sdkmanager --licenses`) and downloads the command line tools from an address with no version or checksum, so that step is not pinned.
+- The machine used has no BuildKit, so Gradle downloads its dependencies again at each build, and the Compose service that builds the APK is not written (ARE-115).
+
+How to observe it, from `front/mobile/`:
+
+```sh
+docker build --memory 5g --memory-swap 7g --cpuset-cpus 0-3 --target build -t area-mobile-poc:apk-build .
+docker create --name area-apk area-mobile-poc:apk-build
+docker cp area-apk:/app/android/app/build/outputs/apk/release/app-release.apk .
+docker rm area-apk
+adb install -r app-release.apk
+```
+
+The build ends with `BUILD SUCCESSFUL`, and `adb install` prints `Success`.
+
+**3. TalkBack.** Not measured. TalkBack (`app.talkbackfoss`) was turned on and spoke on the phone, but the voice installed (eSpeak) made it impossible to check what it said against the screen. To do: read what the app exposes to TalkBack from the accessibility tree (`adb shell uiautomator dump`, then the `text`, `content-desc` and `checked` of each node), and listen with an intelligible voice.
+
+**4. The orval client.** The 10 files orval generates from `back/openapi.yaml` are the same, byte for byte, as those of the web client. The only code added is `front/mobile/src/api/fetcher.ts`, 43 lines, which puts the server address before each path (`servers: [{url: /api}]` is relative) and throws an error carrying the problem document on a response outside 2xx. Login, `GET /api/users/me`, the list and `PATCH /api/workflows/{id}` went through it on the phone.
+
+How to observe it:
+
+```sh
+diff -r front/web/src/api/generated front/mobile/src/api/generated   # prints nothing
+cd front/mobile && npm install && npm run typecheck                    # exits 0, TypeScript 6.0.3
+```
 
 ### 16. Linter
 
@@ -296,12 +349,12 @@ Speed on the same project copied 50 times (1,250 files, 13,350 lines, larger tha
 
 ## Practical evidence
 
-The linter (§16) was measured on a throwaway benchmark and the workflow editor (§10) is built; every other cell above still comes from documentation. The template asks for options tried, not only read about: before the rest of this page moves to **Decided**, these must be built and linked here.
+The linter (§16) was measured on a throwaway benchmark and the workflow editor (§10) is built; the Android client (§15) has a prototype that measured part of its criteria; every other cell above still comes from documentation. The template asks for options tried, not only read about: before the rest of this page moves to **Decided**, these must be built and linked here.
 
 - **Workflow editor**: built. The builder (`front/web/src/workflows/builder/`) builds the MVP workflow, a trigger, a condition and two reactions, from the keyboard only, in a Vitest test (§10) and in a headless Chrome run against the Compose stack: the workflow saved (`201`) is read back identical through `GET /workflows/{id}`.
 - **Typed API client**: orval run on `back/openapi.yaml`, generating the types and the SWR hooks of one endpoint.
 - **Server data**: SWR on the run history, with polling and a mutation that enables a workflow.
-- **Android client**: a React Native screen listing the workflows through the same orval client and translation files as the web client.
+- **Android client**: built as a prototype (§15), a screen that logs in, lists the workflows and switches one through the same orval client as the web client. react-i18next and the translation files were not tried on it.
 
 ## Choice
 
@@ -333,6 +386,8 @@ The linter (§16) was measured on a throwaway benchmark and the workflow editor 
 - Its tests need two browser APIs jsdom lacks, `ResizeObserver` and `DOMMatrixReadOnly`, stubbed in `front/web/src/test/setup.ts`; whether the canvas fits on screen is only seen in a real browser.
 - The canvas features the builder turns off (dragging, drawing edges) are paid for in the bundle without being used.
 - Oxlint has fewer plugins than ESLint: a rule found only in an ESLint plugin is loaded through `jsPlugins`, or goes without.
+- The Android client needs the Android SDK, JDK 17 and about 7 minutes of Gradle to build an APK (§15, 4 cores and 5 GB), so a change reaches the phone only after a rebuild; a development build that reloads the code is not tried.
+- The Android client keeps the session cookie of [decision 0008](../decisions/0008-keep-sessions-in-the-database-behind-an-httponly-cookie.md), which is `Secure`: the phone needs an HTTPS address of the server (ARE-180), and a release build allows clear text only in the prototype.
 
 ## Revisions
 
@@ -340,3 +395,4 @@ The linter (§16) was measured on a throwaway benchmark and the workflow editor 
 - 2026-12-02 – Linter added (§16): ESLint, Biome and Oxlint benchmarked on 20 seeded defects and 1,250 files.
 - 2026-12-09 – Forms, validation and components in use on the sign-up and login screens: React Hook Form 7.93.0 with Zod 4.6.7, imported from `zod/mini` (the production bundle is 495 kB instead of 559 kB with the full `zod`), and the shadcn/ui `Button`, `Input` and `Label` on its neutral theme. Two values of that theme failed WCAG AA 1.4.11 against white and are darkened in `front/web/src/index.css`: the outline of an input (1.26:1, now 3.36:1) and the focus ring (1.54:1, now 3.71:1).
 - 2026-12-14 – Workflow editor (§10) decided: React Flow instead of a custom component, at the team's request for the canvas look; dragging and drawing edges stay off, so the model's limits and keyboard access hold. Bundle sizes measured.
+- 2026-12-16 – Android client (§15): a prototype in `front/mobile/`, run on a Fairphone 6, shows that the orval client works unchanged and that an APK builds in Docker without EAS. The session cookie is not sent back over `http` while it is `Secure`, and holds without `Secure`; HTTPS and TalkBack are not measured yet, so the choice stays Proposed.
