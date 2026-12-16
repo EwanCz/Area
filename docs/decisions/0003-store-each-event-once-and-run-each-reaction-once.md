@@ -108,7 +108,7 @@ What the team must now respect:
 - The events table has a unique constraint on (service, subscription, provider occurrence id); a duplicate insert is not an error, and enqueues nothing.
 - A webhook handler verifies, stores the event and enqueues `process-event`, then answers; it never matches workflows nor runs a reaction.
 - A run is unique on (event, workflow); a step is unique on (run, node).
-- A poll advances its cursor (Gmail's `historyId`) only in the transaction that stores the events it found.
+- A poll advances its cursor only in the transaction that stores the events it found. The cursor is a date ([decision 0011](0011-poll-with-a-scheduler-process-and-a-date-cursor.md)).
 - A connector whose provider offers an idempotency key passes one derived from the run and the node; a connector whose provider offers none says so in its documentation.
 - A scheduled job deletes events older than the retention period; a run keeps the trigger output it used, so the history stays readable after its event is gone.
 

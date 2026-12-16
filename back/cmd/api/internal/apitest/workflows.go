@@ -107,6 +107,17 @@ func (s *WorkflowsServer) Watches() []string {
 	return rows
 }
 
+// Cursors returns the keys that have a poll cursor, one "<service> <subscription>"
+// per row, sorted.
+func (s *WorkflowsServer) Cursors() []string {
+	s.t.Helper()
+	var rows []string
+	if err := s.db.Raw("SELECT service || ' ' || subscription FROM poll_cursors ORDER BY 1").Scan(&rows).Error; err != nil {
+		s.t.Fatal(err)
+	}
+	return rows
+}
+
 // Break marks every connection of the user named name as broken by reason.
 func (s *WorkflowsServer) Break(name, reason string) {
 	s.t.Helper()
