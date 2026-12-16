@@ -135,17 +135,18 @@
     "confirmedTitle": "Compte confirmé",
     "confirmed": "Votre compte est confirmé. Vous pouvez vous connecter.",
     "refusedTitle": "Ce lien ne fonctionne plus",
-    "refused": "Il a déjà servi, il a expiré au bout de {{minutes}} minutes, ou un lien plus récent l’a remplacé.",
+    "refused": "Il n'est pas valide, il a déjà servi, il a expiré au bout de {{minutes}} minutes, ou un lien plus récent l'a remplacé.",
     "newLink": "Recevoir un nouveau lien",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "logIn": "Se connecter"
   },
   "resend": {
     "title": "Recevoir un nouveau lien de confirmation",
-    "subtitle": "Saisissez l’email de votre compte. Seul le lien le plus récent fonctionne.",
+    "subtitle": "Saisissez l'email de votre compte. Seul le lien le plus récent fonctionne.",
     "email": "Email",
     "submit": "Envoyer le lien",
     "sending": "Envoi…",
-    "sent": "Si ce compte attend encore sa confirmation, un nouveau lien est en route : un par minute au plus."
+    "sent": "Si ce compte attend encore sa confirmation, un nouveau lien est en route : un toutes les {{seconds}} secondes au plus."
   },
   "shell": {
     "loggedInAs": "Connecté en tant que {{username}}",

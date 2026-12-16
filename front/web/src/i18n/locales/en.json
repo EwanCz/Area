@@ -135,9 +135,10 @@
     "confirmedTitle": "Account confirmed",
     "confirmed": "Your account is confirmed. You can log in now.",
     "refusedTitle": "This link no longer works",
-    "refused": "It was already used, it expired after {{minutes}} minutes, or a newer link replaced it.",
+    "refused": "It is not valid, it was already used, it expired after {{minutes}} minutes, or a newer link replaced it.",
     "newLink": "Get a new link",
-    "retry": "Try again"
+    "retry": "Try again",
+    "logIn": "Log in"
   },
   "resend": {
     "title": "Get a new confirmation link",
@@ -145,7 +146,7 @@
     "email": "Email",
     "submit": "Send the link",
     "sending": "Sending…",
-    "sent": "If this account still waits for a confirmation, a new link is on its way: at most one a minute."
+    "sent": "If this account still waits for a confirmation, a new link is on its way: at most one every {{seconds}} seconds."
   },
   "shell": {
     "loggedInAs": "Logged in as {{username}}",

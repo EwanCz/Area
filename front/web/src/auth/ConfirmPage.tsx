@@ -6,7 +6,7 @@ import { confirmAccount } from '../api/generated/users/users'
 import { hasProblemCode } from '../api/problem'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { Button } from '../components/ui/button'
-import { linkLifetime } from './resend'
+import { linkTimes } from './resend'
 
 type Outcome = { state: 'confirming' } | { state: 'confirmed' } | { state: 'refused' } | { state: 'failed'; error: unknown }
 
@@ -39,10 +39,27 @@ export function ConfirmPage() {
     }
   }, [token, confirm])
 
+  // Each new outcome moves the focus to its heading, so a screen reader reads
+  // it and the keyboard does not fall back to the top of the page when the
+  // button just pressed goes away.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const shown = useRef(outcome.state)
+  useEffect(() => {
+    if (shown.current !== outcome.state) {
+      shown.current = outcome.state
+      heading.current?.focus()
+    }
+  }, [outcome.state])
+  const title = (key: string) => (
+    <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight outline-none">
+      {t(key)}
+    </h1>
+  )
+
   if (token === '') {
     return (
       <>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('confirm.title')}</h1>
+        {title('confirm.title')}
         <p className="mt-3 text-sm">{t('confirm.incomplete')}</p>
         <Button asChild className="mt-6 w-full">
           <Link to="/confirm/resend">{t('confirm.newLink')}</Link>
@@ -55,18 +72,18 @@ export function ConfirmPage() {
     case 'confirmed':
       return (
         <>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('confirm.confirmedTitle')}</h1>
+          {title('confirm.confirmedTitle')}
           <p className="mt-3 text-sm">{t('confirm.confirmed')}</p>
           <Button asChild className="mt-6 w-full">
-            <Link to="/login">{t('login.submit')}</Link>
+            <Link to="/login">{t('confirm.logIn')}</Link>
           </Button>
         </>
       )
     case 'refused':
       return (
         <>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('confirm.refusedTitle')}</h1>
-          <p className="mt-3 text-sm">{t('confirm.refused', linkLifetime)}</p>
+          {title('confirm.refusedTitle')}
+          <p className="mt-3 text-sm">{t('confirm.refused', linkTimes)}</p>
           <Button asChild className="mt-6 w-full">
             <Link to="/confirm/resend">{t('confirm.newLink')}</Link>
           </Button>
@@ -80,7 +97,7 @@ export function ConfirmPage() {
     case 'failed':
       return (
         <>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('confirm.title')}</h1>
+          {title('confirm.title')}
           <div className="mt-5">
             <ErrorMessage error={outcome.error} />
           </div>
@@ -92,7 +109,7 @@ export function ConfirmPage() {
     case 'confirming':
       return (
         <>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('confirm.title')}</h1>
+          {title('confirm.title')}
           <output className="block mt-3 text-sm text-muted-foreground">
             {t('confirm.confirming')}
           </output>

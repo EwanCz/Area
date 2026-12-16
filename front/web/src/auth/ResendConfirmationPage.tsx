@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { FormField } from '../components/FormField'
 import { Button } from '../components/ui/button'
-import { useResend } from './resend'
+import { linkTimes, useResend } from './resend'
 import { resendSchema, type ResendValues } from './schemas'
 
 /** Where a user whose link no longer works, or who cannot log in yet, asks for a new one. */
@@ -40,7 +40,7 @@ export function ResendConfirmationPage() {
         </Button>
       </form>
       <output className="block mt-3 text-sm empty:sr-only">
-        {resend.sent ? t('resend.sent') : ''}
+        {resend.sent ? t('resend.sent', linkTimes) : ''}
       </output>
       <p className="mt-6 text-center text-sm">
         <Link className="font-medium underline underline-offset-4" to="/login">

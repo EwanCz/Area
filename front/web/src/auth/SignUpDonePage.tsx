@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { Button } from '../components/ui/button'
-import { linkLifetime, useResend } from './resend'
+import { linkTimes, useResend } from './resend'
 import type { SignUpDoneState } from './SignUpPage'
 
 /** Says where the confirmation link went, and sends a new one when it does not come. */
@@ -15,7 +15,7 @@ export function SignUpDonePage() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{t('signupDone.title')}</h1>
-      <p className="mt-3 text-sm">{known ? t('signupDone.sent', { email, ...linkLifetime }) : t('signupDone.sentAnonymous', linkLifetime)}</p>
+      <p className="mt-3 text-sm">{known ? t('signupDone.sent', { email, ...linkTimes }) : t('signupDone.sentAnonymous', linkTimes)}</p>
       <p className="mt-3 text-sm text-muted-foreground">{t('signupDone.noEmail')}</p>
       <div className="mt-5 empty:hidden">
         <ErrorMessage error={resend.failure} />
@@ -36,7 +36,7 @@ export function SignUpDonePage() {
         </Button>
       )}
       <output className="block mt-3 text-sm empty:sr-only">
-        {resend.sent ? t('resend.sent') : ''}
+        {resend.sent ? t('resend.sent', linkTimes) : ''}
       </output>
       <p className="mt-6 text-center text-sm">
         <Link className="font-medium underline underline-offset-4" to="/login">

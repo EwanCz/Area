@@ -1,8 +1,12 @@
 import { useState } from 'react'
 import { sendConfirmationEmail } from '../api/generated/users/users'
 
-/** How long a confirmation link works: `users.ConfirmationLifetime` of the server. */
-export const linkLifetime = { minutes: 15 }
+/**
+ * The times of the server's confirmation links (`back/internal/users/confirm.go`):
+ * a link works `minutes` minutes (`ConfirmationLifetime`), and a new one is sent
+ * at most every `seconds` seconds (`confirmationSpacing`).
+ */
+export const linkTimes = { minutes: 15, seconds: 60 }
 
 /**
  * Asks the server for a new confirmation link. The server answers the same

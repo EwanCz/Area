@@ -16,7 +16,9 @@ describe('the page a confirmation link opens', () => {
     const server = fakeServer({ 'GET /api/users/me': anonymous, 'POST /api/account-confirmations': confirmed })
     const router = renderApp('/confirm?token=ABC234')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Account confirmed' })).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Account confirmed' })
+    // The focus moves to the outcome, so a screen reader reads it.
+    expect(heading).toHaveFocus()
     expect(bodyOf(server, requestsOf(server).indexOf('POST /api/account-confirmations'))).toEqual({ token: 'ABC234' })
 
     await userEvent.setup().click(screen.getByRole('link', { name: 'Log in' }))
@@ -60,7 +62,7 @@ describe('the page a confirmation link opens', () => {
 
       expect(await screen.findByRole('heading', { level: 1, name: 'This link no longer works' })).toBeInTheDocument()
       expect(
-        screen.getByText('It was already used, it expired after 15 minutes, or a newer link replaced it.'),
+        screen.getByText('It is not valid, it was already used, it expired after 15 minutes, or a newer link replaced it.'),
       ).toBeInTheDocument()
       const typist = userEvent.setup()
       const link = screen.getByRole('link', { name: 'Get a new link' })
@@ -76,7 +78,7 @@ describe('the page a confirmation link opens', () => {
   )
 
   it('says why it failed otherwise, and tries again on demand', async () => {
-    let answer = () => problem(500, 'server.internal')
+    let answer: () => Response | Promise<Response> = () => problem(500, 'server.internal')
     const server = fakeServer({
       'GET /api/users/me': anonymous,
       'POST /api/account-confirmations': () => answer(),
@@ -84,10 +86,15 @@ describe('the page a confirmation link opens', () => {
     renderApp('/confirm?token=ABC234')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The server failed. Try again later.')
-    answer = confirmed
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    let answerLater: (r: Response) => void = () => undefined
+    answer = () => new Promise<Response>((resolve) => (answerLater = resolve))
+    const typist = userEvent.setup()
+    await typist.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Account confirmed' })).toBeInTheDocument()
+    // The button is gone while it confirms: the focus goes to the heading, not to the page.
+    expect(screen.getByRole('heading', { level: 1, name: 'Confirm your account' })).toHaveFocus()
+    answerLater(confirmed())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Account confirmed' })).toHaveFocus()
     expect(requestsOf(server).filter((r) => r === 'POST /api/account-confirmations')).toHaveLength(2)
   })
 
@@ -113,7 +120,7 @@ describe('asking for a new confirmation link', () => {
     await typist.type(await screen.findByLabelText('Email'), ' bob@example.com {Enter}')
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'If this account still waits for a confirmation, a new link is on its way: at most one a minute.',
+      'If this account still waits for a confirmation, a new link is on its way: at most one every 60 seconds.',
     )
     expect(bodyOf(server, requestsOf(server).indexOf('POST /api/confirmation-emails'))).toEqual({ email: 'bob@example.com' })
   })
@@ -157,7 +164,12 @@ describe('asking for a new confirmation link', () => {
 
     const resend = await screen.findByRole('button', { name: 'Send a new link' })
     if (method === 'keyboard') {
-      resend.focus()
+      // Tab from the top of the page until the button holds the focus.
+      document.body.focus()
+      for (let i = 0; i < 10 && document.activeElement !== resend; i++) {
+        await typist.tab()
+      }
+      expect(resend).toHaveFocus()
       await typist.keyboard('{Enter}')
     } else {
       await typist.click(resend)
@@ -165,6 +177,22 @@ describe('asking for a new confirmation link', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('a new link is on its way')
     expect(bodyOf(server, requestsOf(server).indexOf('POST /api/confirmation-emails'))).toEqual({ email: 'bob@example.com' })
+  })
+
+  it('clears what the last request said when another one fails', async () => {
+    let answer: () => Response = accepted
+    fakeServer({ 'GET /api/users/me': anonymous, 'POST /api/confirmation-emails': () => answer() })
+    renderApp('/confirm/resend')
+    const typist = userEvent.setup()
+    await typist.type(await screen.findByLabelText('Email'), 'bob@example.com')
+    await typist.click(screen.getByRole('button', { name: 'Send the link' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('a new link is on its way: at most one every 60 seconds.')
+
+    answer = () => problem(500, 'server.internal')
+    await typist.click(screen.getByRole('button', { name: 'Send the link' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server failed. Try again later.')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('offers the page that asks for a link when the page after the sign-up does not know the address', async () => {
