@@ -59,7 +59,10 @@ Then set in `.env`:
 | `WEB_PORT` | Compose, for `web` | the port the web client answers on, on this machine (default `5173`) |
 | `API_ADDR` | a back-end binary started outside Compose | the address it listens on (default `:8080`); Compose passes `:8080` itself |
 | `DATABASE_URL` | a back-end binary started outside Compose | the database it connects to; Compose ignores it and builds its own |
-| `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true`: an unconfirmed account cannot log in (`403`). `false` or unset (default): it can, until confirmation emails exist. Any other value stops the API at start-up; its log says `account confirmation required=false` or `required=true` |
+| `REQUIRE_ACCOUNT_CONFIRMATION` | `api`, through Compose or started outside it | `true` or unset (default): an unconfirmed account cannot log in (`403`) until it opens the link of its confirmation email. `false`: it can. Any other value stops the API at start-up; its log says `account confirmation required=true` or `required=false` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | `worker`, through Compose or started outside it | the server that sends the confirmation emails, and the address they come from. Compose sends them to its Mailpit while `SMTP_HOST` is empty; outside Compose, an empty `SMTP_HOST` sends none. See [Confirmation emails](#confirmation-emails) |
+| `CONFIRMATION_URL` | `worker`, through Compose or started outside it | the page of the web client the link of a confirmation email opens (default `http://localhost:<WEB_PORT>/confirm`); required, as an `http` or `https` address, once `SMTP_HOST` is set |
+| `MAILPIT_PORT` | Compose, for `mailpit` | the port of Mailpit's inbox on this machine (default `8025`) |
 | `GITHUB_WEBHOOK_SECRET` | Compose, for `api` | optional: the secret of the webhook of a GitHub App. While it is empty, `POST /api/webhooks/github` answers `404`. Setting up an App and receiving its events: [docs/architecture/github-webhooks.md](docs/architecture/github-webhooks.md) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the same GitHub App. While either is empty, nobody can connect GitHub, disconnecting it deletes the stored tokens but does not revoke them at GitHub, and an expired GitHub token cannot be refreshed |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Compose, for `api` and `worker` | optional: the client id and secret of the Google OAuth client used for Gmail. While either is empty, nobody can connect Gmail and an expired Gmail token cannot be refreshed |
@@ -95,10 +98,19 @@ curl http://localhost:5173/api/health   # {"status":"pass"}, the same answer thr
 curl -i -X POST http://localhost:8080/api/users -H 'Content-Type: application/json' \
   -d '{"username":"tristan","email":"tristan@example.com","password":"correct horse"}'
                                   # 201 Created, the account with "confirmed":false
-docker compose down                     # add -v to also delete the database
 ```
 
-By default an unconfirmed account logs in (`REQUIRE_ACCOUNT_CONFIRMATION` is `false`). Keep the session cookie in a file with `-c` and send it back with `-b`:
+The account cannot log in yet: the login answers `403` (`auth.account_unconfirmed`). The sign-up queued a confirmation email, which Compose's Mailpit catches. Open its link from the inbox at `http://localhost:8025`, or confirm with `curl`:
+
+```bash
+token=$(curl -s http://localhost:8025/view/latest.txt | grep -o 'token=[A-Z0-9]*' | cut -d= -f2)
+curl -i -X POST http://localhost:8080/api/account-confirmations -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$token\"}"                                  # 204: the account is confirmed
+curl -i -X POST http://localhost:8080/api/account-confirmations -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$token\"}"                                  # 404 confirmation.not_found: a link works once
+```
+
+Then log in. Keep the session cookie in a file with `-c` and send it back with `-b`:
 
 ```bash
 curl -c cookies -X POST http://localhost:8080/api/sessions -H 'Content-Type: application/json' \
@@ -108,11 +120,7 @@ curl -b cookies -c cookies -X DELETE http://localhost:8080/api/sessions/current 
 curl -b cookies http://localhost:8080/api/users/me          # 401: the session is over
 ```
 
-With `REQUIRE_ACCOUNT_CONFIRMATION=true` in `.env`, the same login answers `403` (`auth.account_unconfirmed`) until the account is confirmed. Confirmation by email does not exist yet, so confirm it in the database:
-
-```bash
-docker compose exec db psql -U area -d area -c "UPDATE users SET confirmed_at = now() WHERE username = 'tristan'"
-```
+With `REQUIRE_ACCOUNT_CONFIRMATION=false` in `.env`, an unconfirmed account logs in too. `docker compose down` stops the stack; add `-v` to also delete the database.
 
 The addresses it results in:
 
@@ -122,6 +130,7 @@ The addresses it results in:
 | The web client | `http://localhost:5173`, from this machine only; `WEB_PORT` in `.env` changes the port: see [The web client](#the-web-client) |
 | The browsable API interface | `http://localhost:5173/docs/` (Swagger UI, proxied to the API; also at `http://localhost:8080/docs/`). See [The public API](#the-public-api) |
 | The API description | `http://localhost:8080/api/openapi.yaml` |
+| The emails the stack sends | `http://localhost:8025`, Mailpit's inbox, from this machine only; `MAILPIT_PORT` in `.env` changes the port: see [Confirmation emails](#confirmation-emails) |
 
 ### What the stack runs
 
@@ -133,8 +142,24 @@ The addresses it results in:
 | `web` | The web client: nginx serving the built files of `front/web`, and sending every request under `/api` and `/docs` to `api` | `http://localhost:5173`, see the addresses above |
 | `db` | PostgreSQL 16, data kept in the `db-data` volume; used by `migrate`, `api` and `worker` | not exposed; `docker compose exec db psql -U area -d area` |
 | `migrate` | Applies the database migrations once, then exits (status `Exited (0)` is normal) | not exposed |
+| `mailpit` | Catches every email the worker sends while `SMTP_HOST` is empty, so nothing leaves this machine | `http://localhost:8025`, its inbox |
 
 `api`, `worker` and `scheduler` run from one image, built from [back/Dockerfile](back/Dockerfile); `web` has its own, built from [front/web/Dockerfile](front/web/Dockerfile). `docker compose up -d --scale worker=3` runs three workers (`docker compose ps` then lists `area-worker-1` to `area-worker-3`).
+
+### Confirmation emails
+
+A sign-up queues a `send-confirmation` job in the same transaction as the account, so an account is never left without its email. The worker draws the token, stores only its SHA-256 and emails the link `CONFIRMATION_URL?token=…`, in English or in French after the `Accept-Language` of the sign-up. A link works once, for `users.ConfirmationLifetime` (15 minutes), and a newer link makes the earlier ones stop working. `POST /api/confirmation-emails` asks for a new one: it answers `202` whether the address names an unconfirmed account or not, and queues at most one email a minute per account (`users.confirmationSpacing`). How the tokens are stored: [account_confirmations](docs/architecture/persistence-model.md#account_confirmations).
+
+The worker sends through the SMTP server of `SMTP_HOST`, on `SMTP_PORT` (default `587`, with STARTTLS when the server offers it; `465` uses TLS from the start), logging in with `SMTP_USERNAME` and `SMTP_PASSWORD` when the username is set. Each email comes from `SMTP_FROM`, one bare address. A send that fails is tried again by the queue, 5 attempts in all, the last about 6 minutes after the first plus the time the failed ones took (at most 30 s each), and each attempt sends a new link. Without `SMTP_HOST` (outside Compose), the worker logs `SMTP_HOST is not set` at start-up and drops each job, so with `REQUIRE_ACCOUNT_CONFIRMATION` on, no new account can log in.
+
+To send real emails, for example from your Gmail account, set in `.env`: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USERNAME` and `SMTP_FROM` to your address, and `SMTP_PASSWORD` to an [app password](https://myaccount.google.com/apppasswords) of that account, never its password. Then `docker compose up -d worker`.
+
+Observe it:
+
+- the curl flow of [Running the stack](#running-the-stack): `204`, then `404` for the same token;
+- `TEST_DATABASE_URL=… go test -v ./internal/users/ -run 'Confirm|Link|Queue'`, from `back/`: once only (`TestALinkConfirmsTheAccountOnceAndStoresOnlyTheHashOfItsToken`), 15 minutes (`TestALinkWorksFifteenMinutesAndNotASecondLater`), the newest link only (`TestANewLinkMakesTheEarlierOnesStopWorking`), one a minute (`TestANewLinkIsQueuedOnlyForAnUnconfirmedAccountAMinuteAfterTheLast`), two confirmations at once (`TestTwoConfirmationsWithTheSameTokenAtOnceConfirmOnce`);
+- `TEST_DATABASE_URL=… go test -v ./cmd/worker/ -run 'Job|Send'`: the French email whose link confirms, and a failed send tried again whose link never works (`TestAFailedSendingIsTriedAgainAndOnlyItsOwnLinkWorks`);
+- `go test -v ./internal/mail/`: an SMTP server that never answers is left after 30 s (`TestSendGivesUpOnAServerThatNeverAnswers`, shortened in the test), a line break in a header is refused (`TestSendRefusesALineBreakInAHeader`).
 
 ### Capacity of the workers
 
@@ -198,12 +223,13 @@ ls front/web/dist     # assets  favicon.svg  index.html
 With the stack running, open `http://localhost:5173`:
 
 1. A page that needs a session (`/workflows`, or `/`) sends you to **Log in**. Follow **Sign up**.
-2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Account created** says you can log in with it now.
+2. Each field shows the server's rule under it (username: 3 to 32 characters among letters, digits, `_`, `.` and `-`; password: 8 to 64 characters) and is checked before anything is sent. Submit: the page **Check your email** names the address the confirmation link went to.
 3. Sign up again with the same username, in any case: **This username is already taken.** appears under the username field.
-4. Confirmation emails are not sent yet, and `/confirm?token=…`, the page the link will open, says so. An unconfirmed account logs in unless the server sets `REQUIRE_ACCOUNT_CONFIRMATION=true`; then logging in answers **Confirm your account before logging in.** until the account is confirmed in the database, with the `UPDATE` of [Running the stack](#running-the-stack).
-5. Log in with a wrong password, then with an unknown username: both answer **Wrong username or password.**
-6. Log in with the right password: you land on the page step 1 sent you away from, with **Logged in as** and your username in the header. Reloading keeps you logged in, and `document.cookie` in the browser console is empty: the session cookie is `HttpOnly`.
-7. **Log out** brings you back to **Log in**, and `/workflows` asks you to log in again.
+4. Log in before confirming: **Confirm your account before logging in.**, with a link **Get a new confirmation link** to the page that sends one to the email you type.
+5. Open the email in Mailpit (`http://localhost:8025`) and follow its link: **Account confirmed**, with **Log in**. Follow the same link again: **This link no longer works**, with **Get a new link**.
+6. Log in with a wrong password, then with an unknown username: both answer **Wrong username or password.**
+7. Log in with the right password: you land on the page step 1 sent you away from, with **Logged in as** and your username in the header. Reloading keeps you logged in, and `document.cookie` in the browser console is empty: the session cookie is `HttpOnly`.
+8. **Log out** brings you back to **Log in**, and `/workflows` asks you to log in again.
 
 The tests of these screens run with `cd front/web && npm test` (`src/router.test.tsx`, `src/auth/*.test.tsx`, `src/auth/schemas.test.ts`).
 
