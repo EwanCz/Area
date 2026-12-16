@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -48,6 +49,9 @@ type SMTP struct {
 	Username string // empty: the server asks for no login, like Mailpit
 	Password string
 	From     string // the address the emails come from
+
+	implicitTLS bool           // the connection starts in TLS: FromEnv sets it for port 465
+	rootCAs     *x509.CertPool // the certificates trusted; nil: the system's
 }
 
 // FromEnv reads the SMTP server from SMTP_HOST, SMTP_PORT (587 when empty),
@@ -64,6 +68,7 @@ func FromEnv(getenv func(string) string) (*SMTP, error) {
 	if s.Port == "" {
 		s.Port = defaultPort
 	}
+	s.implicitTLS = s.Port == implicitTLSPort
 	if !IsAddress(s.From) {
 		return nil, fmt.Errorf("SMTP_FROM is %q: want one email address, such as area@example.com", s.From)
 	}
@@ -82,8 +87,8 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 
 	addr := net.JoinHostPort(s.Host, s.Port)
 	var conn net.Conn
-	if s.Port == implicitTLSPort {
-		conn, err = (&tls.Dialer{Config: &tls.Config{ServerName: s.Host}}).DialContext(ctx, "tcp", addr)
+	if s.implicitTLS {
+		conn, err = (&tls.Dialer{Config: s.tlsConfig()}).DialContext(ctx, "tcp", addr)
 	} else {
 		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	}
@@ -104,7 +109,7 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	}
 	defer func() { _ = c.Close() }()
 	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: s.Host}); err != nil {
+		if err := c.StartTLS(s.tlsConfig()); err != nil {
 			return fmt.Errorf("starting TLS with %s: %w", addr, err)
 		}
 	}
@@ -133,6 +138,11 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	}
 	_ = c.Quit()
 	return nil
+}
+
+// tlsConfig checks that the server's certificate names s.Host.
+func (s *SMTP) tlsConfig() *tls.Config {
+	return &tls.Config{ServerName: s.Host, RootCAs: s.rootCAs}
 }
 
 // compose writes m as an RFC 5322 message from s.From, with the headers a
