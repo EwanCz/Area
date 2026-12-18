@@ -13,13 +13,20 @@ ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ENV ANDROID_HOME=/opt/android-sdk
 ENV PATH="${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin"
 
-# The command line tools come from the download page of Android Studio. That page gives a
-# link without a version and no checksum, so this step is not pinned.
+# The command line tools, revision 24.0 (the Pkg.Revision of the archive; the build number is in
+# its file name). Its size and SHA-1 are those of the package catalogue of Google
+# (dl.google.com/android/repository/repository2-3.xml, package cmdline-tools;24.0); the SHA-256
+# was computed on the archive whose SHA-1 matched. The download page of Android Studio links an
+# archive without a version, whose content changes with each release: hence the numbered one.
+ARG CMDLINE_TOOLS_BUILD=17093898
+ARG CMDLINE_TOOLS_SHA256=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
 RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" \
-    && curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux_latest.zip \
+    && curl -fsSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip" \
+    && printf '%s  %s\n' "${CMDLINE_TOOLS_SHA256}" /tmp/cmdline-tools.zip > /tmp/cmdline-tools.sha256 \
+    && sha256sum -c /tmp/cmdline-tools.sha256 \
     && unzip -q /tmp/cmdline-tools.zip -d "${ANDROID_HOME}/cmdline-tools" \
     && mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools" "${ANDROID_HOME}/cmdline-tools/latest" \
-    && rm /tmp/cmdline-tools.zip
+    && rm /tmp/cmdline-tools.zip /tmp/cmdline-tools.sha256
 
 # Versions come from react-native 0.88.2 (gradle/libs.versions.toml: compileSdk 37,
 # buildTools 37.0.0, ndkVersion 27.1.12297006) and its ReactAndroid/build.gradle.kts (cmake 3.30.5).
