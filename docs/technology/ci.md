@@ -14,8 +14,9 @@ Every pull request and every push to `main` must be checked by a machine, becaus
 - Go code that is not formatted, fails `go vet` or the linter, fails a test or does not build;
 - generated server code that differs from what `oapi-codegen` produces from `back/openapi.yaml` (ADR 0002);
 - an `openapi.yaml` that the OpenAPI linter refuses;
-- a known vulnerability reachable from the back end, a web dependency with a high or critical advisory, and a committed secret;
-- a Dockerfile that hadolint refuses, an image of `compose.yaml` that does not build, a stack that does not start, or a web client that does not reach the API.
+- a known vulnerability reachable from the back end, a web or mobile dependency with a high or critical advisory, and a committed secret;
+- a Dockerfile that hadolint refuses, an image of `compose.yaml` that does not build, a stack that does not start, or a web client that does not reach the API;
+- a mobile client that does not type check, whose generated API client differs from `back/openapi.yaml`, or whose APK does not build.
 
 The repository is private and belongs to a personal GitHub account: every run counts against the account's free Actions minutes, and some settings need the owner (see [Settings outside the repository](#settings-outside-the-repository)).
 
@@ -77,12 +78,12 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Options:** OSV-Scanner, which reads the lockfiles of every ecosystem; `golang/govulncheck-action` v1.1.0; govulncheck v1.10.0 run in the back-end job.
 - **Choice:** `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...` in the back-end job, so it uses the job's Go version; it runs on every pull request that touches `back/`, on every push to `main` and every Monday.
 - **Why:** the back end is the only code today. govulncheck reports only the vulnerabilities whose vulnerable function our code can reach, which is the failure threshold: govulncheck gives no severity score to compare with. The action installs Go `stable` by default (its `go-version-input` defaults to `stable` and takes precedence over a version file), not the version the code is built with. Measured on the skeleton: `No vulnerabilities found.`
-- **What we give up:** the web dependencies have their own audit (below); the mobile ones are added with its code.
+- **What we give up:** the web and mobile dependencies have their own audit (below).
 
 ### Web dependencies: npm audit
 
 - **Options:** OSV-Scanner v2.7.1, one scanner for every lockfile; `npm audit`, built into npm.
-- **Choice:** `npm audit --audit-level=high` in the web job, right after `npm ci`, so it runs whenever that job does.
+- **Choice:** `npm audit --audit-level=high` in the web job, right after `npm ci`, so it runs whenever that job does. The mobile job runs the same command (exit 0 on 2026-12-18; 3 `moderate` advisories on `minimatch`, through Expo, are printed and none blocks).
 - **Why:** Go keeps govulncheck, which reports only the flaws our code can reach; OSV-Scanner would add a second scanner for Go without that filter. `npm audit` needs nothing installed, and `--audit-level` sets "the minimum level of vulnerability for npm audit to exit with a non-zero exit code" ([npm docs](https://docs.npmjs.com/cli/v11/commands/npm-audit/)). The threshold is `high`: a `high` or `critical` advisory fails the pull request; `low` and `moderate` ones are printed only. Dev dependencies are included: they run in the CI and on every member's machine. Measured on 2026-12-12: `found 0 vulnerabilities`.
 - **What we give up:** a `moderate` advisory does not block; Dependabot's weekly pull requests still bring its fix.
 
@@ -112,7 +113,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Options:** Renovate; Dependabot.
 - **Choice:** Dependabot, weekly, for the Go modules of `back/`, the npm packages of `front/web/` and the GitHub Actions, with titles `build(deps): …` (`build(deps-dev): …` for a web development tool) and `ci(deps): …`.
 - **Why:** built into GitHub, nothing to install; the prefixes make its pull requests pass the commit message check.
-- **What we give up:** the mobile dependencies are added to `.github/dependabot.yml` when its code exists.
+- **What we give up:** the mobile dependencies are not in `.github/dependabot.yml` yet.
 
 ### Database tests: a PostgreSQL service container
 
@@ -128,6 +129,14 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 - **Why:** the same commands as [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md#tests-and-checks). `compose.yaml` refuses to start without the `POSTGRES_*` variables (measured: `required variable POSTGRES_DB is missing a value`), so building with `.env.example` also fails when a required variable is missing from it. Its secrets are empty on purpose, and `compose.yaml` refuses an empty `TOKEN_ENCRYPTION_KEY` (measured: `required variable TOKEN_ENCRYPTION_KEY is missing a value`); a build only needs them set, so the job fills them with `placeholder`, for every secret added later too. Starting is stricter than building: the API refuses a `placeholder` where it expects an address (measured: `the redirect URL of github is "placeholder": want an http or https address without a query`, the same for `GMAIL_REDIRECT_URL` and `CONNECTIONS_RETURN_URL`), and the token key must be 32 bytes in base64 (`back/internal/connections/cipher.go`). So the job leaves the `*_URL` variables empty, where Compose's default applies, and writes a key made by `openssl rand -base64 32`. Bake would cache the layers between runs, but it is a second way to build that no member runs. hadolint's default threshold fails on any finding: on 2026-12-12 it refused `back/Dockerfile` twice, an unpinned `apk add git` (ignored on that line, with the reason) and `USER nobody` (now `USER 65534`, the same user by its uid, which Kubernetes' `runAsNonRoot` can check).
 - **What we give up:** no layer cache, so each run builds Atlas from source. A back-end change that builds with `go build` but not in the image is caught on `main`, not on its pull request.
 
+### Mobile client: checks and APK build
+
+- **Options:** run the mobile checks on every pull request; run them behind a filter of their own, as for the web; build the APK in the job of the checks or in a job of its own.
+- **Choice:** two jobs, each behind a filter of `changed parts`. `mobile client` (filter `mobile`: `front/mobile/**`, `back/openapi.yaml`, the workflow) runs `npm ci`, `npm audit --audit-level=high`, `npm run typecheck`, then `npm run generate && git diff --exit-code -- src/api/generated`. `android apk` (filter `apk`: `front/mobile/**`, the workflow) runs the commands of [frontend.md](frontend.md) §15, point 2 (`docker build --target build`, `docker create`, `docker cp`) and checks that the file holds an `AndroidManifest.xml`. On a pull request each runs only when its files change; both always run on `main` and every Monday, and both are in the `needs:` of `all checks passed`.
+- **Why:** the checks take seconds and the APK minutes, so the first answer does not wait for the second. The APK filter leaves out `back/openapi.yaml`: its content comes from the committed files, the generated client among them, so a contract change that is regenerated and committed changes `front/mobile/` and rebuilds the APK, and one that is not fails `mobile client`. A pull request that touches neither path skips both jobs; a skipped job reports Success and `all checks passed` is the only check the ruleset `Base` requires, so it is not blocked ([the first decision](#one-workflow-named-checks-with-one-final-job)). The generated-client check is the web's own step. The Android command line tools of the `Dockerfile` are the numbered archive of revision 24.0, refused unless its SHA-256 matches.
+- **Measured:** on 2026-12-16, in a worktree, on three states of `back/openapi.yaml`: unchanged, exit 0; a summary edited, exit 1 with one generated file modified; a new operation in a new tag, exit 1, because orval also edits the tracked `index.ts`, so `git diff` is enough and `git status` is not needed. A wrong SHA-256 for the tools fails the image build (`cmdline-tools.zip: FAILED`, exit 1). On the standard `ubuntu-latest` runner, run 50372288991 of pull request #305 (2026-12-18): `mobile client` 22 s; `android apk` 13 min 5 s, of which Gradle `BUILD SUCCESSFUL in 6m 7s` (329 tasks), an APK of 20,981,400 bytes (the same size as the one built on 2026-12-16 on the author's machine; the contents were not compared) and `cmdline-tools.zip: OK`. Memory and disk use were not measured: the job passed.
+- **What we give up:** 13 minutes of a runner at each change of `front/mobile/`, with no layer cache: the Android SDK is downloaded each time. About 3 of those minutes pass between the end of Gradle and the end of the step (the image is exported, then `docker create` and `docker cp`); a faster way was not tried. The APK is not kept: its signature belongs to the work that builds it in the stack (ARE-115). No linter and no logic test yet: the client has no such code, and they come with the address and login screen (ARE-113). `sdkmanager` of revision 24.0 prints that it is deprecated in favour of `android sdk`: pinning the revision keeps the build working until we move.
+
 ### Triggers
 
 - **Choice:** pull requests (opened, updated, reopened, and edited, so a new title or description is checked again), pushes to `main`, and every Monday at 06:00 UTC.
@@ -138,7 +147,7 @@ The checks live in `.github/workflows/checks.yaml`; `HOWTOCONTRIBUTE.md` lists t
 | What | Added by |
 |---|---|
 | Web client: formatting | when a formatter is chosen (see `docs/technology/frontend.md` §16) |
-| Mobile client: lint, tests, build | the change that creates `front/mobile/` |
+| Mobile client: lint, logic tests | the first logic code of the client (ARE-113) |
 | Kubernetes manifests (kubeconform) | the changes that add the manifests (SYS-K8S) |
 
 ## Settings outside the repository
@@ -157,3 +166,4 @@ Only the owner of the repository can set these:
 - 2026-12-07 – The back-end job runs the tests that need PostgreSQL against a service container.
 - 2026-12-12 – The web dependencies are audited and updated by Dependabot; a `docker stack` job lints the Dockerfiles and builds the Compose stack.
 - 2026-12-14 – The `docker stack` job also starts the stack and checks that the web client reaches the API through its proxy.
+- 2026-12-18 – A `mobile client` job and an `android apk` job check the Android client; the Android command line tools of its Dockerfile are pinned.
