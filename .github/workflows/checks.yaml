@@ -26,6 +26,8 @@ jobs:
       back: ${{ steps.filter.outputs.back }}
       web: ${{ steps.filter.outputs.web }}
       stack: ${{ steps.filter.outputs.stack }}
+      mobile: ${{ steps.filter.outputs.mobile }}
+      apk: ${{ steps.filter.outputs.apk }}
     steps:
       - id: filter
         uses: dorny/paths-filter@v4
@@ -37,6 +39,16 @@ jobs:
             web:
               - 'front/web/**'
               - 'back/openapi.yaml'
+              - '.github/workflows/checks.yaml'
+            # The Android client, and the contract its generated client comes from.
+            mobile:
+              - 'front/mobile/**'
+              - 'back/openapi.yaml'
+              - '.github/workflows/checks.yaml'
+            # What goes into the APK. The generated client lives under front/mobile/, so a contract
+            # change that is regenerated and committed rebuilds it; one that is not fails `mobile`.
+            apk:
+              - 'front/mobile/**'
               - '.github/workflows/checks.yaml'
             # What shapes the images; any other back-end or web change is built by its own job.
             stack:
@@ -197,6 +209,45 @@ jobs:
       - name: Generated client matches openapi.yaml
         run: npm run generate && git diff --exit-code -- src/api/generated
 
+  mobile:
+    name: mobile client
+    needs: changes
+    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.mobile == 'true')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: front/mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: front/mobile/package-lock.json
+      - run: npm ci
+      - name: No dependency with a high or critical vulnerability
+        run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - name: Generated client matches openapi.yaml
+        run: npm run generate && git diff --exit-code -- src/api/generated
+
+  apk:
+    name: android apk
+    needs: changes
+    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.apk == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: The APK builds
+        # The commands of docs/technology/frontend.md, section 15, point 2.
+        run: |
+          docker build --target build -t area-mobile:apk-build front/mobile
+          docker create --name area-apk area-mobile:apk-build
+          docker cp area-apk:/app/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/area.apk"
+          ls -l "$RUNNER_TEMP/area.apk"
+          unzip -l "$RUNNER_TEMP/area.apk" | grep -q AndroidManifest.xml
+
   stack:
     name: docker stack
     needs: changes
@@ -248,7 +299,7 @@ jobs:
 
   all-checks:
     name: all checks passed
-    needs: [changes, conventions, back, web, stack, secrets]
+    needs: [changes, conventions, back, web, mobile, apk, stack, secrets]
     if: always()
     runs-on: ubuntu-latest
     steps:
