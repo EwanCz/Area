@@ -8,7 +8,21 @@
 import { readFileSync } from 'node:fs'
 
 const path = process.argv[2] ?? new URL('./tokens.json', import.meta.url)
-const tokens = JSON.parse(readFileSync(path, 'utf8'))
+let tokens
+try {
+  tokens = JSON.parse(readFileSync(path, 'utf8'))
+} catch (err) {
+  console.error(`cannot read or parse tokens at ${path}: ${err instanceof Error ? err.message : String(err)}`)
+  process.exit(2)
+}
+if (tokens === null || typeof tokens !== 'object' || Array.isArray(tokens)) {
+  console.error(`tokens at ${path} must be a JSON object`)
+  process.exit(2)
+}
+if (tokens.color === null || typeof tokens.color !== 'object' || Array.isArray(tokens.color)) {
+  console.error(`tokens at ${path} must define a color object`)
+  process.exit(2)
+}
 
 const channel = (value) => {
   const c = value / 255
@@ -43,7 +57,8 @@ const rules = [
   ['main', ['ground', 'surface'], 4.5, 'the main line, a main fill'],
   ['main', ['band'], 3, 'the main line on a band'],
   ['alt', ['ground', 'surface'], 4.5, 'a run in progress'],
-  ['alt', ['band'], 3, 'a run in progress on a band'],
+  // Lamp/non-text only (light alt on band is 4.2:1, below the 4.5:1 text minimum).
+  ['alt', ['band'], 3, 'a running lamp on a band (not text)'],
   ['line-2', ['ground', 'surface', 'band'], 3, 'borders of controls'],
   ['failure', ['ground', 'surface', 'band'], 4.5, 'errors and failed runs'],
   ['on-main', ['main'], 4.5, 'text on a main fill'],
@@ -66,9 +81,21 @@ const hexOf = (theme, role) => {
   return value
 }
 
-// Every role of the file must be a #RRGGBB colour, including the ones no pair uses (relief).
+const requiredRoles = [
+  'ground', 'surface', 'band', 'line', 'line-2', 'ink', 'ink-2',
+  'main', 'on-main', 'alt', 'failure', 'ok', 'relief', 'cable',
+  'lcd', 'lcd-ink', 'lcd-alt', 'lcd-failure', 'lcd-ok',
+]
+
+// Every required role (including ones no contrast pair uses, such as line and relief) and any extra role in
+// the file must be a #RRGGBB colour in both themes.
 for (const theme of ['light', 'dark']) {
-  for (const role of Object.keys(tokens.color?.[theme] ?? {})) hexOf(theme, role)
+  const palette = tokens.color[theme]
+  if (palette === null || typeof palette !== 'object' || Array.isArray(palette)) {
+    console.error(`color.${theme} must be an object`)
+    process.exit(2)
+  }
+  for (const role of new Set([...requiredRoles, ...Object.keys(palette)])) hexOf(theme, role)
 }
 
 let checked = 0
