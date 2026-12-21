@@ -64,8 +64,8 @@ Every step is a module with two screws and a recessed logo; modules are joined b
 | The trigger | a module with an output jack only |
 | A reaction | a module with an input jack and an output jack |
 | The condition | a module with one input and two output jacks, labelled `then` and `else` |
-| The `then` branch | the cable that leaves the left jack and goes straight down to the next module, labelled `then` |
-| The `else` branch | the cable that leaves the right jack and ends loose beside a blank plate that says "Nothing runs" and carries a capped jack |
+| The `then` branch | the cable that leaves the left jack, labelled `then`, going straight down to its modules when populated or ending loose beside a blank plate ("Nothing runs" with a capped jack) when empty |
+| The `else` branch | the cable that leaves the right jack, labelled `else`, going to its modules when populated or ending loose beside a blank plate ("Nothing runs" with a capped jack) when empty (one branch may be empty, not both) |
 | A cable | a near-white core with a dark outline in the light theme, a near-black core with a light outline in the dark one; its label reads `out <event>, in <step>`. **A cable is never orange** |
 | A service on a module | its logo, in `ink`, in a recessed square; the pictures use the GitHub, Discord and Gmail marks of simple-icons 16.41.0, whose licence is CC0 for the code while the marks remain their owners' trademarks (read their brand guidelines before use in the product) |
 | A workflow in a list | a mini patch between two logos: a dashed grey cable when disabled or blocked, a red core when the last run failed |
