@@ -52,12 +52,11 @@ func TestModifyEmailValidate(t *testing.T) {
 // modifyGmail answers the two calls of the reaction and records the paths it
 // was asked for, with the body of each modify.
 type modifyGmail struct {
-	server  *httptest.Server
-	paths   []string
-	bodies  []map[string][]string
-	modify  int    // status of the modify call
-	answer  string // body of the modify call
-	rawPath string
+	server *httptest.Server
+	paths  []string
+	bodies []map[string][]string
+	modify int    // status of the modify call
+	answer string // body of the modify call
 }
 
 func newModifyGmail(t *testing.T, status int, answer string) *modifyGmail {
