@@ -52,7 +52,7 @@ Each screen is drawn in a picture and approved before it is coded. No routes are
 | **Services** | every service the server declares, with its actions, reactions and conditions, by name and description | `GET /api/about.json` | loading, error |
 | **Settings** | language, address, log out | `DELETE /api/sessions/current` | none |
 
-At launch the client checks the session with `GET /api/users/me`. A `401` on any call sends the user to the log-in screen, which sends them back to the screen they came from once the session is open again.
+At launch the client checks the session with `GET /api/users/me`. A `401` on any protected call sends the user to the log-in screen, which sends them back to the screen they came from once the session is open again. A `401` from `POST /api/sessions` stays on the log-in screen and shows the wrong-credentials state.
 
 `GET /api/about.json` is public too (`security: []`), so the Services screen needs no session either. `GET /api/health` is public, so the first-launch screen works before any log-in. It answers `200` as soon as the API process serves requests and checks no dependency, so the client treats the status `200` as the only proof and reads nothing from the body.
 
@@ -79,9 +79,9 @@ So the screen shows the end of a run after about one second plus two request tim
 ## Switches and lists
 
 - **A switch sends the state asked for, never "the other one"**: `PATCH /api/workflows/{id}` with `{"enabled": true}` or `{"enabled": false}`. It then shows the state the server answered, so a refusal leaves it where it was. While a change is on its way, the switch stays focusable and says it is busy (`aria-disabled` on the web client, `front/web/src/workflows/EnabledSwitch.tsx`), so a screen reader keeps its place.
-- **A refused change is translated from the problem `code`**, never from the status alone. Three refusals of `PATCH /api/workflows/{id}` are specific to enabling: `409` when a connection is required (the message sends the user to the web client), `422` when the source cannot be reached, `502` when the service is unavailable.
-- **Every list is paged**: `limit` from 1 to 100 (20 when left out) and `offset` from 0; past the last page the page is empty and `total` is the real count. The tests of a list use no item, exactly one page, one page plus one item, and an offset past the end.
-- **Every error message is chosen from the `code`** of the problem document, checked against the generated `ProblemCode`, never against a pattern of our own.
+- **A refused change is translated from the problem `code`**, never from the status alone. Three refusals of `PATCH /api/workflows/{id}` are specific to enabling: `409` (`connection.required`) when a connection is required (the message sends the user to the web client), `422` (`workflow.source_unreachable`) when the user may not watch what the trigger names (for example, the service's app is not installed on the repository or the user cannot see it, so the message points to access rather than a retry), `502` (`service.unavailable`) when the service is unavailable.
+- **The workflow and run lists are paged** (`GET /api/workflows` and `GET /api/workflows/{id}/runs`; the catalogue at `GET /api/about.json` is not paged): `limit` from 1 to 100 (20 when left out) and `offset` from 0; past the last page the page is empty. Because the server counts and fetches in two separate queries, `total` can differ from the returned page under concurrent writes (for example, a non-empty `items` array alongside `total: 0`); the client must show the returned `items` whenever `items` is non-empty and never treat `total === 0` alone as an empty page. The tests of a paged list use no item, exactly one page, one page plus one item, an offset past the end, and a non-empty page with `total: 0`.
+- **Every error message with a known problem `code` is chosen from it**, checked against the generated `ProblemCode`, never against a pattern of our own. Transport failures (including the server-unreachable state) and responses with a missing or unknown code (such as a non-JSON proxy error) must fall back to translated generic messages.
 
 ## The session and the address
 
@@ -117,7 +117,7 @@ If one of these fails, the client moves to Kotlin or the team decides. The versi
 | Claim | Command, from the repository root | Expected |
 |---|---|---|
 | Every route the screens call exists | `grep -n -E '^  /(health\|about.json\|users\|users/me\|sessions\|sessions/current\|workflows\|workflows/\{id\}\|workflows/\{id\}/runs\|runs/\{id\}):' back/openapi.yaml` | ten lines, one per route |
-| `GET /api/about.json` lists every service with its nodes, by name | `grep -n -E 'required: \[type, kind, name, description, params, keys\]\|enum: \[action, reaction, condition\]' back/openapi.yaml` | two lines: the required members of a node, `name` and `description` among them, then the three kinds |
+| `GET /api/about.json` lists every registered service with its nodes, by name | `go test -C back ./cmd/api/internal/routes/about -run 'TestGenerateServicesMirrorsTheRegistry\|TestGetAboutCatalogue'` | `ok  github.com/EwanCz/Area/back/cmd/api/internal/routes/about`: verifies the catalogue mirrors the registry and the endpoint serves every service and node with its name, description and kind |
 | The generated paths are relative to `/api` | `sed -n '6,7p' back/openapi.yaml` | `servers:` then `- url: /api` |
 | The server has no stream of changes | `git grep -q -i -E 'text/event-stream\|websocket' -- back ':!*_test.go'; echo $?` | `1` (no match) |
 | `GET /api/health` needs no session | `sed -n '31,39p' back/openapi.yaml` | contains `security: []` |
