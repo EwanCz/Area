@@ -33,33 +33,7 @@ func TestModifyEmailAgainstARealMailbox(t *testing.T) {
 		HTTP:  client,
 		Token: func(context.Context) (string, error) { return token, nil },
 	}
-	marker := fmt.Sprintf("AREA live modify %d", time.Now().UnixNano())
-	trigger := NewEmailReceived()
-	in.Params = node.Values{paramQuery: fmt.Sprintf("subject:%q", marker)}
-
-	account, err := trigger.account(ctx, in)
-	if err != nil {
-		t.Fatalf("the profile of the token: %v", err)
-	}
-	watch, err := trigger.Watch(ctx, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	liveSend(t, in, account, marker, "")
-	var found node.PollResult
-	for range 15 {
-		if found, err = trigger.Poll(ctx, in, watch, time.Now().Add(-5*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if len(found.Occurrences) == 1 {
-			break
-		}
-		time.Sleep(2 * time.Second)
-	}
-	if len(found.Occurrences) != 1 {
-		t.Fatalf("the trigger found %d emails, want the one that was sent", len(found.Occurrences))
-	}
-	id := fmt.Sprint(found.Occurrences[0].Data[keyMessageID])
+	account, id := liveOwnEmail(t, in, token)
 	t.Logf("account %q, email %s found by the trigger", account, id)
 	t.Cleanup(func() { liveRequest(t, in, token, http.MethodPost, "/messages/"+url.PathEscape(id)+"/trash", nil) })
 
@@ -100,7 +74,7 @@ func TestModifyEmailAgainstARealMailbox(t *testing.T) {
 	// An email that does not exist, with the shape and the range of a real id
 	// (Gmail answers 400 to an id outside the range, such as ffffffffffffffff).
 	in.Params = node.Values{keyMessageID: id[:len(id)-3] + "000", paramMarkAsRead: true}
-	_, err = reaction.Execute(ctx, in)
+	_, err := reaction.Execute(ctx, in)
 	t.Logf("an email that does not exist: %v", err)
 	if !errors.Is(err, errMessageNotFound) {
 		t.Errorf("a missing email: error = %v, want errMessageNotFound", err)
@@ -149,4 +123,88 @@ func liveRequest(t *testing.T, in node.Input, token, method, path string, body a
 		t.Errorf("%s %s: %v", method, path, err)
 	}
 	return answer
+}
+
+// liveOwnEmail sends an email to the mailbox of the token and returns the
+// account and the id of the copy the real trigger finds.
+func liveOwnEmail(t *testing.T, in node.Input, token string) (account, id string) {
+	t.Helper()
+	ctx := t.Context()
+	marker := fmt.Sprintf("AREA live modify %d", time.Now().UnixNano())
+	trigger := NewEmailReceived()
+	in.Params = node.Values{paramQuery: fmt.Sprintf("subject:%q", marker)}
+	account, err := trigger.account(ctx, in)
+	if err != nil {
+		t.Fatalf("the profile of the token: %v", err)
+	}
+	watch, err := trigger.Watch(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveSend(t, in, account, marker, "")
+	var found node.PollResult
+	for range 15 {
+		if found, err = trigger.Poll(ctx, in, watch, time.Now().Add(-5*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if len(found.Occurrences) == 1 {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if len(found.Occurrences) != 1 {
+		t.Fatalf("the trigger found %d emails, want the one that was sent", len(found.Occurrences))
+	}
+	return account, fmt.Sprint(found.Occurrences[0].Data[keyMessageID])
+}
+
+func liveInput(token string) node.Input {
+	return node.Input{
+		HTTP:  &http.Client{Timeout: 15 * time.Second},
+		Token: func(context.Context) (string, error) { return token, nil },
+	}
+}
+
+// TestModifyEmailOfAnEmailDeletedForGoodAgainstARealMailbox runs only when
+// GMAIL_LIVE_FULL_TOKEN is set, to an access token with the scope
+// https://mail.google.com/, the only one that lets a client delete an email for
+// good. The app never asks for it: the token is used here to delete the email
+// the reaction is then asked to modify.
+func TestModifyEmailOfAnEmailDeletedForGoodAgainstARealMailbox(t *testing.T) {
+	token := os.Getenv("GMAIL_LIVE_FULL_TOKEN")
+	if token == "" {
+		t.Skip("GMAIL_LIVE_FULL_TOKEN is not set")
+	}
+	in := liveInput(token)
+	_, id := liveOwnEmail(t, in, token)
+	liveRequest(t, in, token, http.MethodDelete, "/messages/"+url.PathEscape(id), nil)
+	in.Params = node.Values{keyMessageID: id, paramMarkAsRead: true}
+	_, err := NewModifyEmail().Execute(t.Context(), in)
+	t.Logf("an email deleted for good: %v", err)
+	if !errors.Is(err, errMessageNotFound) {
+		t.Errorf("error = %v, want errMessageNotFound", err)
+	}
+}
+
+// TestModifyEmailWithTheScopesOfBeforeAgainstARealMailbox runs only when
+// GMAIL_LIVE_OLD_SCOPE_TOKEN is set, to an access token with gmail.send and
+// gmail.readonly, what the app asked before gmail.modify: the token of a user
+// who did not reconnect. The email it sends stays in the mailbox, because this
+// token cannot trash it.
+func TestModifyEmailWithTheScopesOfBeforeAgainstARealMailbox(t *testing.T) {
+	token := os.Getenv("GMAIL_LIVE_OLD_SCOPE_TOKEN")
+	if token == "" {
+		t.Skip("GMAIL_LIVE_OLD_SCOPE_TOKEN is not set")
+	}
+	in := liveInput(token)
+	_, id := liveOwnEmail(t, in, token)
+	in.Params = node.Values{keyMessageID: id, paramMarkAsRead: true}
+	_, err := NewModifyEmail().Execute(t.Context(), in)
+	t.Logf("with the scopes of before: %v", err)
+	if err == nil {
+		t.Fatal("the step succeeded, want a failure: the token cannot modify")
+	}
+	if got := liveLabels(t, in, token, id); !slices.Contains(got, "UNREAD") {
+		t.Errorf("labels = %v, want the email still unread", got)
+	}
 }
