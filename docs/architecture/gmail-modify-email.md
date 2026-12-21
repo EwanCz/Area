@@ -35,7 +35,7 @@ Observe it: `go test -v -count=1 -run 'TestModifyEmail(LabelsAndMarksAsReadInOne
 |---|---|
 | The label does not exist | the step fails, error wrapping `errLabelNotFound`, nothing written |
 | Gmail answers 404 for the email: deleted, or an id of another account (Gmail does not tell them apart) | the step fails, error wrapping `errMessageNotFound` |
-| Any other answer (503, 429, a timeout) | the step fails with Gmail's status and reason, never taken for a missing email |
+| An id that is no id (400) or any other answer (503, 429, a timeout) | the step fails with Gmail's status and reason, never taken for a missing email |
 | Already labelled, already read | success, Gmail changes nothing: a retried step is harmless |
 
 Observe it: `go test -v -count=1 -run 'TestModifyEmail(OfADeletedMessage|OtherAnswers|Twice)' ./internal/connectors/internal/gmail/`. The error never holds the access token (`TestModifyEmailOfADeletedMessageFailsWithItsCode`).
@@ -46,7 +46,15 @@ Observe it: `go test -v -count=1 -run 'TestModifyEmail(OfADeletedMessage|OtherAn
 
 A user connected before this change holds a token without `gmail.modify`: Gmail is expected to refuse the step until they reconnect Gmail (not tried against the real Gmail yet). The services screen does not tell them to yet; it must say so.
 
+## The trial on a real mailbox
+
+Run on 2026-12-21, on one mailbox of a test account, with a token from the OAuth 2.0 Playground holding `gmail.send` and `gmail.modify`. Observe it: `GMAIL_LIVE_ACCESS_TOKEN=<access token> go test -v -count=1 -run TestModifyEmailAgainstARealMailbox ./internal/connectors/internal/gmail/` (the test is skipped without the variable). It sends an email to the mailbox, finds it with the real trigger, creates a label, runs the reaction twice, reads the email back, then deletes the label and puts the email in the trash. It passed, and logged:
+
+- the first run published `labels:Label_2,SENT,INBOX`, and the email held `[Label_2 SENT INBOX]`: the label is added and `UNREAD` is gone (the test checks the email was unread before). The second run published and left the same labels.
+- an id of the shape and the range of a real one that does not exist: `gmail answered 404 (notFound)`, wrapped in `errMessageNotFound`. A label that does not exist: `errLabelNotFound`, nothing changed.
+- Measured with `curl` on the same mailbox: an id outside the range (`ffffffffffffffff`) and text that is no id (`notanid`) get **400** `invalidArgument`, not 404. The step then fails with `gmail answered 400 (invalidArgument)`, without `errMessageNotFound`: that error means "Gmail says this email does not exist", and a 400 means the id is not one.
+- Not tried: a message deleted for good (the scope does not allow deleting one), and an account that has not reconnected after the scope change.
+
 ## Not yet
 
-- A trial on a real mailbox: the tests use a fake Gmail. The live test `TestEmailReceivedAgainstARealMailbox` needs a token with `gmail.send` and `gmail.modify`, and does not call this reaction yet.
 - Deleting, archiving and replying are out of scope.
