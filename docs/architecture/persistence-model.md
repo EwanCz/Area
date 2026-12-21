@@ -149,7 +149,7 @@ A trigger, the reactions that follow it, then at most one condition whose two br
 }
 ```
 
-`core.condition`, `github.pull_request_opened`, `github.comment_pull_request`, `gmail.send_email`, `gmail.email_received` and `discord.post_message` are registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
+`core.condition`, `github.pull_request_opened`, `github.comment_pull_request`, `gmail.send_email`, `gmail.email_received`, `gmail.modify_email` and `discord.post_message` are registered. The references between steps are checked by `workflows.Validate` ([workflow model](workflow-model.md#references-between-steps)).
 
 ### Observe it
 

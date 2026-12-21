@@ -19,7 +19,7 @@ import (
 // emails to the mailbox of the token, polls it with the real Gmail API, and
 // logs what the fake mailbox of the other tests only assumes. It runs only when
 // GMAIL_LIVE_ACCESS_TOKEN is set, to an access token that holds the scopes
-// gmail.send and gmail.readonly. The emails it sends stay in the mailbox, with
+// gmail.send and gmail.modify. The emails it sends stay in the mailbox, with
 // a subject that starts with "AREA live poll".
 func TestEmailReceivedAgainstARealMailbox(t *testing.T) {
 	token := os.Getenv("GMAIL_LIVE_ACCESS_TOKEN")
