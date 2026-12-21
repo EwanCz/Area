@@ -59,7 +59,7 @@ func TestOAuth2ConfigsAskEachProviderForWhatItsServiceNeeds(t *testing.T) {
 		"github": {"https://github.com/login/oauth/authorize", url.Values{"redirect_uri": {"the GITHUB_REDIRECT_URL"}}},
 		"gmail": {"https://accounts.google.com/o/oauth2/auth", url.Values{
 			"redirect_uri": {"the GMAIL_REDIRECT_URL"}, "access_type": {"offline"}, "prompt": {"consent"},
-			"scope": {"https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly"},
+			"scope": {"https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify"},
 		}},
 	} {
 		u, err := url.Parse(configs[service].AuthCodeURL("the state"))
