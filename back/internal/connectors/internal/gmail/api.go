@@ -27,6 +27,12 @@ type apiError struct {
 
 func (e *apiError) Error() string { return fmt.Sprintf("gmail answered %d (%s)", e.status, e.reason) }
 
+// isNotFound reports whether err is Gmail answering 404.
+func isNotFound(err error) bool {
+	var api *apiError
+	return errors.As(err, &api) && api.status == http.StatusNotFound
+}
+
 // accessToken returns the user's token for Gmail, or the reason there is none.
 func accessToken(ctx context.Context, in node.Input) (string, error) {
 	if in.Token == nil {

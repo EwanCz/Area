@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -91,7 +92,7 @@ func TestModifyEmailLabelsAndMarksAsReadInOneCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (node.Values{"message_id": "m1", "labels": "INBOX,Label_7"}); !mapsEqual(out, want) {
+	if want := (node.Values{"message_id": "m1", "labels": "INBOX,Label_7"}); !maps.Equal(out, want) {
 		t.Errorf("published %v, want %v", out, want)
 	}
 	if want := []string{"GET /labels", "POST /messages/m1/modify"}; !slices.Equal(g.paths, want) {
@@ -191,16 +192,4 @@ func TestModifyEmailEscapesTheIDInThePath(t *testing.T) {
 	if want := "POST /messages/a%2F..%2Flabels/modify"; g.paths[0] != want {
 		t.Errorf("call = %q, want %q", g.paths[0], want)
 	}
-}
-
-func mapsEqual(a, b node.Values) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
 }

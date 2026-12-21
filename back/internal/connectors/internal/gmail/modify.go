@@ -73,8 +73,8 @@ func (ModifyEmail) Validate(params node.Values) []node.FieldError {
 	if len(errs) > 0 {
 		return errs
 	}
-	label, hasLabel := params[paramAddLabel].(string)
-	hasLabel = hasLabel && !node.Missing(params, paramAddLabel)
+	label := labelName(params)
+	hasLabel := label != ""
 	read, err := markAsRead(params)
 	switch {
 	case err != nil:
@@ -88,6 +88,15 @@ func (ModifyEmail) Validate(params node.Values) []node.FieldError {
 		}
 	}
 	return errs
+}
+
+// labelName reads the parameter: the name given, or "" when there is none.
+func labelName(params node.Values) string {
+	if node.Missing(params, paramAddLabel) {
+		return ""
+	}
+	name, _ := params[paramAddLabel].(string)
+	return name
 }
 
 // labelProblem says why name is no label name, or returns "".
@@ -133,11 +142,11 @@ func (m ModifyEmail) Execute(ctx context.Context, in node.Input) (node.Values, e
 	if strings.TrimSpace(id) == "" || node.HasNUL(id) {
 		return nil, fmt.Errorf("gmail: %s is empty or holds U+0000", keyMessageID)
 	}
-	name, _ := in.Params[paramAddLabel].(string)
-	if node.Missing(in.Params, paramAddLabel) {
-		name = ""
-	} else if problem := labelProblem(name); problem != "" {
-		return nil, fmt.Errorf("gmail: %s %s", paramAddLabel, problem)
+	name := labelName(in.Params)
+	if name != "" {
+		if problem := labelProblem(name); problem != "" {
+			return nil, fmt.Errorf("gmail: %s %s", paramAddLabel, problem)
+		}
 	}
 	read, err := markAsRead(in.Params)
 	if err != nil {
@@ -173,7 +182,10 @@ func (m ModifyEmail) Execute(ctx context.Context, in node.Input) (node.Values, e
 	req.Header.Set("Content-Type", "application/json")
 	answer, err := call(ctx, in.HTTP, token, req)
 	if err != nil {
-		return nil, notFound(err, errMessageNotFound)
+		if isNotFound(err) {
+			err = fmt.Errorf("%w: %w", errMessageNotFound, err)
+		}
+		return nil, err
 	}
 	var modified struct {
 		ID       string   `json:"id"`
@@ -210,13 +222,4 @@ func (m ModifyEmail) labelID(ctx context.Context, in node.Input, token, name str
 		}
 	}
 	return "", errLabelNotFound
-}
-
-// notFound wraps sentinel around the error of Gmail answering 404.
-func notFound(err, sentinel error) error {
-	var api *apiError
-	if errors.As(err, &api) && api.status == http.StatusNotFound {
-		return fmt.Errorf("%w: %w", sentinel, err)
-	}
-	return err
 }
