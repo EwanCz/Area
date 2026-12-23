@@ -99,8 +99,8 @@ type pushEvent struct {
 	Pusher struct {
 		Name string `json:"name"`
 	} `json:"pusher"`
-	// Commits is capped by GitHub, however many commits the push holds.
-	Commits    []json.RawMessage `json:"commits"`
+	// Commits is only counted: its members are skipped, not read. GitHub caps it.
+	Commits    []struct{} `json:"commits"`
 	HeadCommit *struct {
 		Message string `json:"message"`
 	} `json:"head_commit"` // null when the push deletes the branch
