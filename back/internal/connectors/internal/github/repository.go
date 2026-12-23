@@ -1,11 +1,15 @@
 package github
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
+
+// errTriggerNotExecuted is what Execute of a GitHub trigger returns.
+var errTriggerNotExecuted = errors.New("a trigger is not executed")
 
 // paramRepository is the parameter of every GitHub node that acts on one
 // repository.

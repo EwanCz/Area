@@ -30,7 +30,7 @@ func TestOnlyTheRepositoryOfTheGitHubNodesHasAPicker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateServices(): %v", err)
 	}
-	want := map[string]bool{"github.pull_request_opened/repository": true, "github.comment_pull_request/repository": true}
+	want := map[string]bool{"github.pull_request_opened/repository": true, "github.comment_pull_request/repository": true, "github.push/repository": true}
 	got := map[string]bool{}
 	for _, service := range services {
 		for _, n := range service.Nodes {

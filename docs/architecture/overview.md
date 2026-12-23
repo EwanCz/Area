@@ -66,14 +66,14 @@ A service that pushes events calls `POST /api/webhooks/{service}`. The API check
 | read the webhooks of a service | `webhook.Receiver` (`back/internal/webhook`), implemented under `back/internal/connectors` |
 | change how an event is stored | `back/internal/events` |
 
-Only an opened GitHub pull request is stored (`github.pull_request_opened`). Every other signed event, `ping` included, is answered `200` and dropped.
+Only an opened GitHub pull request (`github.pull_request_opened`) and a push to a GitHub branch (`github.push`) are stored. Every other signed event, `ping` included, is answered `200` and dropped.
 
 Limits:
 
 - A body is at most 5 MiB (`maxWebhookBody`), and a whole request has 30 s to arrive (`readTimeout`); the 64 KiB limit of the other routes (`maxBodyBytes`) does not apply under `/api/webhooks/`.
 - Every refusal is a problem document with a `code`: `webhook.signature_invalid` (401), `webhook.not_configured` (404), `webhook.body_too_large` (413), `webhook.unreadable` (400) and `webhook.unavailable` (503).
 - A save that takes more than 5 s (`saveTimeout`) is answered `503`.
-- GitHub signs the body only, not the `X-GitHub-Delivery` and `X-GitHub-Event` headers. The identity of an event is therefore read in the body (`pull_request.id`), so a signed body sent again under a new delivery id is still one event. What is not covered: a signed body is a valid request for as long as the secret does not change, so HTTPS between GitHub and the server is what keeps it from being captured. See [GitHub webhooks](github-webhooks.md#what-identifies-an-event).
+- GitHub signs the body only, not the `X-GitHub-Delivery` and `X-GitHub-Event` headers. The identity of an event is therefore read in the body (`pull_request.id`, or for a push what [GitHub webhooks](github-webhooks.md#the-trigger-of-a-push-on-a-branch) lists), so a signed body sent again under a new delivery id is still one event. What is not covered: a signed body is a valid request for as long as the secret does not change, so HTTPS between GitHub and the server is what keeps it from being captured. See [GitHub webhooks](github-webhooks.md#what-identifies-an-event).
 
 Observe it, from `back/`: `TEST_DATABASE_URL=… go test ./cmd/api/internal/... ./internal/events/ ./internal/connectors/...`. `TestWebhookAnswers` covers each refusal and both sides of the 5 MiB limit, `TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` the duplicate, even under a new `X-GitHub-Delivery`, `TestSaveKeepsNoEventWhenItsJobCannotBeQueued` the single transaction, and `go test ./cmd/api/` the slow body (`TestServeGivesUpOnABodyThatNeverEnds`).
 

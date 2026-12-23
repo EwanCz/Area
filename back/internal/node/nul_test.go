@@ -53,3 +53,26 @@ func TestWithoutNUL(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishedTextCutsAtTheBoundAndCleansNUL(t *testing.T) {
+	tests := map[string]struct {
+		in   string
+		max  int
+		want string
+	}{
+		"empty":                   {"", 3, ""},
+		"one character under":     {"ab", 3, "ab"},
+		"exactly the bound":       {"abc", 3, "abc"},
+		"one character over":      {"abcd", 3, "abc"},
+		"counts characters":       {"éééé", 3, "ééé"},
+		"cleans U+0000":           {"a\x00b", 3, "a�b"},
+		"cuts before cleaning it": {"ab\x00cd", 3, "ab�"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := node.PublishedText(tt.in, tt.max); got != tt.want {
+				t.Fatalf("node.PublishedText(%q, %d) = %q, want %q", tt.in, tt.max, got, tt.want)
+			}
+		})
+	}
+}
