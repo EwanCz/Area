@@ -95,9 +95,9 @@ The branch is compared exactly, as the event spells it: `Main` is not `main`, `r
 | `head_sha` | string | `after`, the commit the branch now points at |
 | `compare_url` | string | `compare` |
 
-A payload without `ref`, `after`, `compare`, `installation.id`, a positive `repository.id`, `repository.full_name` or `pusher.name` is refused with `400`.
+A payload without `ref`, `before`, `after`, `compare`, `installation.id`, a positive `repository.id`, `repository.full_name` or `pusher.name` is refused with `400`.
 
-GitHub gives a push no id, so the id of the occurrence is the repository id, the `ref` and `after`, for example `186853002:refs/heads/main@0d1a26e…`. A redelivery has the same body and so the same id: one event, one run. An id of a pull request is a number, so the two never meet. Limit: pushing the same commit to the same branch again after the branch moved away is the same occurrence, so it starts nothing the second time.
+GitHub gives a push no id, so the id of the occurrence is the repository id, the `ref`, `before` and `after`, for example `186853002:refs/heads/main:9049f12…@0d1a26e…`. A redelivery has the same body and so the same id: one event, one run. A push that moves the branch back to a commit it had before is another push, since it moves from another commit. An id of a pull request is a number, so the two never meet.
 
 Observe it, from `back/`; each command passes on this branch:
 
@@ -105,7 +105,7 @@ Observe it, from `back/`; each command passes on this branch:
 - `go test -v -run 'TestParseIgnoresTheDeletionOfABranchAndATag|TestParseFiresOnAPushWithNoCommit' ./internal/connectors/internal/github/`: a deleted branch and a tag are ignored, a push with no commit fires with `commit_count` 0 and an empty `head_message`.
 - `go test -v -run 'TestParseCutsAVeryLongCommitMessage|TestParseCleansU0000OfTheCommitMessage' ./internal/connectors/internal/github/`: a message of 999, 1,000 and 1,001 characters keeps 999, 1,000 and 1,000.
 - `go test -v -run 'TestPushMatchesTheBranchExactly|TestPushValidate' ./internal/connectors/internal/github/`: an empty branch matches every branch, `Main`, `release` and `release/*` do not match `main` and `release/1.0`, and a branch of 255 characters is accepted where 256 is refused.
-- `go test -v -run 'TestAPushIsIdentifiedByWhatTheSignedBodySays' ./internal/connectors/internal/github/`: the id does not change with `X-GitHub-Delivery`, and changes with the branch, the commit and the repository.
+- `go test -v -run 'TestAPushIsIdentifiedByWhatTheSignedBodySays' ./internal/connectors/internal/github/`: the id does not change with `X-GitHub-Delivery`, and changes with the branch, the commit it moves from, the commit it moves to and the repository.
 - `go test -v -run 'TestPushWatchesTheRepositoryTheUserSees' ./internal/connectors/internal/github/` and `TestOnlyTheRepositoryOfTheGitHubNodesHasAPicker` in `./cmd/api/internal/routes/about/`: the trigger watches and rechecks the repository like the other GitHub trigger, and the picker is offered on its `repository`.
 
 Not yet tried: a push to a repository with a real App, and the permission *Contents: Read-only* it needs.

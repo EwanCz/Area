@@ -65,7 +65,7 @@ func (Push) Validate(params node.Values) []node.FieldError {
 // Execute fails: the engine takes a trigger's keys from its event and never
 // executes a trigger.
 func (Push) Execute(context.Context, node.Input) (node.Values, error) {
-	return nil, errors.New("a trigger is not executed")
+	return nil, errTriggerNotExecuted
 }
 
 // Matches reports whether the push is to the branch of params, compared
@@ -86,6 +86,7 @@ func (t Push) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
 // pushEvent holds the members of a push payload the product reads.
 type pushEvent struct {
 	Ref          string `json:"ref"`
+	Before       string `json:"before"`
 	After        string `json:"after"`
 	Deleted      bool   `json:"deleted"`
 	Compare      string `json:"compare"`
@@ -101,16 +102,16 @@ type pushEvent struct {
 	} `json:"pusher"`
 	// Commits is only counted: its members are skipped, not read. GitHub caps it.
 	Commits    []struct{} `json:"commits"`
-	HeadCommit *struct {
+	HeadCommit struct {
 		Message string `json:"message"`
-	} `json:"head_commit"` // null when the push deletes the branch
+	} `json:"head_commit"` // null leaves it empty
 }
 
 // parsePush reads a push payload. A deleted branch and a tag are ignored. The
-// id of the occurrence is the repository, the reference and the commit it now
-// points at: a redelivery has the same, and GitHub gives a push no id of its
+// id of the occurrence is the repository, the reference and the commit it moved
+// from and to: a redelivery has the same, and GitHub gives a push no id of its
 // own. Pushing the same commit to the same branch again, after it moved away,
-// is therefore the same occurrence.
+// is a new push, since it moves from another commit.
 func parsePush(body []byte) (webhook.Delivery, error) {
 	var e pushEvent
 	if err := json.Unmarshal(body, &e); err != nil {
@@ -120,24 +121,20 @@ func parsePush(body []byte) (webhook.Delivery, error) {
 	if e.Ref != "" && !isBranch || e.Deleted {
 		return webhook.Delivery{}, webhook.ErrIgnored
 	}
-	if branch == "" || e.After == "" || e.Installation.ID <= 0 || e.Repository.ID <= 0 || e.Repository.FullName == "" || e.Pusher.Name == "" || e.Compare == "" {
-		return webhook.Delivery{}, errors.New("the push payload lacks ref, after, compare, installation.id, repository.id, repository.full_name or pusher.name")
-	}
-	var message string
-	if e.HeadCommit != nil {
-		message = e.HeadCommit.Message
+	if branch == "" || e.Before == "" || e.After == "" || e.Installation.ID <= 0 || e.Repository.ID <= 0 || e.Repository.FullName == "" || e.Pusher.Name == "" || e.Compare == "" {
+		return webhook.Delivery{}, errors.New("the push payload lacks ref, before, after, compare, installation.id, repository.id, repository.full_name or pusher.name")
 	}
 	return webhook.Delivery{
 		Subscription: strconv.FormatInt(e.Installation.ID, 10),
 		Resource:     strconv.FormatInt(e.Repository.ID, 10),
-		ID:           strconv.FormatInt(e.Repository.ID, 10) + ":" + e.Ref + "@" + e.After,
+		ID:           strconv.FormatInt(e.Repository.ID, 10) + ":" + e.Ref + ":" + e.Before + "@" + e.After,
 		Type:         PushType,
 		Data: node.Values{
 			"repository":   e.Repository.FullName,
 			"branch":       branch,
 			"pusher":       e.Pusher.Name,
 			"commit_count": float64(len(e.Commits)),
-			"head_message": node.PublishedText(message, maxMessageRunes),
+			"head_message": node.PublishedText(e.HeadCommit.Message, maxMessageRunes),
 			"head_sha":     e.After,
 			"compare_url":  e.Compare,
 		},

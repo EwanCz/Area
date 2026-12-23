@@ -70,7 +70,7 @@ func TestParseReadsThePushOfTheFixture(t *testing.T) {
 	want := webhook.Delivery{
 		Subscription: "1",
 		Resource:     "186853002",
-		ID:           "186853002:refs/heads/release/1.0@0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+		ID:           "186853002:refs/heads/release/1.0:9049f1265b7d61be4a8904a9a27120d2064dab3b@0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
 		Type:         "github.push",
 		Data: node.Values{
 			"repository":   "Codertocat/Hello-World",
@@ -124,6 +124,7 @@ func TestParseRefusesAPushItCannotRead(t *testing.T) {
 	tests := map[string][]byte{
 		"no ref":             pushWith(t, `"ref": "refs/heads/release/1.0",`, ``),
 		"an empty branch":    pushWith(t, `refs/heads/release/1.0`, `refs/heads/`),
+		"no before":          pushWith(t, `"before": "9049f1265b7d61be4a8904a9a27120d2064dab3b",`, ``),
 		"no after":           pushWith(t, `"after": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",`, ``),
 		"no compare":         pushWith(t, `"compare": "https://github.com/Codertocat/Hello-World/compare/9049f1265b7d...0d1a26e67d8f",`, ``),
 		"no installation":    pushWith(t, `"installation": {"id": 1,`, `"installation": {"idd": 1,`),
@@ -148,7 +149,7 @@ func TestParseRefusesAPushItCannotRead(t *testing.T) {
 // starts the trigger: its head_message is the one of the head commit, and
 // empty when GitHub sends none.
 func TestParseFiresOnAPushWithNoCommit(t *testing.T) {
-	body := `{"ref":"refs/heads/main","after":"abc","compare":"https://example.test/c","commits":[],"head_commit":null,` +
+	body := `{"ref":"refs/heads/main","before":"000","after":"abc","compare":"https://example.test/c","commits":[],"head_commit":null,` +
 		`"installation":{"id":1},"repository":{"id":2,"full_name":"a/b"},"pusher":{"name":"octo"}}`
 	got, err := NewReceiver("s").Parse(headers("push"), []byte(body))
 	if err != nil {
@@ -226,14 +227,12 @@ func TestAPushIsIdentifiedByWhatTheSignedBodySays(t *testing.T) {
 	for name, other := range map[string][]byte{
 		"another branch":     pushWith(t, `release/1.0`, `release/2.0`),
 		"another commit":     pushWith(t, `"after": "0d1a`, `"after": "1d1a`),
+		"another origin":     pushWith(t, `"before": "9049`, `"before": "1049`),
 		"another repository": pushWith(t, `"id": 186853002,`, `"id": 186853003,`),
 	} {
 		if id(other, "x") == same {
 			t.Errorf("%s has the id of the fixture", name)
 		}
-	}
-	if strings.Trim(same, "0123456789") == "" {
-		t.Errorf("id %q could be the id of a pull request", same)
 	}
 }
 

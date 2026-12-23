@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"errors"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -39,5 +38,5 @@ func (PullRequestOpened) Validate(params node.Values) []node.FieldError {
 // Execute fails: the engine takes a trigger's keys from its event and never
 // executes a trigger.
 func (PullRequestOpened) Execute(context.Context, node.Input) (node.Values, error) {
-	return nil, errors.New("a trigger is not executed")
+	return nil, errTriggerNotExecuted
 }
