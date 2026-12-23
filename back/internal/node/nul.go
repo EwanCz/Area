@@ -3,6 +3,7 @@ package node
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // HasNUL reports whether v, a value as encoding/json decodes it, holds the
@@ -50,4 +51,13 @@ func WithoutNUL(v any) any {
 		return clean
 	}
 	return v
+}
+
+// PublishedText returns s as a trigger may publish a text a third party wrote:
+// cut at maxRunes characters, and cleaned of U+0000 as WithoutNUL does.
+func PublishedText(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) > maxRunes {
+		s = string([]rune(s)[:maxRunes])
+	}
+	return WithoutNUL(s).(string)
 }

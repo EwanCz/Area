@@ -260,12 +260,7 @@ func (t EmailReceived) read(ctx context.Context, in node.Input, id string) (node
 }
 
 // text cuts s at maxTextRunes characters and replaces U+0000.
-func text(s string) string {
-	if utf8.RuneCountInString(s) > maxTextRunes {
-		s = string([]rune(s)[:maxTextRunes])
-	}
-	return node.WithoutNUL(s).(string)
-}
+func text(s string) string { return node.PublishedText(s, maxTextRunes) }
 
 // get calls path of the user's Gmail API with the user's token and decodes the
 // answer into out.
