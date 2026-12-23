@@ -50,6 +50,12 @@ type (
 // node.ErrNotWatchable: telling them apart would reveal that a private
 // repository exists. Any other answer of GitHub is returned as an *APIError.
 func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch, error) {
+	return watchRepository(ctx, in, t.baseURL)
+}
+
+// watchRepository is the Watch of every trigger that reports from one
+// repository: baseURL is the GitHub API, empty for the real one.
+func watchRepository(ctx context.Context, in node.Input, baseURL string) (node.Watch, error) {
 	full, err := repository(in.Params[paramRepository])
 	if err != nil {
 		return node.Watch{}, notWatchable(err.Error())
@@ -57,12 +63,12 @@ func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch
 	owner, _, _ := strings.Cut(full, "/")
 	// GitHub's logins and names are case-insensitive; it answers them in its
 	// own case.
-	inst, err := firstInPages(ctx, in, t.baseURL, "/user/installations", "installations",
+	inst, err := firstInPages(ctx, in, baseURL, "/user/installations", "installations",
 		func(i listedInstallation) bool { return i.ID > 0 && strings.EqualFold(i.Account.Login, owner) })
 	if err != nil {
 		return node.Watch{}, watchError(err)
 	}
-	repo, err := firstInPages(ctx, in, t.baseURL, "/user/installations/"+strconv.FormatInt(inst.ID, 10)+"/repositories", "repositories",
+	repo, err := firstInPages(ctx, in, baseURL, "/user/installations/"+strconv.FormatInt(inst.ID, 10)+"/repositories", "repositories",
 		func(r listedRepository) bool { return r.ID > 0 && strings.EqualFold(r.FullName, full) })
 	if err != nil {
 		return node.Watch{}, watchError(err)
@@ -82,11 +88,17 @@ func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch
 // refused token included, is returned as an *APIError, and an error of the
 // token as it is: GitHub could not tell.
 func (t PullRequestOpened) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
+	return recheckRepository(ctx, in, t.baseURL, w)
+}
+
+// recheckRepository is the Recheck of every trigger that reports from one
+// repository.
+func recheckRepository(ctx context.Context, in node.Input, baseURL string, w node.Watch) error {
 	installation, err := strconv.ParseInt(w.Subscription, 10, 64)
 	if err != nil || installation <= 0 {
 		return notWatchable("the event names no installation of the GitHub App")
 	}
-	_, err = firstInPages(ctx, in, t.baseURL, "/user/installations/"+strconv.FormatInt(installation, 10)+"/repositories", "repositories",
+	_, err = firstInPages(ctx, in, baseURL, "/user/installations/"+strconv.FormatInt(installation, 10)+"/repositories", "repositories",
 		func(r listedRepository) bool { return r.ID > 0 && strconv.FormatInt(r.ID, 10) == w.Resource })
 	if err != nil {
 		return watchError(err)
