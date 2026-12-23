@@ -9,10 +9,10 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/oapi-codegen/runtime v1.10.0
-	github.com/riverqueue/river v0.51.2
+	github.com/riverqueue/river v0.51.3
 	github.com/riverqueue/river/riverdriver/riverdatabasesql v0.51.2
-	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.2
-	github.com/riverqueue/river/rivertype v0.51.2
+	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.3
+	github.com/riverqueue/river/rivertype v0.51.3
 	github.com/swaggest/swgui v1.8.9
 	golang.org/x/crypto v0.61.0
 	golang.org/x/oauth2 v0.38.0
@@ -34,8 +34,8 @@ require (
 	github.com/oapi-codegen/oapi-codegen/v2 v2.9.0 // indirect
 	github.com/oasdiff/yaml v0.1.3 // indirect
 	github.com/oasdiff/yaml3 v0.0.16 // indirect
-	github.com/riverqueue/river/riverdriver v0.51.2 // indirect
-	github.com/riverqueue/river/rivershared v0.51.2 // indirect
+	github.com/riverqueue/river/riverdriver v0.51.3 // indirect
+	github.com/riverqueue/river/rivershared v0.51.3 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/theory/jsonpath v0.12.3 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
