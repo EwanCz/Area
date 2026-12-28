@@ -19,3 +19,16 @@ func (e Env) App(prefix string) (id, secret string, ok bool) {
 	id, secret = e(prefix+"_CLIENT_ID"), e(prefix+"_CLIENT_SECRET")
 	return id, secret, id != "" && secret != ""
 }
+
+// WebhookSecret returns the secret the webhooks of a service are signed with,
+// read from <prefix>_WEBHOOK_SECRET (prefix is "GITHUB" for
+// GITHUB_WEBHOOK_SECRET), and whether it is set. A service without a secret
+// has no receiver, as its webhooks could not be verified: an empty secret is
+// not one, and neither is an empty prefix, which names no service.
+func (e Env) WebhookSecret(prefix string) (secret string, ok bool) {
+	if prefix == "" {
+		return "", false
+	}
+	secret = e(prefix + "_WEBHOOK_SECRET")
+	return secret, secret != ""
+}
