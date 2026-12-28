@@ -1,7 +1,10 @@
 // Package discord acts on Discord for a user.
 package discord
 
-import "github.com/EwanCz/Area/back/internal/node"
+import (
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
+	"github.com/EwanCz/Area/back/internal/node"
+)
 
 // Service is Discord, as the clients show it.
 var Service = node.Service{
@@ -10,6 +13,10 @@ var Service = node.Service{
 	Description: "The channel where the product posts for you.",
 	Auth:        node.AuthOAuth2,
 }
+
+// Provider is what this package brings to the product: its service and its
+// node types.
+var Provider = provider.Provider{Service: Service, Nodes: []node.Node{PostMessage{}}}
 
 // Scopes are what a user allows: a webhook in a channel they choose at
 // Discord, which every post of the product goes through.

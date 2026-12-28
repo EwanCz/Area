@@ -169,8 +169,8 @@ func TestAWorkflowReferencesTheKeysOfAnOpenedPullRequest(t *testing.T) {
 // foreign, a key of no such trigger.
 func savesOnlyTheKeysOf(t *testing.T, trigger string, keys []string, foreign ...string) {
 	t.Helper()
-	fake := node.Service{ID: "fake", Name: "Fake", Description: "Exists only in tests.", Auth: node.AuthNone}
-	r, err := node.NewRegistry(append(slices.Clone(services), fake), append(slices.Clone(nodes), nodetest.Reaction("send")))
+	services, nodes := flatten(providers)
+	r, err := node.NewRegistry(append(services, fakeService), append(nodes, nodetest.Reaction("send")))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
 	"github.com/EwanCz/Area/back/internal/node"
 )
 
@@ -21,6 +22,10 @@ var Service = node.Service{
 	Description: "Nodes built into the product, such as the condition.",
 	Auth:        node.AuthNone,
 }
+
+// Provider is what this package brings to the product: its service and its
+// node types.
+var Provider = provider.Provider{Service: Service, Nodes: []node.Node{Condition{}}}
 
 // The operators of the condition, see docs/decisions/0009.
 const (
