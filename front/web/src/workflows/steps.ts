@@ -7,7 +7,7 @@ export type Outcome =
   | { kind: 'succeeded' }
   /** The condition ran and chose this branch. */
   | { kind: 'chose'; branch: Branch }
-  | { kind: 'failed'; error: string | undefined; params: Record<string, unknown> | undefined }
+  | { kind: 'failed'; error: string | undefined; errorCode: string | undefined; params: Record<string, unknown> | undefined }
   /** On the branch the condition did not choose. */
   | { kind: 'notTaken' }
   /** Not reached: the run stopped before it. */
@@ -54,7 +54,7 @@ export function rowsOf(definition: WorkflowDefinition, steps: RunStep[]): Row[] 
 
 const outcomeOf = (step: RunStep, chose: Branch | undefined): Outcome => {
   if (step.status === 'failed') {
-    return { kind: 'failed', error: step.error, params: step.params }
+    return { kind: 'failed', error: step.error, errorCode: step.errorCode, params: step.params }
   }
   return chose === undefined ? { kind: 'succeeded' } : { kind: 'chose', branch: chose }
 }

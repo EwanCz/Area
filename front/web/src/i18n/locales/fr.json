@@ -169,6 +169,8 @@
       "expired": "L'accès d'AREA a expiré. Reconnectez le service pour relancer vos workflows.",
       "scopes_reduced": "AREA a perdu une partie des autorisations nécessaires. Reconnectez le service en les acceptant toutes pour relancer vos workflows.",
       "token_refused": "Le service a refusé l'accès d'AREA, que vous avez probablement retiré chez lui. Reconnectez le service pour relancer vos workflows.",
+      "webhook_deleted": "Le webhook du canal a été supprimé chez Discord. Reconnectez le service pour choisir un canal et relancer vos workflows.",
+      "webhook_refused": "Discord a refusé le webhook du canal. Reconnectez le service pour choisir un canal et relancer vos workflows.",
       "other": "La connexion ne fonctionne plus. Reconnectez le service pour relancer vos workflows."
     },
     "connectError": {
@@ -228,6 +230,17 @@
     "pending": "Ses nœuds s'affichent ici une fois l'exécution terminée.",
     "stoppedBefore": "Aucun nœud n'a été exécuté : <en>{{error}}</en>",
     "stopped": "L'exécution s'est arrêtée en cours de route : <en>{{error}}</en>",
+    "errors": {
+      "discord": {
+        "rate_limited": "Discord limite le rythme des messages dans ce canal et a continué à refuser celui-ci. Rien n'a été publié.",
+        "message_refused": "Discord a refusé le message, donc rien n'a été publié. Vérifiez qu'il n'est pas vide et qu'il compte 2000 caractères au plus.",
+        "outcome_unknown": "Discord n'a pas répondu à temps, ou a signalé une erreur de son côté. Le message a pu être publié ou non, et AREA ne le publie pas une seconde fois."
+      },
+      "connection": {
+        "webhook_deleted": "Le webhook du canal a été supprimé chez Discord, donc rien n'a été publié. Reconnectez Discord pour choisir de nouveau un canal.",
+        "webhook_refused": "Discord a refusé le webhook du canal, donc rien n'a été publié. Reconnectez Discord pour choisir de nouveau un canal."
+      }
+    },
     "branch": {
       "then": "alors",
       "else": "sinon"
@@ -237,6 +250,8 @@
       "chose": "Réussi · a pris la branche « {{branch}} »",
       "failed": "Échoué",
       "failedWith": "Échoué : <en>{{error}}</en>",
+      "failedBecause": "Échoué : {{reason}}",
+      "detail": "Détail : <en>{{error}}</en>",
       "notTaken": "Non exécuté : sur la branche non prise",
       "notRun": "Non exécuté : l'exécution s'est arrêtée avant"
     },

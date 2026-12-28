@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
@@ -42,6 +42,21 @@ const failedAtNode2 = run({
     { id: 'node_2', type: 'gmail.send_email', status: 'failed', params: { to: 'eve@example.com' }, error: 'token expired' },
   ],
 })
+
+/** The run of `failedAtNode2` whose second node failed with `errorCode`, as the Discord node does. */
+const failedWith = (errorCode: string | undefined, error = 'discord: the message is refused: Cannot send an empty message') =>
+  run({
+    status: 'failed',
+    error: `step "node_2": ${error}`,
+    startedAt: '2026-12-13T13:40:00Z',
+    finishedAt: '2026-12-13T13:40:02Z',
+    steps: [
+      ok('trigger', 'github.issue_opened'),
+      ok('node_1', 'gmail.send_email'),
+      ok('cond', 'core.condition', { result: true }),
+      { id: 'node_2', type: 'discord.post_message', status: 'failed', params: { text: 'Hi' }, error, errorCode },
+    ],
+  })
 
 const open = async (date: string) => {
   const toggle = await screen.findByRole('button', { name: new RegExp(date) })
@@ -253,5 +268,61 @@ describe('WorkflowPage', () => {
     }
     said(stepOf(body, 'node_2'), 'token expired', 'Échoué : token expired')
     expect(stepOf(body, 'node_3').getByText('Non exécuté : sur la branche non prise')).toBeInTheDocument()
+  })
+
+  // Every code of the contract is told in both languages; the server's own words follow as a detail.
+  it.each([
+    [
+      'discord.rate_limited',
+      'Failed: Discord limits how fast messages are posted in this channel and kept refusing this one. Nothing was posted.',
+      'Échoué : Discord limite le rythme des messages dans ce canal et a continué à refuser celui-ci. Rien n\'a été publié.',
+    ],
+    [
+      'discord.message_refused',
+      'Failed: Discord refused the message, so nothing was posted. Check that it is not empty and has at most 2000 characters.',
+      'Échoué : Discord a refusé le message, donc rien n\'a été publié. Vérifiez qu\'il n\'est pas vide et qu\'il compte 2000 caractères au plus.',
+    ],
+    [
+      'discord.outcome_unknown',
+      'Failed: Discord did not answer in time, or reported an error of its own. The message may or may not have been posted, and AREA does not post it again.',
+      'Échoué : Discord n\'a pas répondu à temps, ou a signalé une erreur de son côté. Le message a pu être publié ou non, et AREA ne le publie pas une seconde fois.',
+    ],
+    [
+      'connection.webhook_deleted',
+      'Failed: The channel\'s webhook was deleted at Discord, so nothing was posted. Reconnect Discord to choose a channel again.',
+      'Échoué : Le webhook du canal a été supprimé chez Discord, donc rien n\'a été publié. Reconnectez Discord pour choisir de nouveau un canal.',
+    ],
+    [
+      'connection.webhook_refused',
+      'Failed: Discord refused the channel\'s webhook, so nothing was posted. Reconnect Discord to choose a channel again.',
+      'Échoué : Discord a refusé le webhook du canal, donc rien n\'a été publié. Reconnectez Discord pour choisir de nouveau un canal.',
+    ],
+  ])('tells why a post failed with the code %s, in English and in French', async (code, english, french) => {
+    for (const [language, sentence, detail] of [
+      ['en', english, 'Detail: discord: the message is refused: Cannot send an empty message'],
+      ['fr', french, 'Détail : discord: the message is refused: Cannot send an empty message'],
+    ]) {
+      await i18n.changeLanguage(language)
+      serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([failedWith(code)]) })
+      renderApp('/workflows/w1')
+
+      const body = await open(language === 'en' ? 'Dec 13, 2026, 1:40 PM' : '13 déc. 2026, 13:40')
+      const failed = stepOf(body, 'node_2')
+      expect(failed.getByText(sentence)).toBeInTheDocument()
+      said(failed, 'discord: the message is refused: Cannot send an empty message', detail)
+      cleanup()
+    }
+  })
+
+  it('shows the server\'s English text of a failure whose code it does not know, or that has none', async () => {
+    for (const code of ['discord.something_new', undefined]) {
+      serve({ 'GET /api/workflows/w1': () => json(200, withCondition), [runs()]: pageOf([failedWith(code, 'discord answered 418')]) })
+      renderApp('/workflows/w1')
+
+      const failed = stepOf(await open('Dec 13, 2026, 1:40 PM'), 'node_2')
+      said(failed, 'discord answered 418', 'Failed: discord answered 418')
+      expect(failed.queryByText(/Detail/)).not.toBeInTheDocument()
+      cleanup()
+    }
   })
 })

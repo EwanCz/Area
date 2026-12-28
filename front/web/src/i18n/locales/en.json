@@ -169,6 +169,8 @@
       "expired": "AREA's access has expired. Reconnect to run your workflows again.",
       "scopes_reduced": "AREA lost some of the permissions it needs. Reconnect and allow them all to run your workflows again.",
       "token_refused": "The service refused AREA's access, which you probably removed there. Reconnect to run your workflows again.",
+      "webhook_deleted": "The channel's webhook was deleted at Discord. Reconnect to choose a channel and run your workflows again.",
+      "webhook_refused": "Discord refused the channel's webhook. Reconnect to choose a channel and run your workflows again.",
       "other": "The connection stopped working. Reconnect to run your workflows again."
     },
     "connectError": {
@@ -228,6 +230,17 @@
     "pending": "Its nodes show here once the run ends.",
     "stoppedBefore": "The run executed no node: <en>{{error}}</en>",
     "stopped": "The run stopped on its way: <en>{{error}}</en>",
+    "errors": {
+      "discord": {
+        "rate_limited": "Discord limits how fast messages are posted in this channel and kept refusing this one. Nothing was posted.",
+        "message_refused": "Discord refused the message, so nothing was posted. Check that it is not empty and has at most 2000 characters.",
+        "outcome_unknown": "Discord did not answer in time, or reported an error of its own. The message may or may not have been posted, and AREA does not post it again."
+      },
+      "connection": {
+        "webhook_deleted": "The channel's webhook was deleted at Discord, so nothing was posted. Reconnect Discord to choose a channel again.",
+        "webhook_refused": "Discord refused the channel's webhook, so nothing was posted. Reconnect Discord to choose a channel again."
+      }
+    },
     "branch": {
       "then": "then",
       "else": "else"
@@ -237,6 +250,8 @@
       "chose": "Succeeded · took the “{{branch}}” branch",
       "failed": "Failed",
       "failedWith": "Failed: <en>{{error}}</en>",
+      "failedBecause": "Failed: {{reason}}",
+      "detail": "Detail: <en>{{error}}</en>",
       "notTaken": "Not executed: on the branch not taken",
       "notRun": "Not executed: the run stopped before it"
     },

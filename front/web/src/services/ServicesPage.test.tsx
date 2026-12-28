@@ -65,6 +65,8 @@ describe('ServicesPage', () => {
     ['connection.expired', "AREA's access has expired. Reconnect to run your workflows again."],
     ['connection.scopes_reduced', 'AREA lost some of the permissions it needs. Reconnect and allow them all to run your workflows again.'],
     ['connection.token_refused', "The service refused AREA's access, which you probably removed there. Reconnect to run your workflows again."],
+    ['connection.webhook_deleted', "The channel's webhook was deleted at Discord. Reconnect to choose a channel and run your workflows again."],
+    ['connection.webhook_refused', "Discord refused the channel's webhook. Reconnect to choose a channel and run your workflows again."],
     ['services.title', 'The connection stopped working. Reconnect to run your workflows again.'],
   ])('shows a broken connection with the reason %s, and offers to reconnect', async (reason, text) => {
     const server = serve({

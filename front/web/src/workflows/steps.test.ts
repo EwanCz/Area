@@ -46,8 +46,8 @@ describe('rowsOf', () => {
   })
 
   it('keeps the error and the parameters of the step that failed', () => {
-    const failed: RunStep = { id: 'node_1', type: 'r.act', status: 'failed', error: 'boom', params: { to: 'eve' } }
-    expect(rowsOf(definition, [ok('trigger'), failed])[1].outcome).toEqual({ kind: 'failed', error: 'boom', params: { to: 'eve' } })
+    const failed: RunStep = { id: 'node_1', type: 'r.act', status: 'failed', error: 'boom', errorCode: 'r.boom', params: { to: 'eve' } }
+    expect(rowsOf(definition, [ok('trigger'), failed])[1].outcome).toEqual({ kind: 'failed', error: 'boom', errorCode: 'r.boom', params: { to: 'eve' } })
   })
 
   it('still shows a step the definition no longer holds, after the others, with the type it ran as', () => {
