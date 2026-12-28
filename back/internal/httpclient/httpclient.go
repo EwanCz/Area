@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -145,6 +146,18 @@ func Explain(ctx context.Context, c *http.Client, err error) error {
 		return &LimitError{Limit: c.Timeout, Variable: EnvRequest, what: "no complete answer", err: err}
 	}
 	return err
+}
+
+// ReadAnswer reads the body of res, the answer to a call made with c, and
+// returns its first limit bytes: what the partner sends beyond is neither read
+// nor kept, so an answer the partner makes endless costs limit bytes of memory
+// and no more. A body that cannot be read is an error as Explain gives it.
+func ReadAnswer(ctx context.Context, c *http.Client, res *http.Response, limit int64) ([]byte, error) {
+	answer, err := io.ReadAll(io.LimitReader(res.Body, limit))
+	if err != nil {
+		return nil, Explain(ctx, c, err)
+	}
+	return answer, nil
 }
 
 // WithoutAddress returns the cause of the *url.Error in err, which holds the

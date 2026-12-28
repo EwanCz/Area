@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/EwanCz/Area/back/internal/httpclient"
@@ -50,9 +49,9 @@ func call(ctx context.Context, client *http.Client, token string, req *http.Requ
 		return nil, fmt.Errorf("gmail: %w", httpclient.Explain(ctx, client, err))
 	}
 	defer func() { _ = res.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	answer, err := httpclient.ReadAnswer(ctx, client, res, maxAnswer)
 	if err != nil {
-		return nil, fmt.Errorf("gmail: reading its answer: %w", httpclient.Explain(ctx, client, err))
+		return nil, fmt.Errorf("gmail: reading its answer: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, &apiError{status: res.StatusCode, reason: reason(answer)}

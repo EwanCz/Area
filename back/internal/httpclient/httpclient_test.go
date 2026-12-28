@@ -338,3 +338,45 @@ func TestWithoutAddressKeepsTheCauseAndDropsTheAddress(t *testing.T) {
 		t.Errorf("WithoutAddress(nil) = %v, want nil", got)
 	}
 }
+
+func TestReadAnswerKeepsTheFirstBytesUpToItsLimit(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "0123456789") }))
+	t.Cleanup(srv.Close)
+	client := httpclient.New(httpclient.Defaults)
+	for limit, want := range map[int64]string{0: "", 1: "0", 9: "012345678", 10: "0123456789", 11: "0123456789"} {
+		res, err := client.Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := httpclient.ReadAnswer(t.Context(), client, res, limit)
+		_ = res.Body.Close()
+		if err != nil || string(got) != want {
+			t.Errorf("limit %d: ReadAnswer() = %q, %v; want %q", limit, got, err, want)
+		}
+	}
+}
+
+// A body that stops coming is the request limit of the client, named as such.
+func TestReadAnswerNamesTheLimitOfABodyThatNeverEnds(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "start")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	client := httpclient.New(httpclient.Limits{Connect: quick, Request: 200 * time.Millisecond})
+	res, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	got, err := httpclient.ReadAnswer(t.Context(), client, res, 1<<10)
+
+	wantLimit(t, err, "HTTP_REQUEST_TIMEOUT", 200*time.Millisecond)
+	if got != nil {
+		t.Errorf("ReadAnswer() = %q with its error, want nothing", got)
+	}
+}
