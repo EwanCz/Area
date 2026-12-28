@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/EwanCz/Area/back/internal/node"
 )
@@ -81,18 +80,13 @@ func (l Lister) List(ctx context.Context, in node.Input, limit, offset int) (Rep
 // window reads the repositories of installation id from the from-th, n at most
 // (none when n is 0), and how many the installation holds.
 func (l Lister) window(ctx context.Context, in node.Input, id int64, from, n int) ([]listedRepository, int, error) {
-	path := "/user/installations/" + strconv.FormatInt(id, 10) + "/repositories"
-	read := func(perPage, number int) (repos []listedRepository, count int, err error) {
-		var answer struct {
-			Total        int                `json:"total_count"`
-			Repositories []listedRepository `json:"repositories"`
-		}
-		err = get(ctx, in, l.baseURL, fmt.Sprintf("%s?per_page=%d&page=%d", path, perPage, number), &answer)
+	read := func(perPage, number int) ([]listedRepository, int, error) {
+		repos, count, err := repositoriesPage(ctx, in, l.baseURL, id, perPage, number)
 		var refused *APIError
 		if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
 			return nil, 0, nil // removed since it was listed
 		}
-		return answer.Repositories, answer.Total, err
+		return repos, count, err
 	}
 	if n == 0 {
 		_, count, err := read(1, 1)
