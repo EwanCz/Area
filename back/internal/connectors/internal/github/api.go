@@ -119,9 +119,9 @@ func call(ctx context.Context, in node.Input, method, baseURL, path string, payl
 		return httpclient.Explain(ctx, in.HTTP, err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(res.Body, limit))
+	answer, err := httpclient.ReadAnswer(ctx, in.HTTP, res, limit)
 	if err != nil {
-		return fmt.Errorf("reading the answer of github: %w", httpclient.Explain(ctx, in.HTTP, err))
+		return fmt.Errorf("reading the answer of github: %w", err)
 	}
 	if res.StatusCode != want {
 		return apiError(res, answer)

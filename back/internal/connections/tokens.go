@@ -31,6 +31,11 @@ const (
 	// BrokenTokenRefused: the provider refused an access token that had not
 	// expired, which the user revoked at the provider.
 	BrokenTokenRefused = "connection.token_refused"
+	// BrokenWebhookDeleted: the provider no longer knows the webhook it
+	// created for the connection, which was deleted in the channel.
+	BrokenWebhookDeleted = "connection.webhook_deleted"
+	// BrokenWebhookRefused: the provider refused the token of that webhook.
+	BrokenWebhookRefused = "connection.webhook_refused"
 )
 
 const (
@@ -82,7 +87,7 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 
 	var token string
 	var refused error // returned once the transaction that records it is committed
-	err = t.locked(ctx, userID, service, func(ctx, txCtx context.Context, tx *gorm.DB, c *Connection) error {
+	err = t.store.locked(ctx, t.budget(), userID, service, func(ctx, txCtx context.Context, tx *gorm.DB, c *Connection) error {
 		if fresh(c) {
 			token = c.AccessToken
 			return nil
@@ -110,7 +115,7 @@ func (t *Tokens) Token(ctx context.Context, userID uuid.UUID, service string) (s
 // connected again, or a refresh replaced it meanwhile, and the new token was
 // not refused), and when it is already broken or missing.
 func (t *Tokens) Refused(ctx context.Context, userID uuid.UUID, service, token string) error {
-	err := t.locked(ctx, userID, service, func(_, txCtx context.Context, tx *gorm.DB, c *Connection) error {
+	err := t.store.locked(ctx, t.budget(), userID, service, func(_, txCtx context.Context, tx *gorm.DB, c *Connection) error {
 		if c.AccessToken != token {
 			return nil
 		}
@@ -126,24 +131,48 @@ func (t *Tokens) Refused(ctx context.Context, userID uuid.UUID, service, token s
 // locked reads the connection of the user userID to service with its row
 // locked, and calls use with it inside the transaction that holds the lock:
 // simultaneous callers wait for the first one, then read what it saved, and a
-// deletion waits too. use gets the context of the caller, and txCtx, which
-// outlives it: once the provider answered, its new refresh token may be the
-// only valid one, so the caller giving up must not prevent saving it. It
-// returns an error wrapping ErrBlocked when that connection is missing or
-// broken.
-func (t *Tokens) locked(ctx context.Context, userID uuid.UUID, service string, use func(ctx, txCtx context.Context, tx *gorm.DB, c *Connection) error) error {
-	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.budget())
+// deletion waits too. The transaction lasts budget at most. use gets the
+// context of the caller, and txCtx, which outlives it: once the provider
+// answered, its new refresh token may be the only valid one, so the caller
+// giving up must not prevent saving it. It returns an error wrapping
+// ErrBlocked when that connection is missing or broken.
+func (s *Store) locked(ctx context.Context, budget time.Duration, userID uuid.UUID, service string, use func(ctx, txCtx context.Context, tx *gorm.DB, c *Connection) error) error {
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancel()
-	return t.store.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
+	return s.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", lockWait.Milliseconds())).Error; err != nil {
 			return fmt.Errorf("bounding the wait for a connection: %w", err)
 		}
-		c, err := t.store.find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
+		c, err := s.find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, service)
 		if err != nil {
 			return err
 		}
 		return use(ctx, txCtx, tx, c)
 	})
+}
+
+// BreakWebhook marks the connection of the user userID to service as broken
+// because of reason, one of BrokenWebhookDeleted and BrokenWebhookRefused:
+// the provider says the webhook it created is gone or refused. webhook is the
+// one the failing call used, as Webhook gave it: a connection that no longer
+// holds it (the user connected again, which replaced the webhook) is not
+// marked. It marks nothing, and is no error, for a connection that is
+// missing, already broken or without that webhook. No error holds the webhook.
+func (s *Store) BreakWebhook(ctx context.Context, userID uuid.UUID, service, reason, webhook string) error {
+	if reason != BrokenWebhookDeleted && reason != BrokenWebhookRefused {
+		return fmt.Errorf("%q is not a reason a webhook breaks a connection", reason)
+	}
+	err := s.locked(ctx, lockWait+saveWait, userID, service, func(_, _ context.Context, tx *gorm.DB, c *Connection) error {
+		if c.Webhook == nil || *c.Webhook != webhook {
+			return nil
+		}
+		_, _, err := breakConnection(tx, c, map[string]any{}, reason)
+		return err
+	})
+	if errors.Is(err, ErrBlocked) {
+		return nil // already broken, or gone: nothing left to mark
+	}
+	return err
 }
 
 // Webhook returns the webhook that the provider created for the connection of

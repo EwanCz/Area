@@ -72,6 +72,9 @@ type Step struct {
 	Params   *node.Values `gorm:"serializer:json"` // nil for the trigger
 	Keys     *node.Values `gorm:"serializer:json"` // nil for a failed step
 	Error    *string      // why a failed step failed
+	// ErrorCode is the code of that reason, which clients translate; nil when
+	// the node gave none.
+	ErrorCode *string
 }
 
 // TableName names the table of Step for GORM.
@@ -242,6 +245,9 @@ func (s *Store) RecordedSteps(ctx context.Context, id uuid.UUID) ([]engine.StepR
 			if row.Error != nil {
 				done[i].Err = errors.New(*row.Error)
 			}
+			if row.ErrorCode != nil { // kept, so a resumed run ends with the code of the first attempt
+				done[i].Err = node.Fail(*row.ErrorCode, done[i].Err)
+			}
 		}
 	}
 	return done, nil
@@ -367,6 +373,9 @@ func stepOf(runID uuid.UUID, position int, st engine.StepResult) (Step, error) {
 	if st.Err != nil {
 		step.Status = StatusFailed
 		step.Error = textOf(st.Err)
+		if code := node.CodeOf(st.Err); code != "" {
+			step.ErrorCode = cleanText(code)
+		}
 	}
 	var err error
 	if step.Params, err = storable(st.Params); err != nil {
@@ -396,9 +405,11 @@ func storable(v node.Values) (*node.Values, error) {
 	return &clean, nil
 }
 
-// textOf is the message of err as PostgreSQL stores text: valid UTF-8
-// without U+0000. (The values of a step get the same from json.Marshal and
-// node.WithoutNUL.)
-func textOf(err error) *string {
-	return new(strings.ToValidUTF8(node.WithoutNUL(err.Error()).(string), "\uFFFD"))
+// textOf is the message of err as PostgreSQL stores text.
+func textOf(err error) *string { return cleanText(err.Error()) }
+
+// cleanText is s as PostgreSQL stores text: valid UTF-8 without U+0000. (The
+// values of a step get the same from json.Marshal and node.WithoutNUL.)
+func cleanText(s string) *string {
+	return new(strings.ToValidUTF8(node.WithoutNUL(s).(string), "\uFFFD"))
 }

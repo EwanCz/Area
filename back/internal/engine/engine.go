@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -70,6 +71,13 @@ type TokenSource func(ctx context.Context, userID uuid.UUID, service string) (st
 // refresh any token.
 type WebhookSource func(ctx context.Context, userID uuid.UUID, service string) (string, error)
 
+// BreakFunc marks the connection of the user userID to the OAuth2 service
+// named service as broken because of reason, a code of the connection.*
+// family. webhook is the webhook the failing step used: the implementation
+// breaks the connection only while it still holds that webhook, so a user who
+// connected again meanwhile keeps the new connection. It is idempotent.
+type BreakFunc func(ctx context.Context, userID uuid.UUID, service, reason, webhook string) error
+
 // StepResult is one step that was executed.
 type StepResult struct {
 	ID   string
@@ -111,6 +119,12 @@ type Engine struct {
 	// Webhooks serves the webhooks of the connections to OAuth2 services; nil
 	// makes the Webhook of such a node fail with ErrNoCredentialSource.
 	Webhooks WebhookSource
+	// Break marks a connection broken when a step failed with a Failure whose
+	// code starts with "connection." (the provider says the user's webhook is
+	// gone or refused): the user then sees the service as not working and
+	// connects it again, instead of every run failing the same way. nil breaks
+	// nothing. A failing Break is logged and never changes the step's error.
+	Break BreakFunc
 	// Ready returns an error when the user lacks a working connection to one
 	// of the OAuth2 services a workflow needs: the run then fails before its
 	// first node. nil checks nothing.
@@ -329,11 +343,34 @@ func (r *run) execute(ctx context.Context, n node.Node, params node.Values) (nod
 	if err != nil {
 		return nil, err
 	}
+	service, used := n.Definition().Service(), ""
 	if in.Token != nil { // the service is an OAuth2 one
-		service := n.Definition().Service()
-		in.Webhook = func(ctx context.Context) (string, error) { return r.webhook(ctx, service) }
+		in.Webhook = func(ctx context.Context) (string, error) {
+			webhook, err := r.webhook(ctx, service)
+			used = webhook
+			return webhook, err
+		}
 	}
-	return n.Execute(ctx, in)
+	keys, err := n.Execute(ctx, in)
+	if code := node.CodeOf(err); strings.HasPrefix(code, connectionCodes) {
+		r.breakConnection(ctx, service, code, used)
+	}
+	return keys, err
+}
+
+// connectionCodes starts the codes of the failures that break a connection.
+const connectionCodes = "connection."
+
+// breakConnection marks the connection of the run's user to service as broken
+// because of reason, a failure of a step that used webhook. It only logs what
+// goes wrong: the step already failed, and says why.
+func (r *run) breakConnection(ctx context.Context, service, reason, webhook string) {
+	if r.e.Break == nil || webhook == "" {
+		return
+	}
+	if err := r.e.Break(ctx, r.userID, service, reason, webhook); err != nil {
+		r.logger.WarnContext(ctx, "marking a connection broken", "service", service, "reason", reason, "err", err)
+	}
 }
 
 // webhook returns the webhook of the user of the run for service.

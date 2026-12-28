@@ -292,3 +292,113 @@ func TestWebhookRefusesWhatIsNotAWorkingConnectionWithAWebhook(t *testing.T) {
 		t.Errorf("a broken connection: Webhook() = %q, %v; want ErrBlocked and no webhook", got, err)
 	}
 }
+
+// discordReason reads why the connection of user to discord is broken.
+func discordReason(t *testing.T, db *gorm.DB, user uuid.UUID) string {
+	t.Helper()
+	var reason *string
+	if err := db.Raw("SELECT broken_reason FROM connections WHERE user_id = ? AND service = 'discord'", user).Scan(&reason).Error; err != nil {
+		t.Fatal(err)
+	}
+	return text(reason)
+}
+
+func TestAWebhookDiscordRefusesMarksItsConnectionBroken(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{connections.BrokenWebhookDeleted, connections.BrokenWebhookRefused} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			store, db, bob, eve := newStore(t)
+			discordOf(t, store, bob, time.Hour)
+			discordOf(t, store, eve, time.Hour)
+			connect(t, db, bob, "github")
+
+			if err := store.BreakWebhook(t.Context(), bob, "discord", reason, webhookJSON); err != nil {
+				t.Fatal(err)
+			}
+			if got := discordReason(t, db, bob); got != reason {
+				t.Errorf("broken reason = %s, want %s", got, reason)
+			}
+			if err := store.Ready(t.Context(), bob, []string{"discord"}); !errors.Is(err, connections.ErrBlocked) {
+				t.Errorf("Ready(discord) = %v, want blocked", err)
+			}
+			// Neither another service of bob nor the same service of another user.
+			if err := store.Ready(t.Context(), bob, []string{"github"}); err != nil {
+				t.Errorf("Ready(github) = %v, want nil", err)
+			}
+			if got := discordReason(t, db, eve); got != "<nil>" {
+				t.Errorf("another user's connection is broken: %s", got)
+			}
+		})
+	}
+}
+
+// A webhook read before the user connected again must not break the new connection.
+func TestAWebhookThatNoLongerIsTheStoredOneBreaksNothing(t *testing.T) {
+	t.Parallel()
+	store, db, bob, _ := newStore(t)
+	discordOf(t, store, bob, time.Hour)
+
+	old := `{"id":"1","token":"replaced-webhook-secret","channel_id":"456","guild_id":"789"}`
+	if err := store.BreakWebhook(t.Context(), bob, "discord", connections.BrokenWebhookDeleted, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := discordReason(t, db, bob); got != "<nil>" {
+		t.Errorf("the connection was broken for %s, though it holds another webhook", got)
+	}
+}
+
+func TestBreakingAMissingOrBrokenConnectionIsNotAnErrorAndKeepsTheFirstReason(t *testing.T) {
+	t.Parallel()
+	store, db, bob, eve := newStore(t)
+	discordOf(t, store, eve, time.Hour)
+	if err := store.BreakWebhook(t.Context(), eve, "discord", connections.BrokenWebhookRefused, webhookJSON); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.BreakWebhook(t.Context(), bob, "discord", connections.BrokenWebhookDeleted, webhookJSON); err != nil {
+		t.Errorf("a missing connection: BreakWebhook() = %v, want nil", err)
+	}
+	// Twice, as two workflows posting at once both learn it.
+	if err := store.BreakWebhook(t.Context(), eve, "discord", connections.BrokenWebhookDeleted, webhookJSON); err != nil {
+		t.Errorf("a broken connection: BreakWebhook() = %v, want nil", err)
+	}
+	if got := discordReason(t, db, eve); got != connections.BrokenWebhookRefused {
+		t.Errorf("broken reason = %s, want %s kept: the first reason is the one the user is shown", got, connections.BrokenWebhookRefused)
+	}
+}
+
+func TestBreakWebhookKnowsTwoReasonsOnly(t *testing.T) {
+	t.Parallel()
+	store, db, bob, _ := newStore(t)
+	discordOf(t, store, bob, time.Hour)
+	for _, reason := range []string{"", "connection.expired", "connection.anything", "<script>"} {
+		if err := store.BreakWebhook(t.Context(), bob, "discord", reason, webhookJSON); err == nil {
+			t.Errorf("BreakWebhook(%q) = nil, want an error", reason)
+		}
+	}
+	if got := discordReason(t, db, bob); got != "<nil>" {
+		t.Errorf("broken reason = %s, want the connection untouched", got)
+	}
+}
+
+// Two workflows posting in the same channel both learn that the webhook is gone.
+func TestTwoBreaksAtOnceMarkTheConnectionOnce(t *testing.T) {
+	t.Parallel()
+	store, db, bob, _ := newStore(t)
+	discordOf(t, store, bob, time.Hour)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			errs <- store.BreakWebhook(t.Context(), bob, "discord", connections.BrokenWebhookDeleted, webhookJSON)
+		}()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("BreakWebhook() = %v, want nil", err)
+		}
+	}
+	if got := discordReason(t, db, bob); got != connections.BrokenWebhookDeleted {
+		t.Errorf("broken reason = %s, want %s", got, connections.BrokenWebhookDeleted)
+	}
+}

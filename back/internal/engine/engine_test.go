@@ -33,6 +33,9 @@ type spy struct {
 	token   func(ctx context.Context) (string, error)
 	webhook func(ctx context.Context) (string, error)
 	onCall  func() // runs inside Execute, e.g. to cancel the run
+	// useWebhook makes Execute ask for the webhook before it returns, as a
+	// node that posts does.
+	useWebhook bool
 }
 
 func (s *spy) Definition() node.Definition            { return s.def }
@@ -44,6 +47,9 @@ func (s *spy) Execute(ctx context.Context, in node.Input) (node.Values, error) {
 	s.webhook = in.Webhook
 	if s.onCall != nil {
 		s.onCall()
+	}
+	if s.useWebhook {
+		_, _ = in.Webhook(ctx)
 	}
 	return s.out, s.err
 }
@@ -433,6 +439,94 @@ func TestWebhookWithoutSourceErrors(t *testing.T) {
 	}
 	if _, err := secure.webhook(context.Background()); !errors.Is(err, ErrNoCredentialSource) {
 		t.Fatalf("Webhook() error = %v, want ErrNoCredentialSource", err)
+	}
+}
+
+// breaks is what a fake Engine.Break received.
+type breaks struct {
+	calls                    int
+	user                     uuid.UUID
+	service, reason, webhook string
+	err                      error
+}
+
+func (b *breaks) record(_ context.Context, user uuid.UUID, service, reason, webhook string) error {
+	b.calls++
+	b.user, b.service, b.reason, b.webhook = user, service, reason, webhook
+	return b.err
+}
+
+func runSecure(t *testing.T, e *Engine) Result {
+	t.Helper()
+	return e.Run(context.Background(), bob, workflows.Definition{
+		Trigger:   step("trigger", "fake.trig"),
+		Reactions: []workflows.Step{step("n1", "secure.send")},
+	}, node.Values{})
+}
+
+func TestAStepFailingWithAConnectionCodeBreaksTheConnectionItUsed(t *testing.T) {
+	secure := &spy{def: def("secure.send", node.KindReaction), useWebhook: true,
+		err: node.Fail("connection.webhook_deleted", errors.New("discord answered 404"))}
+	var b breaks
+	e := &Engine{
+		Registry: registry(t, trigger(), secure),
+		Webhooks: func(context.Context, uuid.UUID, string) (string, error) { return `{"id":"1"}`, nil },
+		Break:    b.record,
+	}
+	res := runSecure(t, e)
+	if res.Status != StatusFailed || node.CodeOf(res.Err) != "connection.webhook_deleted" || node.CodeOf(res.Steps[1].Err) != "connection.webhook_deleted" {
+		t.Fatalf("the run is %+v, want it failed with the code of the step kept", res)
+	}
+	if b.calls != 1 || b.user != bob || b.service != "secure" || b.reason != "connection.webhook_deleted" || b.webhook != `{"id":"1"}` {
+		t.Errorf("Break received %+v, want one call for bob, secure, the code and the webhook used", b)
+	}
+}
+
+func TestAStepFailureThatIsNotAConnectionOneBreaksNothing(t *testing.T) {
+	for name, err := range map[string]error{
+		"a plain error":          errBoom,
+		"another code":           node.Fail("discord.rate_limited", errBoom),
+		"a code that only looks": node.Fail("xconnection.webhook_deleted", errBoom),
+	} {
+		t.Run(name, func(t *testing.T) {
+			secure := &spy{def: def("secure.send", node.KindReaction), useWebhook: true, err: err}
+			var b breaks
+			e := &Engine{
+				Registry: registry(t, trigger(), secure),
+				Webhooks: func(context.Context, uuid.UUID, string) (string, error) { return `{"id":"1"}`, nil },
+				Break:    b.record,
+			}
+			if res := runSecure(t, e); res.Status != StatusFailed || b.calls != 0 {
+				t.Errorf("status %s, Break called %d times, want a failed run and no call", res.Status, b.calls)
+			}
+		})
+	}
+}
+
+// A connection is broken for the webhook that failed: a step that never asked
+// for one has none to name, so no connection is touched.
+func TestAConnectionCodeWithoutAWebhookBreaksNothing(t *testing.T) {
+	secure := &spy{def: def("secure.send", node.KindReaction), err: node.Fail("connection.webhook_refused", errBoom)}
+	var b breaks
+	e := &Engine{Registry: registry(t, trigger(), secure), Break: b.record}
+	if res := runSecure(t, e); res.Status != StatusFailed || b.calls != 0 {
+		t.Errorf("status %s, Break called %d times, want a failed run and no call", res.Status, b.calls)
+	}
+}
+
+// A Break that fails changes nothing in the step: it failed for the reason it
+// gave, and the failure is recorded as such.
+func TestABreakThatFailsKeepsTheErrorOfTheStep(t *testing.T) {
+	secure := &spy{def: def("secure.send", node.KindReaction), useWebhook: true, err: node.Fail("connection.webhook_refused", errBoom)}
+	b := breaks{err: errors.New("database down")}
+	e := &Engine{
+		Registry: registry(t, trigger(), secure),
+		Webhooks: func(context.Context, uuid.UUID, string) (string, error) { return `{"id":"1"}`, nil },
+		Break:    b.record,
+	}
+	res := runSecure(t, e)
+	if b.calls != 1 || res.Status != StatusFailed || !errors.Is(res.Err, errBoom) || node.CodeOf(res.Err) != "connection.webhook_refused" {
+		t.Errorf("Break called %d times, run %+v, want the step's own error", b.calls, res)
 	}
 }
 

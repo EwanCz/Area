@@ -198,6 +198,8 @@ func TestPostMessageChecksTheTextAgainWhenTheRunStarts(t *testing.T) {
 	}
 }
 
+// The answers that are neither a message nor a failure the node tells apart;
+// those it tells apart are in post_failures_test.go.
 func TestPostMessageFailsOnEveryAnswerButAMessage(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -211,9 +213,6 @@ func TestPostMessageFailsOnEveryAnswerButAMessage(t *testing.T) {
 		"not JSON":             {http.StatusOK, `<html>`, "discord answered 200 without the id of the message"},
 		"an empty body":        {http.StatusOK, ``, "discord answered 200 without the id of the message"},
 		"no message (204)":     {http.StatusNoContent, ``, "discord answered 204"},
-		"a bad request":        {http.StatusBadRequest, `{"message":"Cannot send an empty message","code":50006}`, "discord answered 400"},
-		"a deleted webhook":    {http.StatusNotFound, `{"message":"Unknown Webhook","code":10015}`, "discord answered 404"},
-		"rate limited":         {http.StatusTooManyRequests, `{"retry_after":1.5}`, "discord answered 429"},
 		"a server error":       {http.StatusInternalServerError, `oops`, "discord answered 500"},
 		"an id past the limit": {http.StatusOK, `{"id":"1","pad":"` + strings.Repeat("x", maxAnswer) + `"}`, "discord answered 200 without the id of the message"},
 	}

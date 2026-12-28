@@ -1,13 +1,17 @@
 package connectors
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/dbtest"
@@ -95,5 +99,110 @@ func TestAWorkflowPostsInTheChannelOfAConnectionWhoseAccessTokenExpired(t *testi
 	}
 	if err := store.Ready(t.Context(), bob, []string{"discord"}); err != nil {
 		t.Errorf("Ready() = %v, want the connection to still work", err)
+	}
+}
+
+// discordRun runs postWorkflow against a fake Discord answering with answers,
+// in order and then the last again, for bob, who connected Discord: the real
+// registry, the real store, and the engine that breaks a connection as the
+// worker does. It returns the result, the store, bob, and how many requests
+// Discord received.
+func discordRun(t *testing.T, answers ...fakeAnswer) (engine.Result, *connections.Store, uuid.UUID, *atomic.Int32) {
+	t.Helper()
+	db := dbtest.MigratedDB(t)
+	store, bob := dbtest.Connections(t, db), dbtest.User(t, db, "bob")
+	expires, refresh := time.Now().Add(time.Hour), "refresh-secret"
+	webhook := `{"id":"123","token":"webhook-secret","guild_id":"789","channel_id":"456"}`
+	if _, err := store.Save(t.Context(), connections.Connection{
+		UserID: bob, Service: "discord", AccessToken: "access", RefreshToken: &refresh,
+		ExpiresAt: &expires, Scopes: "webhook.incoming", Webhook: &webhook,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var received atomic.Int32
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := int(received.Add(1)) - 1
+		a := answers[min(n, len(answers)-1)]
+		w.WriteHeader(a.status)
+		_, _ = io.WriteString(w, a.body)
+	}))
+	t.Cleanup(fake.Close)
+	to, _ := url.Parse(fake.URL)
+
+	r, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &engine.Engine{
+		Registry: r, Webhooks: store.Webhook, Break: store.BreakWebhook,
+		HTTP: &http.Client{Transport: toFake{to}, Timeout: 5 * time.Second},
+	}
+	return e.Run(t.Context(), bob, postWorkflow("PR by {{ trigger.author }}"), node.Values{"author": "octocat"}), store, bob, &received
+}
+
+type fakeAnswer struct {
+	status int
+	body   string
+}
+
+// The rows of the table of docs/architecture/discord-post-message.md, through
+// a run: what the step records, and what happens to the connection.
+func TestARunRecordsWhyDiscordRefusedAPostAndBreaksTheConnectionWhenTheWebhookIsGone(t *testing.T) {
+	cases := map[string]struct {
+		answers    []fakeAnswer
+		wantCode   string
+		wantBroken string // the reason of the connection, "" while it works
+		wantPosts  int32
+	}{
+		"429 then 200":    {[]fakeAnswer{{429, `{"retry_after":0.01}`}, {200, `{"id":"9001"}`}}, "", "", 2},
+		"429 for good":    {[]fakeAnswer{{429, `{"retry_after":0}`}}, "discord.rate_limited", "", 4},
+		"404, code 10015": {[]fakeAnswer{{404, `{"message":"Unknown Webhook","code":10015}`}}, connections.BrokenWebhookDeleted, connections.BrokenWebhookDeleted, 1},
+		"401":             {[]fakeAnswer{{401, `{"message":"Invalid Webhook Token","code":50027}`}}, connections.BrokenWebhookRefused, connections.BrokenWebhookRefused, 1},
+		"400":             {[]fakeAnswer{{400, `{"message":"Cannot send an empty message","code":50006}`}}, "discord.message_refused", "", 1},
+		"500":             {[]fakeAnswer{{500, `oops`}}, "discord.outcome_unknown", "", 1},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, store, bob, posts := discordRun(t, c.answers...)
+			if c.wantCode == "" {
+				if res.Status != engine.StatusSucceeded {
+					t.Fatalf("the run is %+v, want it succeeded", res)
+				}
+			} else {
+				if res.Status != engine.StatusFailed || node.CodeOf(res.Steps[1].Err) != c.wantCode {
+					t.Fatalf("the run is %v with the code %q, want it failed with %q", res.Status, node.CodeOf(res.Steps[1].Err), c.wantCode)
+				}
+				if strings.Contains(res.Err.Error(), "webhook-secret") {
+					t.Errorf("the error of the run holds the token: %v", res.Err)
+				}
+			}
+			if posts.Load() != c.wantPosts {
+				t.Errorf("Discord received %d requests, want %d", posts.Load(), c.wantPosts)
+			}
+			list, err := store.List(t.Context(), bob)
+			if err != nil || len(list) != 1 {
+				t.Fatalf("List() = %v, %v; want the connection", list, err)
+			}
+			got := ""
+			if list[0].BrokenReason != nil {
+				got = *list[0].BrokenReason
+			}
+			if got != c.wantBroken {
+				t.Errorf("the connection is broken for %q, want %q", got, c.wantBroken)
+			}
+		})
+	}
+}
+
+// Once the connection is broken, the next runs are blocked before any node
+// calls Discord: the user is shown the connection to make again, not a new
+// refusal each time.
+func TestAConnectionBrokenByADeletedWebhookBlocksTheNextRuns(t *testing.T) {
+	res, store, bob, posts := discordRun(t, fakeAnswer{404, `{"code":10015}`})
+	if res.Status != engine.StatusFailed || posts.Load() != 1 {
+		t.Fatalf("first run: %v after %d requests, want a failed run after one", res.Status, posts.Load())
+	}
+	if err := store.Ready(t.Context(), bob, []string{"discord"}); !errors.Is(err, connections.ErrBlocked) {
+		t.Fatalf("Ready() = %v, want the workflow blocked", err)
 	}
 }

@@ -61,7 +61,7 @@ func runBody(r runs.Run) api.Run {
 	for i, st := range r.Steps {
 		steps[i] = api.RunStep{
 			Id: st.ID, Type: st.Type, Status: api.RunStepStatus(st.Status),
-			Params: (*map[string]any)(st.Params), Keys: (*map[string]any)(st.Keys), Error: st.Error,
+			Params: (*map[string]any)(st.Params), Keys: (*map[string]any)(st.Keys), Error: st.Error, ErrorCode: st.ErrorCode,
 		}
 	}
 	return api.Run{

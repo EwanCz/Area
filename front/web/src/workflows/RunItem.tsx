@@ -6,6 +6,7 @@ import { formatDateTime, formatSeconds } from '../lib/format'
 import { CheckIcon, ChevronIcon, CrossIcon } from '../components/icons'
 import { cn } from '../lib/utils'
 import { RunStatusBadge } from './RunStatusBadge'
+import { stepErrorKey } from '../services/codes'
 import { rowsOf, type Row } from './steps'
 
 type Early = 'stoppedBefore' | 'stopped'
@@ -97,6 +98,8 @@ function StepRow({ row, name }: { row: Row; name: string }) {
   const { outcome } = row
   const failed = outcome.kind === 'failed'
   const ran = outcome.kind !== 'notTaken' && outcome.kind !== 'notRun'
+  // A failure whose code this client translates says why in its own language.
+  const coded = outcome.kind === 'failed' ? stepErrorKey(outcome.errorCode) : undefined
   return (
     <li className={cn('relative border-l-2 pb-3.5 pl-5 last:pb-0', ran ? 'border-border' : 'border-dashed border-border')}>
       <span
@@ -119,13 +122,24 @@ function StepRow({ row, name }: { row: Row; name: string }) {
       </div>
       {outcome.kind === 'failed' ? (
         <>
-          <p className="font-medium text-destructive">
-            {outcome.error === undefined ? (
-              t('runs.step.failed')
-            ) : (
-              <Trans i18nKey="runs.step.failedWith" values={{ error: outcome.error }} components={english} />
-            )}
-          </p>
+          {coded === undefined ? (
+            <p className="font-medium text-destructive">
+              {outcome.error === undefined ? (
+                t('runs.step.failed')
+              ) : (
+                <Trans i18nKey="runs.step.failedWith" values={{ error: outcome.error }} components={english} />
+              )}
+            </p>
+          ) : (
+            <>
+              <p className="font-medium text-destructive">{t('runs.step.failedBecause', { reason: t(coded) })}</p>
+              {outcome.error !== undefined && (
+                <p className="text-xs text-muted-foreground">
+                  <Trans i18nKey="runs.step.detail" values={{ error: outcome.error }} components={english} />
+                </p>
+              )}
+            </>
+          )}
           {outcome.params !== undefined && (
             <details className="mt-1.5 text-xs">
               <summary className="cursor-pointer text-muted-foreground">{t('runs.params')}</summary>

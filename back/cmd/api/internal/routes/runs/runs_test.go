@@ -1,12 +1,15 @@
 package runs_test
 
 import (
+	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/EwanCz/Area/back/cmd/api/internal/apitest"
 	"github.com/EwanCz/Area/back/internal/engine"
+	"github.com/EwanCz/Area/back/internal/node"
 )
 
 const (
@@ -121,6 +124,10 @@ func TestAnEndedRunShowsTheStepsItExecuted(t *testing.T) {
 	wantTrigger := map[string]any{"id": "trigger", "type": "fake.opened", "status": "succeeded", "keys": map[string]any{"author": "octocat"}}
 	wantSent := map[string]any{"id": "node_1", "type": "fake.send", "status": "succeeded", "params": map[string]any{"to": "octocat"}, "keys": map[string]any{"id": "42"}}
 	succeeded := engine.Result{Status: engine.StatusSucceeded, Steps: apitest.FailedRun.Steps[:2]}
+	// The same run, its second node failing with a code clients translate.
+	coded := apitest.FailedRun
+	coded.Steps = slices.Clone(coded.Steps)
+	coded.Steps[2].Err = node.Fail("discord.rate_limited", errors.New("boom"))
 	cases := []struct {
 		name      string
 		result    engine.Result
@@ -134,6 +141,15 @@ func TestAnEndedRunShowsTheStepsItExecuted(t *testing.T) {
 			wantError: `step "node_2": boom`,
 			wantSteps: []any{wantTrigger, wantSent, map[string]any{
 				"id": "node_2", "type": "fake.send", "status": "failed", "params": map[string]any{"to": "eve"}, "error": "boom",
+			}},
+		},
+		{
+			name:      "failed with a code",
+			result:    coded,
+			wantError: `step "node_2": boom`,
+			wantSteps: []any{wantTrigger, wantSent, map[string]any{
+				"id": "node_2", "type": "fake.send", "status": "failed", "params": map[string]any{"to": "eve"}, "error": "boom",
+				"errorCode": "discord.rate_limited",
 			}},
 		},
 	}
