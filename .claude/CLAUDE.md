@@ -70,6 +70,12 @@ Stack (see `docs/technology/`): Go back end with PostgreSQL; web client in React
 
 Before any Go coding, review, debugging, troubleshooting, or setup task, load the `golang-how-to` skill first — it picks the other `golang-*` skills the task needs (from `samber/cc-skills-golang`, versions pinned in `skills-lock.json`). Do not load them all by default. Only some of the skills it names are installed (`ls .claude/skills`): skip a missing one, and say so when it matters for the task.
 
+## Mobile development
+
+Before any work in `front/mobile/` (code, review, debugging, upgrade), load `expo-overview` first: it routes to the other Expo skills the task needs. Do not load them all by default. For performance (lists, re-renders, startup, bundle size) add `react-native-best-practices` and `vercel-react-native-skills`.
+
+These skills describe Expo in general, not AREA. Where they disagree with `docs/architecture/mobile-client.md`, `docs/technology/frontend.md` or an ADR, the project documents win, and the disagreement is reported. Two differences to keep in mind: the client is Android only (the iOS and Apple HIG parts of `expo-native-ui` and `expo-ui` do not apply), and the APK is built in Docker without EAS (the `eas-*` skills are not installed on purpose).
+
 ## Hooks and settings
 
 `.claude/settings.json` (shared) runs two hooks, which need `jq` on the machine: `.claude/hooks/guard-git.sh` refuses a commit on `main` or a detached HEAD and any `--no-verify`; `.claude/hooks/gofmt-edited-file.sh` runs `gofmt -w` on each Go file Claude edits. It also denies reading `.env` files and enables the `gopls-lsp` plugin (needs `go install golang.org/x/tools/gopls@latest`) and the `typescript-lsp` plugin (needs `npm install -g typescript-language-server typescript`). `.mcp.json` declares the Linear MCP server the `linear-issues` skill uses.
@@ -79,6 +85,7 @@ Claude Code never edits this file on its own: when a convention or the stack cha
 ## Skills
 
 - `golang-how-to` and the `golang-*` skills: Go work, see above.
+- `expo-overview` and the `expo-*` skills (from `expo/skills`): the Android client, see "Mobile development". `react-native-best-practices` (from `callstackincubator/agent-skills`) and `vercel-react-native-skills` (from `vercel-labs/agent-skills`): React Native performance.
 - `grill-me` (manual only, `/grill-me`): a question-by-question interview that stress-tests a plan or a design before it is written down; it uses `grilling`.
 - `linear-issues`: creating or breaking down Linear issues (parent with its template, sub-issues as concrete behaviour, dependencies).
 - `pull-requests`: writing, opening and following a pull request, conflicts, and the Linear status that follows it.
