@@ -117,7 +117,7 @@ Not shown by a test: the values of `watchBudget`, `recheckBudget`, `finishBudget
 |---|---|
 | change a limit on a call to a third party, or how one is made | `back/internal/httpclient`, and the table in [Calls to third parties](#calls-to-third-parties) |
 | add or change a route | `back/openapi.yaml` first, then its handler under `back/cmd/api/internal/routes/` |
-| add a service, an action or a reaction | `back/internal/connectors` (the only code that names them: each service package exports a `Provider`, its service with its node types and its OAuth2 client, and `connectors.go` lists the providers), and [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md) |
+| add a service, an action or a reaction | `back/internal/connectors` (the only code that names them: each service package exports a `Provider`, its service with its node types, its OAuth2 client, its revoker and its webhook receiver, and `connectors.go` lists the providers), and [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md) |
 | change what a node must offer | `back/internal/node` ([ADR 0005](../decisions/0005-declare-node-parameters-and-keys-in-go.md)) |
 | change the rules checked when a workflow is saved | `back/internal/workflows` ([Workflow model](workflow-model.md)) |
 | change how a run walks the nodes | `back/internal/engine` |
