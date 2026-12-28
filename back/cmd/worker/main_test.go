@@ -40,6 +40,15 @@ func TestWorkerRefusesToStartWithAConcurrencyThatIsNotAPositiveInteger(t *testin
 	}
 }
 
+func TestWorkerRefusesToStartWithARetentionShorterThanThreeDays(t *testing.T) {
+	for _, value := range []string{"71h", "abc", "30d"} {
+		res := maintest.Exit(t, "EVENT_RETENTION="+value)
+		if res.ExitCode != 1 || !strings.Contains(res.Output, "EVENT_RETENTION") || strings.Contains(res.Output, "worker started") {
+			t.Errorf("EVENT_RETENTION=%s: exit code %d, want 1 naming EVENT_RETENTION; output:\n%s", value, res.ExitCode, res.Output)
+		}
+	}
+}
+
 func TestWorkerRefusesToStartWithoutDatabaseURL(t *testing.T) {
 	res := maintest.Exit(t)
 

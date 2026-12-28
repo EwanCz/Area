@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/polls"
 )
 
 // ErrNotFound is returned for a workflow that does not exist or belongs to
@@ -73,6 +74,9 @@ var ErrChanged = errors.New("the workflow changed since it was checked")
 type Source struct {
 	Service string
 	node.Watch
+	// Polled is true for a trigger found by polling (node.Poller): enabling the
+	// workflow then creates the cursor of its key (package polls).
+	Polled bool
 }
 
 // watchRow is the row of workflow_watches of one enabled workflow.
@@ -149,17 +153,28 @@ func (s *Store) change(ctx context.Context, userID, id uuid.UUID, read time.Time
 }
 
 // setWatch records src as what the workflow id watches, or deletes what it
-// watched when src is nil.
+// watched when src is nil. A key the workflow stopped watching loses its poll
+// cursor when no other workflow watches it.
 func setWatch(tx *gorm.DB, id uuid.UUID, src *Source) error {
-	if err := tx.Where("workflow_id = ?", id).Delete(&watchRow{}).Error; err != nil {
+	var old []watchRow
+	if err := tx.Clauses(clause.Returning{}).Where("workflow_id = ?", id).Delete(&old).Error; err != nil {
 		return fmt.Errorf("deleting what a workflow watched: %w", err)
 	}
-	if src == nil {
-		return nil
+	if src != nil {
+		row := watchRow{WorkflowID: id, Service: src.Service, Subscription: src.Subscription, Resource: src.Resource}
+		if err := tx.Create(&row).Error; err != nil {
+			return fmt.Errorf("recording what a workflow watches: %w", err)
+		}
+		if src.Polled {
+			if err := polls.Track(tx, polls.Args{Service: src.Service, Subscription: src.Subscription}); err != nil {
+				return err
+			}
+		}
 	}
-	row := watchRow{WorkflowID: id, Service: src.Service, Subscription: src.Subscription, Resource: src.Resource}
-	if err := tx.Create(&row).Error; err != nil {
-		return fmt.Errorf("recording what a workflow watches: %w", err)
+	for _, o := range old {
+		if err := polls.Release(tx, polls.Args{Service: o.Service, Subscription: o.Subscription}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -184,11 +199,55 @@ func (s *Store) Watching(ctx context.Context, service, resource, triggerType str
 	return list, nil
 }
 
+// maxKeyOwners bounds how many workflows WatchingKey returns.
+const maxKeyOwners = 20
+
+// Watched is an enabled workflow with the resource its watch recorded.
+type Watched struct {
+	Workflow `gorm:"embedded"`
+	Resource string
+}
+
+// WatchingKey returns the enabled workflows that watch the key subscription of
+// service, the oldest first and at most maxKeyOwners, for the poll of that
+// key: each one holds the parameters of the trigger and the user whose token
+// can be tried, and the resource it recorded.
+func (s *Store) WatchingKey(ctx context.Context, service, subscription string) ([]Watched, error) {
+	var list []Watched
+	err := s.db.WithContext(ctx).Model(&Workflow{}).Select("workflows.*, s.resource").
+		Joins("JOIN workflow_watches s ON s.workflow_id = workflows.id").
+		Where("workflows.enabled AND s.service = ? AND s.subscription = ?", service, subscription).
+		Order("workflows.created_at, workflows.id").Limit(maxKeyOwners).Find(&list).Error
+	if err != nil {
+		return nil, fmt.Errorf("listing the workflows that watch a key: %w", err)
+	}
+	return list, nil
+}
+
 // Delete deletes the workflow id of the user userID. A workflow that does
 // not exist or belongs to another user is not an error: the user has no
 // such workflow afterwards either way.
 func (s *Store) Delete(ctx context.Context, userID, id uuid.UUID) error {
-	if err := s.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).Delete(&Workflow{}).Error; err != nil {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var watched []watchRow
+		err := tx.Table("workflow_watches").Joins("JOIN workflows w ON w.id = workflow_watches.workflow_id").
+			Where("w.id = ? AND w.user_id = ?", id, userID).Find(&watched).Error
+		if err != nil {
+			return fmt.Errorf("reading what a workflow watched: %w", err)
+		}
+		if err := tx.Where("id = ? AND user_id = ?", id, userID).Delete(&Workflow{}).Error; err != nil {
+			return err
+		}
+		// The watch went with the workflow (ON DELETE CASCADE), and with it
+		// the reason to poll its key.
+		for _, o := range watched {
+			if err := polls.Release(tx, polls.Args{Service: o.Service, Subscription: o.Subscription}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("deleting a workflow: %w", err)
 	}
 	return nil

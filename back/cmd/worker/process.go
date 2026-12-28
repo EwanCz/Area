@@ -136,11 +136,19 @@ func (w *processWorker) Work(ctx context.Context, job *river.Job[events.ProcessA
 func (w *processWorker) recheck(ctx context.Context, trigger node.Node, rechecker node.Rechecker, wf workflows.Workflow, e events.Event, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, recheckBudget)
 	defer cancel()
-	in, err := w.registry.Input(trigger, wf.Definition.Trigger.Params, w.http, log, func(ctx context.Context, service string) (string, error) {
-		return w.tokens(ctx, wf.UserID, service)
-	})
+	in, err := triggerInput(w.registry, w.tokens, w.http, trigger, wf, log)
 	if err != nil {
 		return err
 	}
 	return rechecker.Recheck(ctx, in, node.Watch{Subscription: e.Subscription, Resource: e.Resource})
+}
+
+// triggerInput returns what the trigger of wf is called with: its parameters,
+// the shared client of the calls to third parties, and the token of wf's owner
+// for the service, read when the node asks for it.
+func triggerInput(registry *node.Registry, tokens engine.TokenSource, client *http.Client, trigger node.Node, wf workflows.Workflow, log *slog.Logger) (node.Input, error) {
+	userID := wf.UserID
+	return registry.Input(trigger, wf.Definition.Trigger.Params, client, log, func(ctx context.Context, service string) (string, error) {
+		return tokens(ctx, userID, service)
+	})
 }

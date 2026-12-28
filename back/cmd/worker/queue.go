@@ -114,8 +114,9 @@ func sizeDatabasePool(db *gorm.DB, concurrency int) error {
 // kinds in workers are fetched: the others stay available for a later version
 // of the worker. The pool is a pgx one, apart from GORM's, as ADR 0006 has the
 // worker consume with riverpgxv5; it has queueConns connections whatever the
-// concurrency.
-func newQueue(ctx context.Context, dbURL string, workers *river.Workers, t timeouts, concurrency int) (*river.Client[pgx.Tx], *pgxpool.Pool, error) {
+// concurrency. The periodic jobs are inserted by the queue itself, from the
+// worker it elects leader.
+func newQueue(ctx context.Context, dbURL string, workers *river.Workers, t timeouts, concurrency int, periodic ...*river.PeriodicJob) (*river.Client[pgx.Tx], *pgxpool.Pool, error) {
 	poolConfig, err := pgxpool.ParseConfig(dbURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading the queue's database url: %w", err)
@@ -128,6 +129,7 @@ func newQueue(ctx context.Context, dbURL string, workers *river.Workers, t timeo
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: concurrency}},
 		Workers:              workers,
+		PeriodicJobs:         periodic,
 		FetchOnlyKnownKinds:  true,
 		SoftStopTimeout:      softStop,
 		JobTimeout:           t.job,
