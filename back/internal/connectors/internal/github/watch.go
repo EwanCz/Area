@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -58,12 +57,16 @@ func watchRepository(ctx context.Context, in node.Input, baseURL string) (node.W
 	owner, _, _ := strings.Cut(full, "/")
 	// GitHub's logins and names are case-insensitive; it answers them in its
 	// own case.
-	inst, err := firstInPages(ctx, in, baseURL, "/user/installations", "installations",
+	installations := func(page int) ([]listedInstallation, error) {
+		items, _, err := listPage[listedInstallation](ctx, in, baseURL, "/user/installations", "installations", pageSize, page)
+		return items, err
+	}
+	inst, err := firstInPages(installations,
 		func(i listedInstallation) bool { return i.ID > 0 && strings.EqualFold(i.Account.Login, owner) })
 	if err != nil {
 		return node.Watch{}, watchError(err)
 	}
-	repo, err := firstInPages(ctx, in, baseURL, "/user/installations/"+strconv.FormatInt(inst.ID, 10)+"/repositories", "repositories",
+	repo, err := firstInPages(repositoriesOf(ctx, in, baseURL, inst.ID),
 		func(r listedRepository) bool { return r.ID > 0 && strings.EqualFold(r.FullName, full) })
 	if err != nil {
 		return node.Watch{}, watchError(err)
@@ -88,7 +91,7 @@ func recheckRepository(ctx context.Context, in node.Input, baseURL string, w nod
 	if err != nil || installation <= 0 {
 		return notWatchable("the event names no installation of the GitHub App")
 	}
-	_, err = firstInPages(ctx, in, baseURL, "/user/installations/"+strconv.FormatInt(installation, 10)+"/repositories", "repositories",
+	_, err = firstInPages(repositoriesOf(ctx, in, baseURL, installation),
 		func(r listedRepository) bool { return r.ID > 0 && strconv.FormatInt(r.ID, 10) == w.Resource })
 	if err != nil {
 		return watchError(err)
@@ -99,19 +102,24 @@ func recheckRepository(ctx context.Context, in node.Input, baseURL string, w nod
 // errNotFound is returned by firstInPages when no item of the listing matches.
 var errNotFound = errors.New("not found")
 
-// firstInPages reads path page after page, at most maxPages, and returns the
-// first item of the list each page holds under member that match accepts. A
-// page shorter than pageSize is the last one.
-func firstInPages[T any](ctx context.Context, in node.Input, baseURL, path, member string, match func(T) bool) (T, error) {
+// repositoriesOf reads the pages of pageSize of the repositories of an
+// installation, for firstInPages.
+func repositoriesOf(ctx context.Context, in node.Input, baseURL string, installation int64) func(page int) ([]listedRepository, error) {
+	return func(page int) ([]listedRepository, error) {
+		items, _, err := repositoriesPage(ctx, in, baseURL, installation, pageSize, page)
+		return items, err
+	}
+}
+
+// firstInPages reads a listing page after page with pageAt, at most maxPages,
+// and returns the first item that match accepts. A page shorter than pageSize
+// is the last one.
+func firstInPages[T any](pageAt func(page int) ([]T, error), match func(T) bool) (T, error) {
 	var none T
 	for n := 1; n <= maxPages; n++ {
-		var page map[string]json.RawMessage
-		if err := get(ctx, in, baseURL, fmt.Sprintf("%s?per_page=%d&page=%d", path, pageSize, n), &page); err != nil {
+		list, err := pageAt(n)
+		if err != nil {
 			return none, err
-		}
-		var list []T
-		if err := json.Unmarshal(page[member], &list); err != nil {
-			return none, fmt.Errorf("github answered a page without its list of %s: %w", member, err)
 		}
 		for _, item := range list {
 			if match(item) {

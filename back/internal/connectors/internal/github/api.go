@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/EwanCz/Area/back/internal/httpclient"
 	"github.com/EwanCz/Area/back/internal/node"
@@ -84,6 +85,39 @@ func post(ctx context.Context, in node.Input, baseURL, path string, body, out an
 // out; on any other status it returns an *APIError. It never retries.
 func get(ctx context.Context, in node.Input, baseURL, path string, out any) error {
 	return call(ctx, in, http.MethodGet, baseURL, path, nil, http.StatusOK, maxPage, out)
+}
+
+// listPage reads page number page, of perPage items, of the listing at path of
+// the GitHub API at baseURL (GET path?per_page=&page=): the items GitHub holds
+// under member, and its total_count (0 when it gives none). It returns what get
+// does, and an error when the answer has no list under member.
+func listPage[T any](ctx context.Context, in node.Input, baseURL, path, member string, perPage, page int) ([]T, int, error) {
+	var answer map[string]json.RawMessage
+	if err := get(ctx, in, baseURL, fmt.Sprintf("%s?per_page=%d&page=%d", path, perPage, page), &answer); err != nil {
+		return nil, 0, err
+	}
+	var items []T
+	if err := json.Unmarshal(answer[member], &items); err != nil {
+		return nil, 0, fmt.Errorf("github answered a page without its list of %s: %w", member, err)
+	}
+	var total int
+	if raw, ok := answer["total_count"]; ok {
+		if err := json.Unmarshal(raw, &total); err != nil {
+			return nil, 0, fmt.Errorf("github answered a page of %s with a total that is not a number: %w", member, err)
+		}
+	}
+	return items, total, nil
+}
+
+// repositoriesPage reads page number page, of perPage repositories, of those
+// the user of in sees through the installation of the GitHub App
+// (GET /user/installations/{id}/repositories), and how many there are in all.
+// It is the one place that builds this request: the lookups of Watch and
+// Recheck and the picker's list read through it, each with its own policy. An
+// answer other than 200, a 404 included, is returned as the *APIError of get.
+func repositoriesPage(ctx context.Context, in node.Input, baseURL string, installation int64, perPage, page int) ([]listedRepository, int, error) {
+	path := "/user/installations/" + strconv.FormatInt(installation, 10) + "/repositories"
+	return listPage[listedRepository](ctx, in, baseURL, path, "repositories", perPage, page)
 }
 
 // call sends payload (none when nil) with method to path of the GitHub API at
