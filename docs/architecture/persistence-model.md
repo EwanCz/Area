@@ -84,6 +84,10 @@ A connector never reads a token here: `node.Input.Token` asks `connections.Token
 | `connection.expired` | the access token expired and the provider issued no refresh token; until that moment the token is used |
 | `connection.token_refused` | the provider answered `401` to an access token that had not expired, in a call a user waits for (the builder listing the repositories of GitHub): the user revoked it; only a connection that still holds that token is marked |
 | `connection.scopes_reduced` | the provider answered a refresh with fewer scopes than `scopes` held; the new tokens are kept, so that disconnecting revokes them |
+| `connection.webhook_deleted` | the provider answered a post through the webhook with "unknown webhook" (Discord: `404`, code `10015`): the webhook was deleted in the channel; set by a failing step, not by a refresh ([Discord](discord-post-message.md#a-webhook-that-discord-does-not-accept-any-more)) |
+| `connection.webhook_refused` | the provider refused the token of the webhook (Discord: `401`); set by a failing step |
+
+A step whose node fails with one of the last two codes breaks the connection through `Store.BreakWebhook` (`Engine.Break`): it locks the row and marks it only while the stored webhook is the one the step used, so a connection made again meanwhile is left alone; a missing or already broken connection is not an error and keeps its first reason.
 
 Any other failure of a refresh breaks nothing: a provider that is unavailable, answers with another error or takes more than `HTTP_REQUEST_TIMEOUT` (15 s) to answer, or a service whose client id and secret are not set. The run fails and the next call tries again.
 
@@ -237,7 +241,7 @@ Owned by `back/internal/runs`. One row per run of a workflow, from the moment it
 The worker calls, in this order:
 
 - `Start` moves a `queued` run to `running`, sets `started_at`, and returns the run. A run already `running` is returned as it is, its first `started_at` kept, so the job of a worker that stopped halfway can run it again. A run that ended is left unchanged and `Start` answers `runs.ErrEnded`, so the worker cannot execute it again.
-- `RecordedSteps` reads the steps an earlier attempt recorded, and `RecordStep` writes each step as soon as it ends ([`run_steps`](#run_steps)).
+- `RecordedSteps` reads the steps an earlier attempt recorded, with their code, and `RecordStep` writes each step as soon as it ends ([`run_steps`](#run_steps)).
 - `Finish` writes the status and the error of the run, and any step not recorded yet, in one transaction. It changes only a run that is `queued` or `running`, and writes no step otherwise, so a job that runs twice cannot rewrite what the first end recorded.
 
 ### Observe it
@@ -261,7 +265,8 @@ Owned by `back/internal/runs`. One row per step a run executed: the trigger, the
 | `status` | `text` | `succeeded` or `failed` (`CHECK`) |
 | `params` | `jsonb` | the parameters the node received; `NULL` for the trigger |
 | `keys` | `jsonb` | the values the step published; `NULL` for a failed step |
-| `error` | `text` | why a failed step failed; `NULL` otherwise |
+| `error` | `text` | why a failed step failed, in English; `NULL` otherwise |
+| `error_code` | `text` | the code of that reason, which clients translate (`discord.rate_limited`, listed in `errorCode` of `RunStep` in `openapi.yaml`); `NULL` when the node gave none, and for a step that succeeded |
 
 `(run_id, step_id)` is the primary key, so a step is unique on (run, node) as [ADR 0003](../decisions/0003-store-each-event-once-and-run-each-reaction-once.md) requires, and `(run_id, position)` is unique. `RecordStep` commits one row, in a transaction of its own, as soon as the step ended and before the next one runs; `Finish` adds the rows not recorded yet. Both write with `ON CONFLICT DO NOTHING`, so a step already recorded keeps its row. A job that runs again reads the rows with `RecordedSteps`, and the engine skips them ([in the worker](workflow-model.md#in-the-worker)).
 
@@ -269,6 +274,9 @@ No token is stored: a node gets its token through a function, never in its param
 
 ### Observe it
 
+- `TEST_DATABASE_URL=… go test -v -run TestTheCodeOfAFailedStep ./internal/runs/`: the code of a failed step is stored with its text, comes back with it when a run resumes (`RecordedSteps`), is cleaned of U+0000 like the text, and `Finish` writes it too (`TestTheCodeOfAFailedStepIsRecordedAndComesBackWhenTheRunResumes`). The history shows it as `errorCode` on both routes (`TestAnEndedRunShowsTheStepsItExecuted/failed_with_a_code`).
+- `TEST_DATABASE_URL=… go test -v -run TestAnEndedRun ./cmd/api/internal/routes/runs/`
+- `TEST_DATABASE_URL=… go test -v -run TestAWebhookDiscordRefuses ./internal/connections/`: the two webhook reasons break only that connection (`TestAWebhookDiscordRefusesMarksItsConnectionBroken`).
 - `TEST_DATABASE_URL=… go test -v -run Finish ./internal/runs/` (from `back/`): a run that succeeded, one that failed at its second node, one refused before any node (its trigger alone), and one that failed without a step are recorded with their status, error and steps in order (`TestFinishRecordsTheStepsOfTheRun`, which also feeds U+0000); a second `Finish` changes nothing and writes no step (`TestFinishKeepsWhatTheFirstEndRecorded`); a step recorded before keeps its row (`TestFinishKeepsAStepAlreadyRecorded`).
 - `TEST_DATABASE_URL=… go test -v -run TestRecordStep ./internal/runs/`: a run without a step reads none; three steps recorded one by one come back in order, a second record of a step keeps the first, a failed step comes back with its error (U+0000 replaced), the run's history shows them while it is not finished, and `Finish` then adds no row (`TestRecordStepCommitsEachStepAndRecordedStepsGivesThemBack`).
-- `docker compose exec db psql -U area -d area -c '\d run_steps'` lists the eight columns, the primary key `run_steps_pkey` on `(run_id, step_id)`, the unique `run_steps_run_id_position_key`, and the foreign key to `runs`.
+- `docker compose exec db psql -U area -d area -c '\d run_steps'` lists the nine columns, the primary key `run_steps_pkey` on `(run_id, step_id)`, the unique `run_steps_run_id_position_key`, and the foreign key to `runs`.
