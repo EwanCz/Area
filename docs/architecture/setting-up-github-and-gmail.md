@@ -55,7 +55,7 @@ Google may rename these menus; the steps stay the same.
    - *Authorized redirect URIs* → *Add URI*: `http://localhost:8080/api/connections/gmail/callback`, exactly. Leave *Authorized JavaScript origins* empty.
    - *Create*, then copy the *Client ID* and the *Client secret* at once: recent consoles show the secret only then.
 
-AREA asks Google for `gmail.send` and `gmail.readonly` (`gmail.Scopes`, `back/internal/connectors/internal/gmail/oauth2.go`), with `access_type=offline` and `prompt=consent` so that Google gives a refresh token at every consent.
+AREA asks Google for `gmail.send` and `gmail.readonly` (`back/internal/connectors/internal/gmail/oauth2.go`), with `access_type=offline` and `prompt=consent` so that Google gives a refresh token at every consent.
 
 ### Why the app stays in *Testing*
 
