@@ -4,8 +4,6 @@ package gmail
 import (
 	"context"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
@@ -27,15 +25,5 @@ func NewRevoker(client *http.Client) *Revoker {
 // the access token of a connection that has no refresh token. Google ends
 // every token of the user for the same Google project.
 func (r *Revoker) Revoke(ctx context.Context, c connections.Connection) error {
-	token := c.AccessToken // may have expired, unlike the refresh token
-	if c.RefreshToken != nil {
-		token = *c.RefreshToken
-	}
-	form := url.Values{"token": {token}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, strings.NewReader(form))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return revocation.Send(r.client, req, http.StatusOK)
+	return revocation.FormToken(ctx, r.client, r.endpoint, c, nil, http.StatusOK)
 }

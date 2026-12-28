@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
@@ -54,19 +52,9 @@ func (r *Revoker) Discard(ctx context.Context, c connections.Connection) error {
 	return nil
 }
 
-// revokeTokens revokes the refresh token of c, or its access token when it has
-// no refresh token; Discord ends every token of the authorization either way.
+// revokeTokens revokes the tokens of c; Discord ends every token of the
+// authorization either way, and asks for the app's id and secret.
 func (r *Revoker) revokeTokens(ctx context.Context, c connections.Connection) error {
-	token := c.AccessToken // may have expired, unlike the refresh token
-	if c.RefreshToken != nil {
-		token = *c.RefreshToken
-	}
-	form := url.Values{"token": {token}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/oauth2/token/revoke", strings.NewReader(form))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(r.clientID, r.clientSecret)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return revocation.Send(r.client, req, http.StatusOK)
+	auth := &revocation.BasicAuth{ID: r.clientID, Secret: r.clientSecret}
+	return revocation.FormToken(ctx, r.client, r.baseURL+"/oauth2/token/revoke", c, auth, http.StatusOK)
 }
