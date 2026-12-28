@@ -26,6 +26,9 @@ type Receiver struct{ secret []byte }
 // can sign with an empty key.
 func NewReceiver(secret string) *Receiver { return &Receiver{secret: []byte(secret)} }
 
+// receiver is how the product reads the webhooks of GitHub, given their secret.
+func receiver(secret string) webhook.Receiver { return NewReceiver(secret) }
+
 // Verify checks X-Hub-Signature-256, the HMAC-SHA256 of body.
 func (r *Receiver) Verify(header http.Header, body []byte) error {
 	signature, ok := strings.CutPrefix(header.Get("X-Hub-Signature-256"), signaturePrefix)

@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
 )
 
@@ -18,6 +17,15 @@ type Revoker struct {
 	clientID, clientSecret string
 	baseURL                string // of the Discord API; tests replace it
 	client                 *http.Client
+}
+
+// revoker is how the product revokes what a user allowed at Discord, which
+// asks for the id and the secret of the app.
+var revoker = &provider.Revoker{
+	NeedsApp: true,
+	New: func(id, secret string, client *http.Client) connections.Revoker {
+		return NewRevoker(id, secret, client)
+	},
 }
 
 // NewRevoker returns the Revoker of the app clientID, which calls Discord with
@@ -54,19 +62,9 @@ func (r *Revoker) Discard(ctx context.Context, c connections.Connection) error {
 	return nil
 }
 
-// revokeTokens revokes the refresh token of c, or its access token when it has
-// no refresh token; Discord ends every token of the authorization either way.
+// revokeTokens revokes the tokens of c; Discord ends every token of the
+// authorization either way, and asks for the app's id and secret.
 func (r *Revoker) revokeTokens(ctx context.Context, c connections.Connection) error {
-	token := c.AccessToken // may have expired, unlike the refresh token
-	if c.RefreshToken != nil {
-		token = *c.RefreshToken
-	}
-	form := url.Values{"token": {token}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/oauth2/token/revoke", strings.NewReader(form))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(r.clientID, r.clientSecret)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return revocation.Send(r.client, req, http.StatusOK)
+	auth := &revocation.BasicAuth{ID: r.clientID, Secret: r.clientSecret}
+	return revocation.FormToken(ctx, r.client, r.baseURL+"/oauth2/token/revoke", c, auth, http.StatusOK)
 }

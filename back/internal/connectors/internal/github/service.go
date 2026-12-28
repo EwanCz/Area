@@ -14,5 +14,11 @@ var Service = node.Service{
 }
 
 // Provider is what this package brings to the product: its service, its node
-// types and its OAuth2 client.
-var Provider = provider.Provider{Service: Service, Nodes: []node.Node{PullRequestOpened{}, IssueOpened{}, CommentPullRequest{}, CreateIssue{}}, OAuth2: oauth2Client}
+// types, its OAuth2 client, its webhook receiver and its revoker.
+var Provider = provider.Provider{
+	Service:  Service,
+	Nodes:    []node.Node{PullRequestOpened{}, IssueOpened{}, CommentPullRequest{}, CreateIssue{}},
+	OAuth2:   oauth2Client,
+	Receiver: receiver,
+	Revoker:  revoker,
+}

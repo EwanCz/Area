@@ -4,25 +4,42 @@ import (
 	"net/http"
 
 	"github.com/EwanCz/Area/back/internal/connections"
-	"github.com/EwanCz/Area/back/internal/connectors/internal/discord"
-	"github.com/EwanCz/Area/back/internal/connectors/internal/github"
-	"github.com/EwanCz/Area/back/internal/connectors/internal/gmail"
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
 	"github.com/EwanCz/Area/back/internal/httpclient"
 )
 
 // Revokers returns the revoker of each service whose provider offers
 // revocation, by service id, each calling its provider with client, the shared
-// client of the process, which they follow no redirect with. getenv reads the configuration, os.Getenv outside
-// tests. GitHub and Discord get none without the id and the secret of their
-// app, which their revocation asks for.
+// client of the process, which they follow no redirect with. getenv reads the
+// configuration, os.Getenv outside tests. A service whose revocation asks for
+// the id and the secret of its app gets none without them; one that asks for
+// none always gets one.
 func Revokers(getenv func(string) string, client *http.Client) map[string]connections.Revoker {
+	return revokersOf(providers, getenv, client)
+}
+
+// revokersOf is Revokers for the providers of list. A provider with no
+// Revoker has no entry.
+func revokersOf(list []provider.Provider, getenv func(string) string, client *http.Client) map[string]connections.Revoker {
 	client = httpclient.NoRedirect(client) // a request that holds a token goes to one address
-	revokers := map[string]connections.Revoker{"gmail": gmail.NewRevoker(client)}
-	if id, secret := getenv("GITHUB_CLIENT_ID"), getenv("GITHUB_CLIENT_SECRET"); id != "" && secret != "" {
-		revokers["github"] = github.NewRevoker(id, secret, client)
-	}
-	if id, secret := getenv("DISCORD_CLIENT_ID"), getenv("DISCORD_CLIENT_SECRET"); id != "" && secret != "" {
-		revokers["discord"] = discord.NewRevoker(id, secret, client)
+	env := provider.Env(getenv)
+	revokers := map[string]connections.Revoker{}
+	for _, p := range list {
+		r := p.Revoker
+		if r == nil {
+			continue
+		}
+		id, secret, ok := "", "", true
+		if r.NeedsApp {
+			if p.OAuth2 == nil {
+				continue // no prefix names its app
+			}
+			id, secret, ok = env.App(p.OAuth2.Prefix)
+		}
+		if !ok {
+			continue
+		}
+		revokers[p.Service.ID] = r.New(id, secret, client)
 	}
 	return revokers
 }

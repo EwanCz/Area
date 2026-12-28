@@ -4,10 +4,9 @@ package gmail
 import (
 	"context"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
 )
 
@@ -23,19 +22,13 @@ func NewRevoker(client *http.Client) *Revoker {
 	return &Revoker{endpoint: "https://oauth2.googleapis.com/revoke", client: client}
 }
 
+// revoker is how the product revokes the tokens of Gmail. Google asks for no
+// app to revoke a token, so it is built without the id and the secret.
+var revoker = &provider.Revoker{New: func(_, _ string, client *http.Client) connections.Revoker { return NewRevoker(client) }}
+
 // Revoke revokes the refresh token of c, which ends its access token too, or
 // the access token of a connection that has no refresh token. Google ends
 // every token of the user for the same Google project.
 func (r *Revoker) Revoke(ctx context.Context, c connections.Connection) error {
-	token := c.AccessToken // may have expired, unlike the refresh token
-	if c.RefreshToken != nil {
-		token = *c.RefreshToken
-	}
-	form := url.Values{"token": {token}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, strings.NewReader(form))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return revocation.Send(r.client, req, http.StatusOK)
+	return revocation.FormToken(ctx, r.client, r.endpoint, c, nil, http.StatusOK)
 }

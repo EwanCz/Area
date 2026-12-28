@@ -41,3 +41,39 @@ func TestEnvAppNeedsTheIdAndTheSecretOfTheApp(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvWebhookSecretReadsTheSecretOfTheService(t *testing.T) {
+	tests := []struct {
+		name       string
+		prefix     string
+		vars       map[string]string
+		wantSecret string
+		wantOK     bool
+	}{
+		{"set", "GITHUB", map[string]string{"GITHUB_WEBHOOK_SECRET": "s"}, "s", true},
+		{"nothing set", "GITHUB", nil, "", false},
+		{"set to the empty string", "GITHUB", map[string]string{"GITHUB_WEBHOOK_SECRET": ""}, "", false},
+		{"the secret of another service is not read", "GMAIL", map[string]string{"GITHUB_WEBHOOK_SECRET": "s"}, "", false},
+		{"the app of the service is not its webhook", "GITHUB", map[string]string{"GITHUB_CLIENT_SECRET": "s"}, "", false},
+		// An empty prefix would read _WEBHOOK_SECRET, a name no service owns.
+		{"no prefix", "", map[string]string{"_WEBHOOK_SECRET": "s"}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var read []string
+			env := Env(func(name string) string {
+				read = append(read, name)
+				return tt.vars[name]
+			})
+			secret, ok := env.WebhookSecret(tt.prefix)
+			if secret != tt.wantSecret || ok != tt.wantOK {
+				t.Errorf("WebhookSecret(%q) = %q, %v; want %q, %v", tt.prefix, secret, ok, tt.wantSecret, tt.wantOK)
+			}
+			for _, name := range read {
+				if name != tt.prefix+"_WEBHOOK_SECRET" || tt.prefix == "" {
+					t.Errorf("WebhookSecret(%q) read the variable %q, want only its webhook secret", tt.prefix, name)
+				}
+			}
+		})
+	}
+}
