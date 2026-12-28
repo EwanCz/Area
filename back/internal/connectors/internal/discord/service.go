@@ -14,17 +14,6 @@ var Service = node.Service{
 	Auth:        node.AuthOAuth2,
 }
 
-// Provider is what this package brings to the product: its service and its
-// node types.
-var Provider = provider.Provider{Service: Service, Nodes: []node.Node{PostMessage{}}}
-
-// Scopes are what a user allows: a webhook in a channel they choose at
-// Discord, which every post of the product goes through.
-var Scopes = []string{"webhook.incoming"}
-
-// Endpoints of Discord's OAuth2: the page where the user picks a server and a
-// channel, and the exchange of the code and of the refresh token.
-const (
-	AuthURL  = "https://discord.com/oauth2/authorize"
-	TokenURL = "https://discord.com/api/oauth2/token"
-)
+// Provider is what this package brings to the product: its service, its node
+// types and its OAuth2 client.
+var Provider = provider.Provider{Service: Service, Nodes: []node.Node{PostMessage{}}, OAuth2: oauth2Client}
