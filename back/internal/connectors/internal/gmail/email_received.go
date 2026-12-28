@@ -165,8 +165,7 @@ func (t EmailReceived) Poll(ctx context.Context, in node.Input, w node.Watch, si
 	found := make([]node.Occurrence, 0, len(ids))
 	for _, id := range ids {
 		data, err := t.read(ctx, in, id)
-		var gone *apiError
-		if errors.As(err, &gone) && gone.status == http.StatusNotFound {
+		if isNotFound(err) {
 			continue
 		}
 		if errors.Is(err, errUnreadable) {

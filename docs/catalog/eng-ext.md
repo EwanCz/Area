@@ -23,7 +23,7 @@ What we want to learn: how to design an interface that stays stable while what i
 
 ## Acceptance criteria
 
-The interface and the registry exist, and five nodes are registered: the condition `core.condition`, and the first nodes of third-party services, the GitHub trigger `github.pull_request_opened`, the GitHub REAction `github.comment_pull_request` ([how it works](../architecture/github-comment-pull-request.md)), the Gmail REAction `gmail.send_email` and the Discord REAction `discord.post_message` ([how it works](../architecture/discord-post-message.md)). The last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
+The interface and the registry exist, and six nodes are registered: the condition `core.condition`, and the first nodes of third-party services, the GitHub trigger `github.pull_request_opened`, the GitHub REAction `github.comment_pull_request` ([how it works](../architecture/github-comment-pull-request.md)), the Gmail REActions `gmail.send_email` and `gmail.modify_email` ([how it works](../architecture/gmail-modify-email.md)), and the Discord REAction `discord.post_message` ([how it works](../architecture/discord-post-message.md)). The last three criteria are still planned. For those, "How to observe it" is the planned demonstration.
 
 | Acceptance criterion | How to observe it | Proof |
 |---|---|---|

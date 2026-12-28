@@ -55,11 +55,11 @@ Google may rename these menus; the steps stay the same.
    - *Authorized redirect URIs* → *Add URI*: `http://localhost:8080/api/connections/gmail/callback`, exactly. Leave *Authorized JavaScript origins* empty.
    - *Create*, then copy the *Client ID* and the *Client secret* at once: recent consoles show the secret only then.
 
-AREA asks Google for `gmail.send` and `gmail.readonly` (`gmail.Scopes`, `back/internal/connectors/internal/gmail/oauth2.go`), with `access_type=offline` and `prompt=consent` so that Google gives a refresh token at every consent.
+AREA asks Google for `gmail.send` and `gmail.modify` (`gmail.Scopes`, `back/internal/connectors/internal/gmail/oauth2.go`), with `access_type=offline` and `prompt=consent` so that Google gives a refresh token at every consent.
 
 ### Why the app stays in *Testing*
 
-`gmail.readonly` is a restricted scope: opening the app to every Google account needs Google's verification, which asks for a domain, a privacy policy, a demo video and a yearly security assessment by an approved lab. In *Testing*, up to 100 test users connect, each clicks *Continue* past **Google hasn't verified this app**, and Google [ends the refresh token after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration). The connection then shows **Not working** with **Reconnect**: reconnect Gmail the day before a demo.
+`gmail.modify` is a restricted scope: opening the app to every Google account needs Google's verification, which asks for a domain, a privacy policy, a demo video and a yearly security assessment by an approved lab. In *Testing*, up to 100 test users connect, each clicks *Continue* past **Google hasn't verified this app**, and Google [ends the refresh token after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration). The connection then shows **Not working** with **Reconnect**: reconnect Gmail the day before a demo.
 
 ## 3. Fill `.env`
 
