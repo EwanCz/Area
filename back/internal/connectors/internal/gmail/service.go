@@ -13,6 +13,6 @@ var Service = node.Service{
 	Auth:        node.AuthOAuth2,
 }
 
-// Provider is what this package brings to the product: its service and its
-// node types.
-var Provider = provider.Provider{Service: Service, Nodes: []node.Node{NewSendEmail(), NewEmailReceived()}}
+// Provider is what this package brings to the product: its service, its node
+// types and its OAuth2 client.
+var Provider = provider.Provider{Service: Service, Nodes: []node.Node{NewSendEmail(), NewEmailReceived()}, OAuth2: oauth2Client}
