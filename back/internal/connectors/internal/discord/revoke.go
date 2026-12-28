@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
 )
 
@@ -16,6 +17,15 @@ type Revoker struct {
 	clientID, clientSecret string
 	baseURL                string // of the Discord API; tests replace it
 	client                 *http.Client
+}
+
+// revoker is how the product revokes what a user allowed at Discord, which
+// asks for the id and the secret of the app.
+var revoker = &provider.Revoker{
+	NeedsApp: true,
+	New: func(id, secret string, client *http.Client) connections.Revoker {
+		return NewRevoker(id, secret, client)
+	},
 }
 
 // NewRevoker returns the Revoker of the app clientID, which calls Discord with

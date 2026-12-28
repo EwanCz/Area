@@ -1,13 +1,18 @@
 // Package provider holds the Provider type and the Env its configuration is
-// read through. It is a leaf package that imports only node and the OAuth2
-// library: connectors imports every service package, so a service package that
-// imported connectors for the type would make an import cycle.
+// read through. It is a leaf package that imports only node, connections,
+// webhook and the OAuth2 library, none of which imports a service: connectors
+// imports every service package, so a service package that imported connectors
+// for the type would make an import cycle.
 package provider
 
 import (
+	"net/http"
+
 	"golang.org/x/oauth2"
 
+	"github.com/EwanCz/Area/back/internal/connections"
 	"github.com/EwanCz/Area/back/internal/node"
+	"github.com/EwanCz/Area/back/internal/webhook"
 )
 
 // Provider is everything one service brings to the product: the service as the
@@ -19,14 +24,45 @@ import (
 // providers reads in one place, a capability a service lacks is a nil field
 // rather than a type assertion that fails at run time, and a new capability is
 // one more field that the compiler lets every provider leave empty. The OAuth2
-// client is the first such field; the revoker, the webhook receiver and the
-// pickers of a service follow as fields of this struct.
+// client, the revoker and the webhook receiver are such fields; the pickers of a
+// service follow as fields of this struct.
 type Provider struct {
 	Service node.Service
 	Nodes   []node.Node
 	// OAuth2 is the OAuth2 client of the service, nil for a service that needs
 	// no account of the user, such as core.
 	OAuth2 *OAuth2
+	// Receiver returns the receiver of the webhooks of the service, given the
+	// secret they are signed with, which is read from <OAuth2.Prefix>_WEBHOOK_SECRET
+	// (see Env.WebhookSecret); nil for a service that pushes no event. The
+	// constructor is called only with a secret that is not empty. A provider
+	// with a Receiver declares an OAuth2 client, which holds the prefix: a
+	// webhook is how a service tells the product about an account the user
+	// connected.
+	Receiver func(secret string) webhook.Receiver
+	// Revoker is how the service revokes the tokens of a user; nil for a
+	// service that has no revocation, or none that is needed.
+	Revoker *Revoker
+}
+
+// Revoker builds the connections.Revoker of a service. It is a struct and not
+// a bare constructor because the descriptor must say whether the service needs
+// the application the product registered there to revoke a token: GitHub and
+// Discord authenticate the call with it, Google asks for none, and the OAuth2
+// client alone cannot tell them apart, since Gmail has one too. A flag beside
+// the constructor keeps that in the declaration, where the list of providers
+// reads it, and not in a loop that would name services.
+type Revoker struct {
+	// NeedsApp is true when the revocation is authenticated with the id and
+	// the secret of the application (see Env.App, read with OAuth2.Prefix):
+	// the service then has no revoker while either is missing, and a token it
+	// issued stays valid at the provider until its owner ends it there.
+	NeedsApp bool
+	// New returns the revoker, which calls the provider with client, the shared
+	// client of the process, already made to follow no redirect. id and secret
+	// are the application's when NeedsApp, and empty otherwise. The result may
+	// implement connections.Discarder too.
+	New func(id, secret string, client *http.Client) connections.Revoker
 }
 
 // OAuth2 is what is specific to a service in its OAuth2 client: where it sends

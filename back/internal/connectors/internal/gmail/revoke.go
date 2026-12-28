@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/EwanCz/Area/back/internal/connections"
+	"github.com/EwanCz/Area/back/internal/connectors/internal/provider"
 	"github.com/EwanCz/Area/back/internal/connectors/internal/revocation"
 )
 
@@ -20,6 +21,10 @@ type Revoker struct {
 func NewRevoker(client *http.Client) *Revoker {
 	return &Revoker{endpoint: "https://oauth2.googleapis.com/revoke", client: client}
 }
+
+// revoker is how the product revokes the tokens of Gmail. Google asks for no
+// app to revoke a token, so it is built without the id and the secret.
+var revoker = &provider.Revoker{New: func(_, _ string, client *http.Client) connections.Revoker { return NewRevoker(client) }}
 
 // Revoke revokes the refresh token of c, which ends its access token too, or
 // the access token of a connection that has no refresh token. Google ends
