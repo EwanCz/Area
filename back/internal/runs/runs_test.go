@@ -650,3 +650,62 @@ func TestRecordStepCommitsEachStepAndRecordedStepsGivesThemBack(t *testing.T) {
 		t.Fatalf("%d steps after Finish, want 3", n)
 	}
 }
+
+// The code of a failure is stored with the text, comes back with it when a run
+// resumes, and is read by the history; a failure without code stores none.
+func TestTheCodeOfAFailedStepIsRecordedAndComesBackWhenTheRunResumes(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "bob")
+	w := f.workflows["bob"]
+	created := f.create(t, w, nil)
+
+	coded := node.Fail("discord.rate_limited", errors.New("discord: rate limited"))
+	steps := []engine.StepResult{
+		{ID: "trigger", Type: "fake.opened", Keys: node.Values{}},
+		{ID: "n1", Type: "fake.send", Params: node.Values{"to": "a"}, Err: coded},
+	}
+	if err := f.store.RecordStep(t.Context(), created.ID, 0, steps[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.RecordStep(t.Context(), created.ID, 1, steps[1]); err != nil {
+		t.Fatal(err)
+	}
+
+	done, err := f.store.RecordedSteps(t.Context(), created.ID)
+	if err != nil || len(done) != 2 {
+		t.Fatalf("RecordedSteps = %v, %v; want two steps", done, err)
+	}
+	if got := node.CodeOf(done[1].Err); got != "discord.rate_limited" || done[1].Err.Error() != "discord: rate limited" {
+		t.Errorf("the resumed failure is %q with code %q, want its text and its code", done[1].Err, got)
+	}
+	if got := node.CodeOf(done[0].Err); got != "" {
+		t.Errorf("a step that succeeded has the code %q", got)
+	}
+
+	// A failure without a code, and a code with U+0000 (the text is cleaned like any other).
+	other := f.create(t, w, nil)
+	for i, err := range []error{errors.New("boom"), node.Fail("a.b\x00c", errBoom)} {
+		id := fmt.Sprintf("n%d", i)
+		if err := f.store.RecordStep(t.Context(), other.ID, i, engine.StepResult{ID: id, Type: "fake.send", Err: err}); err != nil {
+			t.Fatalf("RecordStep(%s) = %v", id, err)
+		}
+	}
+	r, err := f.store.Get(t.Context(), w.UserID, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Steps[0].ErrorCode != nil || r.Steps[1].ErrorCode == nil || *r.Steps[1].ErrorCode != "a.b�c" {
+		t.Errorf("codes = %v, %v; want none, then a.b�c", r.Steps[0].ErrorCode, r.Steps[1].ErrorCode)
+	}
+
+	// Finish writes the code of a step RecordStep did not record.
+	third := f.create(t, w, nil)
+	res := engine.Result{Status: engine.StatusFailed, Err: coded, Steps: steps}
+	if err := f.store.Finish(t.Context(), third.ID, res); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.store.Get(t.Context(), w.UserID, third.ID)
+	if err != nil || got.Steps[1].ErrorCode == nil || *got.Steps[1].ErrorCode != "discord.rate_limited" {
+		t.Errorf("Finish stored %+v (%v), want the code on the failed step", got.Steps, err)
+	}
+}

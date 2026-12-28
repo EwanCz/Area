@@ -393,7 +393,7 @@ type AboutServiceAuth string
 type Connection struct {
 	ConnectedAt time.Time `json:"connectedAt"`
 
-	// Reason Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. `connection.token_refused`: the provider refused an access token that had not expired, which the user revoked.
+	// Reason Why the connection is broken, a code clients translate; absent while it works. `connection.refresh_refused`: the user revoked the access, or it ended at the provider. `connection.expired`: the access expired and the provider allows no renewal. `connection.scopes_reduced`: the provider now grants less than the user first allowed. `connection.token_refused`: the provider refused an access token that had not expired, which the user revoked. `connection.webhook_deleted`: the provider says the webhook it created was deleted, in the channel. `connection.webhook_refused`: the provider refuses the token of that webhook.
 	Reason *string `json:"reason,omitempty"`
 
 	// Service Id of the service, as the service discovery lists it.
@@ -596,8 +596,11 @@ type RunStatus string
 
 // RunStep defines model for RunStep.
 type RunStep struct {
-	// Error Why the step failed; only on a `failed` step.
+	// Error Why the step failed, in English; only on a `failed` step.
 	Error *string `json:"error,omitempty"`
+
+	// ErrorCode Why the step failed, a code clients translate; only on a `failed` step whose node gave one, and absent otherwise (a client then shows `error`). The codes, all of the Discord node `discord.post_message`: `discord.rate_limited`: Discord kept refusing the message because of its rate limit, after the node waited as long as it may; nothing was posted. `discord.message_refused`: Discord refuses the message (empty, or over 2000 characters). `discord.outcome_unknown`: Discord did not answer in time, dropped the connection or answered with an error of its own (`5xx`); the message may or may not have been posted, and it is not posted again. `connection.webhook_deleted`: the webhook of the channel was deleted at Discord; the connection is marked broken (see `Connection.reason`). `connection.webhook_refused`: Discord refuses the token of the webhook; the connection is marked broken.
+	ErrorCode *string `json:"errorCode,omitempty"`
 
 	// Id The id of the step in the definition of the workflow.
 	//
