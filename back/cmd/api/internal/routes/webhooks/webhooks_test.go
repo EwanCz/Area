@@ -31,6 +31,10 @@ const (
 	opened = `{"action":"opened","number":7,"installation":{"id":42},"repository":{"id":6001,"full_name":"EwanCz/Area"},` +
 		`"pull_request":{"id":1001,"title":"Add hooks","html_url":"https://github.com/EwanCz/Area/pull/7","draft":false,` +
 		`"user":{"login":"octocat"},"base":{"ref":"main"}}}`
+	// the same installation and repository, an issue of the same id.
+	issueOpened = `{"action":"opened","installation":{"id":42},"repository":{"id":6001,"full_name":"EwanCz/Area"},` +
+		`"issue":{"id":1001,"number":9,"title":"Typo in the README","html_url":"https://github.com/EwanCz/Area/issues/9",` +
+		`"user":{"login":"octocat"},"labels":[{"name":"bug"},{"name":"docs"}]}}`
 	// 5 MiB, the limit openapi.yaml states.
 	limit = 5242880
 )
@@ -93,6 +97,25 @@ func TestAValidDeliveryIsStored(t *testing.T) {
 	}
 }
 
+func TestAnOpenedIssueIsStored(t *testing.T) {
+	store := &fakeStore{}
+	rec := deliver(handler(store), "github", "issues", sign(issueOpened), strings.NewReader(issueOpened))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body)
+	}
+	want := []events.Event{{
+		Service: "github", Subscription: "42", Resource: "6001", ProviderID: "issue:1001", Type: "github.issue_opened",
+		Data: node.Values{
+			"repository": "EwanCz/Area", "number": 9.0, "title": "Typo in the README", "author": "octocat",
+			"url": "https://github.com/EwanCz/Area/issues/9", "labels": "bug, docs",
+		},
+	}}
+	if !reflect.DeepEqual(store.saved, want) {
+		t.Fatalf("saved %#v, want %#v", store.saved, want)
+	}
+}
+
 // body returns a JSON body of exactly size bytes.
 func body(size int) string {
 	return `{"zen":"` + strings.Repeat("a", size-len(`{"zen":""}`)) + `"}`
@@ -101,6 +124,9 @@ func body(size int) string {
 func TestWebhookAnswers(t *testing.T) {
 	atLimit, overLimit := body(limit), body(limit+1)
 	withNUL := strings.Replace(opened, "Add hooks", `Add\u0000hooks`, 1)
+	issueWithNUL := strings.Replace(issueOpened, "Typo", `Ty\u0000po`, 1)
+	issueEdited := strings.Replace(issueOpened, `"opened"`, `"edited"`, 1)
+	issueOfAPullRequest := strings.Replace(issueOpened, `"labels"`, `"pull_request":{"url":"x"},"labels"`, 1)
 	tests := []struct {
 		name, service, event, signature, body string
 		storeErr                              error
@@ -114,6 +140,10 @@ func TestWebhookAnswers(t *testing.T) {
 		{name: "unknown service", service: "gitlab", event: "pull_request", signature: sign(opened), body: opened, want: 404},
 		{name: "signed but not JSON", service: "github", event: "ping", signature: sign("payload=x"), body: "payload=x", want: 400},
 		{name: "U+0000 in a value", service: "github", event: "pull_request", signature: sign(withNUL), body: withNUL, want: 400},
+		{name: "an issue with a wrong signature", service: "github", event: "issues", signature: sign("other"), body: issueOpened, want: 401},
+		{name: "U+0000 in the title of an issue", service: "github", event: "issues", signature: sign(issueWithNUL), body: issueWithNUL, want: 400},
+		{name: "an issue edited", service: "github", event: "issues", signature: sign(issueEdited), body: issueEdited, want: 200},
+		{name: "a pull request seen as an issue", service: "github", event: "issues", signature: sign(issueOfAPullRequest), body: issueOfAPullRequest, want: 200},
 		{name: "the store fails", service: "github", event: "pull_request", signature: sign(opened), body: opened, storeErr: errors.New("secret detail of the database"), want: 503},
 	}
 	for _, tt := range tests {
@@ -190,6 +220,33 @@ func TestADeliveryReceivedTwiceIsStoredAndQueuedOnce(t *testing.T) {
 	}
 	if resource != "6001" { // repository.id of opened, what an enabled workflow watches
 		t.Errorf("events.resource = %q, want 6001", resource)
+	}
+}
+
+// An event is identified by its installation and its id, whatever its type:
+// GitHub gives a pull request and an issue ids from two sequences, so the
+// id 1001 of one must not hide the id 1001 of the other.
+func TestAPullRequestAndAnIssueOfTheSameIDAreTwoEvents(t *testing.T) {
+	db := dbtest.MigratedDB(t)
+	store, err := events.NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handler(store)
+
+	for _, d := range []struct{ event, body string }{
+		{"pull_request", opened}, {"issues", issueOpened}, {"issues", issueOpened}, {"pull_request", opened},
+	} {
+		if rec := deliver(h, "github", d.event, sign(d.body), strings.NewReader(d.body)); rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d (%s), want 200", d.event, rec.Code, rec.Body)
+		}
+	}
+	var types, jobs int
+	if err := db.Raw("SELECT (SELECT count(DISTINCT type) FROM events), (SELECT count(*) FROM river_job)").Row().Scan(&types, &jobs); err != nil {
+		t.Fatal(err)
+	}
+	if types != 2 || jobs != 2 {
+		t.Fatalf("event types = %d, jobs = %d, want 2 and 2: one event of each, sent twice", types, jobs)
 	}
 }
 

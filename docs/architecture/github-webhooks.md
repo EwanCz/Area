@@ -1,6 +1,6 @@
 # GitHub webhooks
 
-GitHub pushes events to `POST /api/webhooks/github`. The API answers `404` there until `GITHUB_WEBHOOK_SECRET` is set in `.env`. A GitHub App has one webhook URL, so each developer registers their own.
+GitHub pushes events to `POST /api/webhooks/github`. The API answers `404` there until `GITHUB_WEBHOOK_SECRET` is set in `.env`. A GitHub App has one webhook URL, so each developer registers their own. Two triggers read it: [an opened pull request](#the-trigger-of-an-opened-pull-request) and [an opened issue](github-issue-opened.md).
 
 GitHub cannot call `localhost`, so in development it reaches your machine through a tunnel. We use [ngrok](https://ngrok.com), for development only:
 
@@ -13,7 +13,7 @@ To receive real deliveries on your machine (tried on 2026-12-09 with a real App:
 
 1. Create an ngrok account, install the agent, then `ngrok config add-authtoken <your token>`.
 2. Start the tunnel to the port of the API (`API_PORT`, 8080 by default): `ngrok http 8080`. It prints your domain.
-3. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to `https://<your domain>/api/webhooks/github`, set a webhook secret (`openssl rand -hex 32`), give the repository permission *Pull requests: Read and write* that the GitHub nodes need ([setting up the App](setting-up-github-and-gmail.md#1-register-the-github-app)) and subscribe to the *Pull request* event.
+3. In GitHub, *Settings → Developer settings → GitHub Apps → New GitHub App*: set the webhook URL to `https://<your domain>/api/webhooks/github`, set a webhook secret (`openssl rand -hex 32`), give the repository permissions *Pull requests: Read and write* and *Issues: Read and write* that the GitHub nodes need ([setting up the App](setting-up-github-and-gmail.md#1-register-the-github-app)) and subscribe to the *Pull request* and *Issues* events.
 4. Put the same secret in `GITHUB_WEBHOOK_SECRET`, then `docker compose up -d --build --wait`.
 5. Install the App on a test repository and open a pull request. `docker compose logs api` shows `webhook received service=github delivery=<id> type=github.pull_request_opened duplicate=false`, and `docker compose exec db psql -U area -d area -c 'select service, type from events;'` (user and database from `.env.example`) lists one `github` row of type `github.pull_request_opened`.
 
@@ -30,15 +30,15 @@ curl -i -X POST http://localhost:8080/api/webhooks/github \
 
 ## What identifies an event
 
-An event is identified by the installation of the App and `pull_request.id`, read in the signed body. GitHub signs the body only, not `X-GitHub-Delivery`, so a header-based id would let someone who captured a signed delivery send it again under a new GUID and get a second event. A redelivery from the App's settings carries the same body, so it is recognized too.
+An event is identified by the installation of the App and an id read in the signed body: `pull_request.id` for a pull request, `issue:` followed by `issue.id` for an issue. The prefix is there because the identity does not hold the type of the event, and GitHub numbers pull requests and issues apart: without it, an issue and a pull request that share a number would be one event, and the second to arrive would be dropped. GitHub signs the body only, not `X-GitHub-Delivery`, so a header-based id would let someone who captured a signed delivery send it again under a new GUID and get a second event. A redelivery from the App's settings carries the same body, so it is recognized too.
 
-Observe it, from `back/`, with a PostgreSQL reachable at `TEST_DATABASE_URL`: `go test ./cmd/api/internal/routes/webhooks/ -run TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` sends the same signed body twice with two different `X-GitHub-Delivery` values and expects one event and one job (it fails with `events = 2, jobs = 2` when the id is read from the header), and `go test ./internal/connectors/internal/github/ -run TestParseGivesTheSameIDWhateverTheDeliveryHeader` the id read from the body.
+Observe it, from `back/`, with a PostgreSQL reachable at `TEST_DATABASE_URL`: `go test ./cmd/api/internal/routes/webhooks/ -run TestADeliveryReceivedTwiceIsStoredAndQueuedOnce` sends the same signed body twice with two different `X-GitHub-Delivery` values and expects one event and one job (it fails with `events = 2, jobs = 2` when the id is read from the header), and `go test ./internal/connectors/internal/github/ -run TestParseGivesTheSameIDWhateverTheDeliveryHeader` the id read from the body. `go test -v -run TestAPullRequestAndAnIssueOfTheSameIDAreTwoEvents ./cmd/api/internal/routes/webhooks/` delivers a pull request and an issue of the same id, each twice: two events and two jobs (it fails with `event types = 1, jobs = 1` when the issue's id is written without its prefix).
 
 ## The trigger of an opened pull request
 
 `github.pull_request_opened` (`back/internal/connectors/internal/github/pull_request_opened.go`) is the trigger of the MVP workflow. It takes one parameter, `repository`, typed as `owner/name`: an owner of 1 to 39 letters, digits and hyphens that starts with a letter or a digit, then a name of 1 to 100 letters, digits, `.`, `_` and `-`, other than `.` and `..`. A workflow whose trigger holds anything else, a number or a `{{ }}` reference included, is refused when it is saved. The builder lists the repositories the user reaches and writes the chosen `owner/name` in the field ([picking a repository](github-repository-picker.md)); typing it stays possible.
 
-`Parse` turns a delivery into an event only for the event `pull_request` with `action: opened`. Every other action (`closed`, `edited`, `synchronize`, `reopened`, `ready_for_review`, `converted_to_draft`…) is answered `200` and stored nowhere. A draft is opened too, so it starts the trigger; GitHub sends `ready_for_review` when it leaves draft, which is ignored, so a pull request counts once. The event publishes seven keys, the ones the trigger declares, which later steps read as `{{ trigger.<key> }}`:
+For this trigger, `Parse` turns a delivery into an event only for the event `pull_request` with `action: opened` (the event `issues` is read for [the other trigger](github-issue-opened.md)). Every other action (`closed`, `edited`, `synchronize`, `reopened`, `ready_for_review`, `converted_to_draft`…) is answered `200` and stored nowhere. A draft is opened too, so it starts the trigger; GitHub sends `ready_for_review` when it leaves draft, which is ignored, so a pull request counts once. The event publishes seven keys, the ones the trigger declares, which later steps read as `{{ trigger.<key> }}`:
 
 | Key | Type | Read from |
 |---|---|---|
@@ -76,7 +76,7 @@ Observe it, from `back/`:
 
 A GitHub App has one webhook for every installation, so nothing is subscribed per repository: enabling a workflow records the repository it watches instead, after checking with the user's token that the user may see it. An event starts a workflow only when its `repository.id` is the one recorded, never by the name typed in the trigger, so a user cannot receive the pull requests of another user's private repository by typing its name.
 
-`PATCH /api/workflows/{id}` with `{"enabled": true}` calls `Watch` of the trigger (`back/internal/connectors/internal/github/watch.go`) with the user's token, then records the answer in [`workflow_watches`](persistence-model.md#workflow_watches) in the same transaction as `enabled`. `Watch` reads two listings, 100 items per page (`pageSize`) and at most 10 pages each (`maxPages`):
+`PATCH /api/workflows/{id}` with `{"enabled": true}` calls `Watch` of the trigger (`watchRepository` in `back/internal/connectors/internal/github/watch.go`, which the trigger of an opened issue calls too) with the user's token, then records the answer in [`workflow_watches`](persistence-model.md#workflow_watches) in the same transaction as `enabled`. `Watch` reads two listings, 100 items per page (`pageSize`) and at most 10 pages each (`maxPages`):
 
 1. `GET /user/installations`: the installations of the App the user can reach, until one whose `account.login` is the owner of the repository, compared without regard to case.
 2. `GET /user/installations/{installation_id}/repositories`: the repositories of that installation the user has explicit permission to access, until one whose `full_name` is the repository.

@@ -28,7 +28,7 @@ The run fails, and its error names the pull request and GitHub's status, its `me
 |---|---|
 | `401` | `the token of the user was refused: reconnect GitHub` |
 | `403` with `Retry-After` or `X-RateLimit-Remaining: 0`, or `429` | `rate limit reached, try again later` |
-| any other `403` | `the GitHub App lacks a permission on the repository, or the conversation is locked` |
+| any other `403` | `the GitHub App lacks a permission on the repository, or GitHub refuses this action there (a locked conversation, for example)` |
 | `404` | `not found, or the GitHub App is not installed on the repository` |
 | `201` without `html_url` | `github answered 201 without the address of the comment` |
 

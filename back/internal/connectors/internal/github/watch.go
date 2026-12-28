@@ -39,7 +39,8 @@ type (
 	}
 )
 
-// Watch finds the repository of the trigger among those the user may see
+// watchRepository is the Watch of every trigger that watches one repository. It
+// finds the repository of the trigger among those the user may see
 // through an installation of the GitHub App: the installations the user can
 // reach (GET /user/installations), then the repositories of the one installed
 // on the owner (GET /user/installations/{id}/repositories). It returns the
@@ -49,7 +50,7 @@ type (
 // that the installation was not given, answer the same error wrapping
 // node.ErrNotWatchable: telling them apart would reveal that a private
 // repository exists. Any other answer of GitHub is returned as an *APIError.
-func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch, error) {
+func watchRepository(ctx context.Context, in node.Input, baseURL string) (node.Watch, error) {
 	full, err := repository(in.Params[paramRepository])
 	if err != nil {
 		return node.Watch{}, notWatchable(err.Error())
@@ -57,12 +58,12 @@ func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch
 	owner, _, _ := strings.Cut(full, "/")
 	// GitHub's logins and names are case-insensitive; it answers them in its
 	// own case.
-	inst, err := firstInPages(ctx, in, t.baseURL, "/user/installations", "installations",
+	inst, err := firstInPages(ctx, in, baseURL, "/user/installations", "installations",
 		func(i listedInstallation) bool { return i.ID > 0 && strings.EqualFold(i.Account.Login, owner) })
 	if err != nil {
 		return node.Watch{}, watchError(err)
 	}
-	repo, err := firstInPages(ctx, in, t.baseURL, "/user/installations/"+strconv.FormatInt(inst.ID, 10)+"/repositories", "repositories",
+	repo, err := firstInPages(ctx, in, baseURL, "/user/installations/"+strconv.FormatInt(inst.ID, 10)+"/repositories", "repositories",
 		func(r listedRepository) bool { return r.ID > 0 && strings.EqualFold(r.FullName, full) })
 	if err != nil {
 		return node.Watch{}, watchError(err)
@@ -70,7 +71,8 @@ func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch
 	return node.Watch{Subscription: strconv.FormatInt(inst.ID, 10), Resource: strconv.FormatInt(repo.ID, 10)}, nil
 }
 
-// Recheck finds the repository w.Resource, by its id, among those the user may
+// recheckRepository is the Recheck of every trigger that watches one
+// repository. It finds the repository w.Resource, by its id, among those the user may
 // see through the installation w.Subscription, the one the event came from:
 // GET /user/installations/{id}/repositories, maxPages pages at most. Matching
 // the id, never the name, keeps a renamed repository; taking the event's
@@ -81,12 +83,12 @@ func (t PullRequestOpened) Watch(ctx context.Context, in node.Input) (node.Watch
 // the 1,000th answer the refusal of Watch. Any other answer of GitHub, a
 // refused token included, is returned as an *APIError, and an error of the
 // token as it is: GitHub could not tell.
-func (t PullRequestOpened) Recheck(ctx context.Context, in node.Input, w node.Watch) error {
+func recheckRepository(ctx context.Context, in node.Input, baseURL string, w node.Watch) error {
 	installation, err := strconv.ParseInt(w.Subscription, 10, 64)
 	if err != nil || installation <= 0 {
 		return notWatchable("the event names no installation of the GitHub App")
 	}
-	_, err = firstInPages(ctx, in, t.baseURL, "/user/installations/"+strconv.FormatInt(installation, 10)+"/repositories", "repositories",
+	_, err = firstInPages(ctx, in, baseURL, "/user/installations/"+strconv.FormatInt(installation, 10)+"/repositories", "repositories",
 		func(r listedRepository) bool { return r.ID > 0 && strconv.FormatInt(r.ID, 10) == w.Resource })
 	if err != nil {
 		return watchError(err)

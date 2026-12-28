@@ -46,31 +46,12 @@ func (CommentPullRequest) Definition() node.Definition { return commentDefinitio
 
 // Validate refuses a literal repository that is not owner/name, a literal
 // number that is not a pull request number, and a text that holds only spaces.
-// A value holding a {{ }} reference is checked by Execute, once resolved;
-// workflows.Validate checks the reference itself.
 func (CommentPullRequest) Validate(params node.Values) []node.FieldError {
-	errs := node.CheckParams(commentDefinition, params)
-	refused := make(map[string]bool, len(errs))
-	for _, e := range errs {
-		refused[e.Param] = true
-	}
-	for _, c := range commentChecks {
-		v := params[c.param]
-		if s, isText := v.(string); refused[c.param] || isText && node.HasReference(s) {
-			continue // CheckParams already refused it: missing, or of the wrong type
-		}
-		if err := c.check(v); err != nil {
-			errs = append(errs, node.FieldError{Param: c.param, Message: err.Error()})
-		}
-	}
-	return errs
+	return validateParams(commentDefinition, params, commentChecks)
 }
 
 // commentChecks are the checks of Execute, by parameter, for Validate.
-var commentChecks = []struct {
-	param string
-	check func(any) error
-}{
+var commentChecks = []paramCheck{
 	{paramRepository, func(v any) error { _, err := repository(v); return err }},
 	{paramNumber, func(v any) error { _, err := pullNumber(v); return err }},
 	{paramText, func(v any) error { _, err := text(v); return err }},
