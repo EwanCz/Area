@@ -161,7 +161,7 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:pw@localhost:5432/postgres?sslmode=disable
       - name: Generated code matches openapi.yaml
         run: go generate ./... && git diff --exit-code
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           working-directory: back
