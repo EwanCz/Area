@@ -8,7 +8,7 @@ require (
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/oapi-codegen/runtime v1.10.0
+	github.com/oapi-codegen/runtime v1.10.1
 	github.com/riverqueue/river v0.51.3
 	github.com/riverqueue/river/riverdriver/riverdatabasesql v0.51.3
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.3
